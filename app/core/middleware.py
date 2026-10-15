@@ -69,8 +69,7 @@ class CachedStaticFiles(StaticFiles):
 
 class RequestContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        path = request.url.path
-        if path.startswith("/static/") or path in ("/favicon.ico", "/manifest.json") or path.startswith("/favicon."):
+        if request.url.path.startswith("/static/"):
             response = await call_next(request)
             return security_headers(response)
 
