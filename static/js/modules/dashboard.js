@@ -721,56 +721,17 @@ if (typeof document !== 'undefined') {
 		sendBtn?.addEventListener('click', () => sendMessage(input ? input.value : ''));
 		stopBtn?.addEventListener('click', () => abortController?.abort());
 
-		// ── Voice Mic unified on MediaRecorder (single click handler, avoids SpeechRecognition conflict) ──
-		const SpeechRecognition = null;
-		if (SpeechRecognition && micBtn) {
-			const recognition = new SpeechRecognition();
-			recognition.continuous = false;
-			recognition.interimResults = false;
-			recognition.lang = 'fr-FR';
-			let isListening = false;
-
-			micBtn.addEventListener('click', function () {
-				if (isListening) {
-					recognition.stop();
-				} else {
-					try {
-						recognition.start();
-						isListening = true;
-						micBtn.classList.add('text-danger');
-						if (soundwave) soundwave.classList.add('active');
-					} catch (e) { console.error('Mic error:', e); }
-				}
-			});
-
-			recognition.onresult = function (event) {
-				const transcript = event.results[0][0].transcript;
-				if (transcript) {
-					input.value = (input.value ? input.value + ' ' : '') + transcript;
-					input.dispatchEvent(new Event('input'));
-					input.focus();
-				}
-			};
-
-			recognition.onend = recognition.onerror = function () {
-				isListening = false;
-				micBtn.classList.remove('text-danger');
-				if (soundwave) soundwave.classList.remove('active');
-			};
-		}
-
-		// Raccourci clavier universel '/' pour focaliser l'input de Sabrina
+		// Raccourci clavier universel '/' pour focaliser l'input de l'Agent IA
 		document.addEventListener('keydown', function (e) {
 			const activeEl = document.activeElement;
 			const isInput = activeEl && (
-				activeEl.tagName === 'INPUT' || 
-				activeEl.tagName === 'TEXTAREA' || 
+				activeEl.tagName === 'INPUT' ||
+				activeEl.tagName === 'TEXTAREA' ||
 				activeEl.isContentEditable
 			);
-			if (e.key === '/' && !isInput) {
+			if (e.key === '/' && !isInput && input) {
 				e.preventDefault();
 				input.focus();
-				// Placer le curseur à la fin
 				input.setSelectionRange(input.value.length, input.value.length);
 			}
 		});

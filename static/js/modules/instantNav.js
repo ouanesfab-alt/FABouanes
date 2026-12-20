@@ -2,33 +2,6 @@
 
 let progressBar = null;
 
-const RANDOM_GRADIENTS = [
-  {
-    bg: 'linear-gradient(90deg, #ff0000, #ff7f00, #ffff00, #00ff00, #007aff, #4b0082, #8b00ff)',
-    shadow: '0 0 12px rgba(255, 127, 0, 0.9), 0 0 6px rgba(0, 122, 255, 0.9)'
-  },
-  {
-    bg: 'linear-gradient(90deg, #ff007f, #7f00ff, #00f0ff, #ff007f)',
-    shadow: '0 0 12px rgba(255, 0, 127, 0.9), 0 0 6px rgba(0, 240, 255, 0.9)'
-  },
-  {
-    bg: 'linear-gradient(90deg, #ff4500, #ff8c00, #ffd700, #ff1493)',
-    shadow: '0 0 12px rgba(255, 69, 0, 0.9), 0 0 6px rgba(255, 215, 0, 0.9)'
-  },
-  {
-    bg: 'linear-gradient(90deg, #00f2fe, #4facfe, #00ff87, #60efff)',
-    shadow: '0 0 12px rgba(0, 242, 254, 0.9), 0 0 6px rgba(0, 255, 135, 0.9)'
-  },
-  {
-    bg: 'linear-gradient(90deg, #b000ff, #e100ff, #00e5ff, #7000ff)',
-    shadow: '0 0 12px rgba(176, 0, 255, 0.9), 0 0 6px rgba(0, 229, 255, 0.9)'
-  },
-  {
-    bg: 'linear-gradient(90deg, #39ff14, #00e5ff, #007aff, #39ff14)',
-    shadow: '0 0 12px rgba(57, 255, 20, 0.9), 0 0 6px rgba(0, 122, 255, 0.9)'
-  }
-];
-
 function getProgressBar() {
   if (!progressBar) {
     progressBar = document.createElement('div');

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 FABouanes CSS Production Minifier & Bundler Script
-Combines tokens.css, components.css, fonts.css, and app.css into a single minified production bundle with content hash.
+Combines final clean tokens.css, fonts.css, and css/app.css into a single minified production bundle with content hash.
 """
 
 import hashlib
@@ -14,10 +14,8 @@ DIST_DIR = STATIC_DIR / "dist"
 
 FILES_TO_BUNDLE = [
     STATIC_DIR / "css" / "tokens.css",
-    STATIC_DIR / "css" / "components.css",
     STATIC_DIR / "fonts" / "fonts.css",
-    STATIC_DIR / "app.css",
-    STATIC_DIR / "css" / "glass.css",
+    STATIC_DIR / "css" / "app.css",
 ]
 
 def minify_css(css_text: str) -> str:
