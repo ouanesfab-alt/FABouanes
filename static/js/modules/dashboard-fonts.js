@@ -8,36 +8,56 @@
       id: 1,
       name: "Plus Jakarta Sans",
       query: "Plus+Jakarta+Sans",
-      stack: "'Plus Jakarta Sans', system-ui, -apple-system, 'SF Pro Display', sans-serif",
-      weight: "700"
+      stack: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+      weight: "800",
+      spacing: "0.02em"
     },
     {
       id: 2,
-      name: "Outfit",
-      query: "Outfit",
-      stack: "'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif",
-      weight: "800"
+      name: "Editorial Serif",
+      query: "Georgia",
+      stack: "Georgia, 'Times New Roman', serif",
+      weight: "700",
+      spacing: "0.04em"
     },
     {
       id: 3,
-      name: "Inter",
-      query: "Inter",
-      stack: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-      weight: "700"
+      name: "Tech Mono",
+      query: "Consolas",
+      stack: "Consolas, 'Courier New', ui-monospace, monospace",
+      weight: "700",
+      spacing: "0.06em"
     },
     {
       id: 4,
+      name: "Display Bold",
+      query: "Impact",
+      stack: "'Trebuchet MS', Impact, 'Arial Black', sans-serif",
+      weight: "900",
+      spacing: "0.05em"
+    },
+    {
+      id: 5,
+      name: "Classic Cursive",
+      query: "SegoePrint",
+      stack: "'Segoe Print', 'Brush Script MT', 'Comic Sans MS', cursive",
+      weight: "700",
+      spacing: "0.03em"
+    },
+    {
+      id: 6,
       name: "System Executive",
       query: "system",
       stack: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-      weight: "700"
+      weight: "800",
+      spacing: "0.01em"
     }
   ];
 
   const BRAND_ACCENTS = [
     '#007AFF', // Sequoia Blue
     '#25D366', // Emerald Success
-    '#34C759', // Apple Mint
+    '#E11D48', // Crimson Rose
     '#5856D6', // Royal Indigo
     '#AF52DE', // Elegant Purple
     '#FF9500'  // Warm Amber
@@ -50,8 +70,9 @@
     if (!fontObj) return;
     const targets = document.querySelectorAll('.fab-logo-text-main, .nav-brand-title');
     targets.forEach(el => {
-      el.style.fontFamily = fontObj.stack;
-      if (fontObj.weight) el.style.fontWeight = fontObj.weight;
+      el.style.setProperty('font-family', fontObj.stack, 'important');
+      if (fontObj.weight) el.style.setProperty('font-weight', fontObj.weight, 'important');
+      if (fontObj.spacing) el.style.setProperty('letter-spacing', fontObj.spacing, 'important');
     });
 
     try {
@@ -67,7 +88,7 @@
 
   function applyColor(colorStr) {
     if (!colorStr) return;
-    const targets = document.querySelectorAll('.fab-logo-text-main, .page-title-main');
+    const targets = document.querySelectorAll('.fab-logo-text-main, .nav-brand-title, .page-title-main');
     targets.forEach(el => {
       el.style.setProperty('color', colorStr, 'important');
     });
@@ -105,20 +126,26 @@
   }
 
   function init() {
-    const logoTargets = document.querySelectorAll('.fab-logo-text-main, .fab-logo-text-sub, .nav-brand, .nav-brand-title');
-    logoTargets.forEach(target => {
-      target.style.cursor = 'pointer';
-      target.setAttribute('title', 'Cliquer pour alterner la palette et la typographie');
-      target.addEventListener('click', (e) => {
-        // Prevent default only if target is just a toggle, not if user navigates to home
-        if (target.classList.contains('nav-brand-title') || target.classList.contains('fab-logo-text-main')) {
-          e.preventDefault();
-          e.stopPropagation();
-          rotateFont();
-          rotateColor();
-        }
-      });
+    // Capture-phase delegation on FAB text prevents parent <a class="nav-brand"> navigation
+    // while keeping the shield logo clickable to return home.
+    document.querySelectorAll('.nav-brand-title, .nav-brand-text, .fab-logo-text-main').forEach(el => {
+      el.style.cursor = 'pointer';
+      el.style.pointerEvents = 'auto';
+      el.setAttribute('title', 'Cliquer sur FAB pour changer la police et la couleur');
     });
+
+    if (!window._fabFontClickBound) {
+      window._fabFontClickBound = true;
+      document.addEventListener('click', (e) => {
+        const hit = e.target.closest('.nav-brand-title, .nav-brand-text, .fab-logo-text-main');
+        if (!hit) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        rotateFont();
+        rotateColor();
+      }, true);
+    }
 
     restoreSavedFontAndColor();
   }
