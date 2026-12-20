@@ -3990,8 +3990,8 @@ html[data-nav="vertical"] body.desktop-app .app-content {
   box-sizing: border-box !important;
 }
 
-html[data-nav="vertical"] body.desktop-app .app-content .table-responsive:not([style*="max-height"]), html[data-nav="vertical"] body.desktop-app .contacts-table-wrap, html[data-nav="vertical"] body.desktop-app .transactions-table-wrap, html[data-nav="vertical"] body.desktop-app .catalog-table-wrap, html[data-nav="vertical"] body.desktop-app .production-table-wrap {
-  max-height: max(320px, calc(100vh - 270px)) !important;
+html[data-nav="vertical"] body.desktop-app .app-content .table-responsive:not([style*="max-height"]), html[data-nav="vertical"] body.desktop-app .contacts-table-wrap:not([data-fab-auto-fit]), html[data-nav="vertical"] body.desktop-app .transactions-table-wrap:not([data-fab-auto-fit]), html[data-nav="vertical"] body.desktop-app .catalog-table-wrap:not([data-fab-auto-fit]), html[data-nav="vertical"] body.desktop-app .production-table-wrap:not([data-fab-auto-fit]) {
+  max-height: max(320px, calc(100vh - 190px)) !important;
   overflow-y: auto !important;
   overscroll-behavior: contain !important;
 }
@@ -4322,8 +4322,12 @@ body:not(.print-route) .alert {
 }
 
 @media (min-width: 768px) {
-  .app-content .table-responsive:not([style*="max-height"]), .contacts-table-wrap, .transactions-table-wrap, .catalog-table-wrap, .production-table-wrap {
-    max-height: max(280px, calc(100vh - 340px)) !important;
+  body.desktop-app .app-content {
+    padding-bottom: 16px;
+  }
+
+  .app-content .table-responsive:not([style*="max-height"]), .contacts-table-wrap:not([data-fab-auto-fit]), .transactions-table-wrap:not([data-fab-auto-fit]), .catalog-table-wrap:not([data-fab-auto-fit]), .production-table-wrap:not([data-fab-auto-fit]) {
+    max-height: max(320px, calc(100vh - 260px)) !important;
     overflow-y: auto !important;
     overscroll-behavior: contain !important;
   }
