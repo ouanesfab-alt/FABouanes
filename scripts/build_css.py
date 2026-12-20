@@ -17,6 +17,7 @@ FILES_TO_BUNDLE = [
     STATIC_DIR / "css" / "components.css",
     STATIC_DIR / "fonts" / "fonts.css",
     STATIC_DIR / "app.css",
+    STATIC_DIR / "css" / "glass.css",
 ]
 
 def minify_css(css_text: str) -> str:

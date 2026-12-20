@@ -2582,15 +2582,13 @@ textarea,
   contain-intrinsic-size: 0 280px;
 }
 
-/* Réduit la charge GPU des 78 backdrop-filter: blur() sur les cartes internes */
+/* Transitions fluides sur les cartes interactives */
 .kpi-card,
 .rpt-kpi,
 .rpt-chart-card,
 .rpt-top-card,
 .stat-card {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease !important;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
 }
 
 /* Transitions instantanées sans latence visuelle */
@@ -2598,30 +2596,8 @@ textarea,
   transition: opacity 0.1s ease-out;
 }
 
-/* Allègement maximal mobile & tablette : 60 FPS fluides et zéro jank au scroll */
+/* Ergonomie tactile mobile & tablette */
 @media (max-width: 991.98px) {
-  .sequoia-backdrop {
-    display: none !important;
-  }
-
-  .card,
-  .glass-card,
-  .dropdown-menu,
-  .toast,
-  .fab-chat-bubble,
-  .nav-drawer,
-  .search-overlay,
-  .kpi-sheet-overlay {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
-
-  .navbar,
-  .bottom-nav {
-    backdrop-filter: blur(8px) !important;
-    -webkit-backdrop-filter: blur(8px) !important;
-  }
-
   /* Cibles tactiles confortables et grilles fluides sur petits écrans */
   .btn,
   .form-control,
