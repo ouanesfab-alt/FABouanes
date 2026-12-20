@@ -2626,7 +2626,7 @@ html, body {
   contain-intrinsic-size: 1000px;
   max-width: none;
   margin: 0 auto;
-  padding: 16px 16px 16px 16px;
+  padding: 20px 16px 40px 16px;
   width: 100%;
   animation: fadeIn .35s cubic-bezier(.25, .46, .45, .94) forwards;
 }
@@ -2787,6 +2787,7 @@ svg, img, canvas {
 .table-responsive, .record-table-wrap, .transactions-table-wrap, .contacts-table-wrap, .catalog-table-wrap, .production-table-wrap, .detail-table-wrap, .excel-table-wrap {
   position: relative;
   width: 100%;
+  max-height: calc(100vh - 200px);
   overflow-x: auto;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -2795,10 +2796,6 @@ svg, img, canvas {
   background: var(--card);
   box-shadow: var(--shadow);
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
-}
-
-.detail-table-wrap, .excel-table-wrap {
-  max-height: calc(100vh - 200px);
 }
 
 .table, .record-table, .excel-sheet-table, .bons-table {
@@ -3283,7 +3280,7 @@ html.desktop-app-root, body.desktop-app {
 }
 
 body:not(.desktop-app) {
-  padding-bottom: 0;
+  padding-bottom: 40px;
 }
 
 body.auth-page, html body.auth-page, html:not([data-nav="vertical"]) body.auth-page {
@@ -4309,78 +4306,8 @@ body:not(.print-route) .alert {
 }
 
 @media (min-width: 768px) {
-  /* Pleine hauteur fluide : les pages de tableaux s'étirent exactement jusqu'en bas */
-  body.desktop-app .app-content,
-  body:not(.desktop-app) .app-content:has(> .transactions-page, > .contacts-page, > .catalog-page, > .production-page, > .expenses-page) {
-    display: flex;
-    flex-direction: column;
-    height: calc(100vh - var(--nav-h));
-    overflow-y: auto;
-    padding: 14px 16px 14px;
-    box-sizing: border-box;
-  }
-
-  html[data-nav="vertical"] body.desktop-app .app-content,
-  html[data-nav="vertical"] body:not(.desktop-app) .app-content:has(> .transactions-page, > .contacts-page, > .catalog-page, > .production-page, > .expenses-page) {
-    height: 100vh !important;
-  }
-
-  .app-content > * {
-    flex-shrink: 0;
-  }
-
-  .app-content > .transactions-page,
-  .app-content > .contacts-page,
-  .app-content > .catalog-page,
-  .app-content > .production-page,
-  .app-content > .expenses-page {
-    flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .transactions-page > .page-hero,
-  .contacts-page > .page-hero,
-  .catalog-page > .page-hero,
-  .production-page > .page-hero,
-  .expenses-page > .page-hero,
-  .expenses-page > .expense-total-bar,
-  .expenses-page > .expense-breakdown,
-  .transactions-table-card > form,
-  .contacts-table-card > form,
-  .catalog-table-card > form,
-  .production-table-card > form,
-  .expenses-table-card > form,
-  .pagination-container {
-    flex-shrink: 0;
-  }
-
-  .transactions-table-card,
-  .contacts-table-card,
-  .catalog-table-card,
-  .production-table-card,
-  .expenses-table-card {
-    flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    margin-bottom: 0 !important;
-  }
-
-  .transactions-table-card > .table-responsive,
-  .contacts-table-card > .table-responsive,
-  .catalog-table-card > .table-responsive,
-  .production-table-card > .table-responsive,
-  .expenses-table-card > .table-responsive,
-  .transactions-table-wrap,
-  .contacts-table-wrap,
-  .catalog-table-wrap,
-  .production-table-wrap {
-    flex: 1 1 auto;
-    min-height: 220px;
-    max-height: none;
-    overflow: auto !important;
+  .app-content .table-responsive, .contacts-table-wrap, .transactions-table-wrap, .catalog-table-wrap, .production-table-wrap {
+    max-height: max(535px, calc(100vh - 262px)) !important;
   }
 
   html[data-nav="vertical"] body:not(.auth-page):not(.print-route) {
@@ -4627,7 +4554,7 @@ body:not(.print-route) .alert {
 
 @media (max-width: 767px) {
   .app-content .table-responsive, .contacts-table-wrap, .transactions-table-wrap, .catalog-table-wrap, .production-table-wrap {
-    max-height: none;
+    max-height: max(445px, calc(100vh - 182px)) !important;
   }
 
   .hide-mobile {
@@ -4643,7 +4570,7 @@ body:not(.print-route) .alert {
   }
 
   body {
-    padding-bottom: 0 !important;
+    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   body.keyboard-visible {
