@@ -450,15 +450,25 @@ def _ensure_database_exists(
     if password:
         env["PGPASSWORD"] = password
 
-    # Check if database exists
+    # Check if database exists using parameterized pg8000 query (no SQL interpolation)
     try:
-        result = subprocess.run(
-            [str(pg_bin / "psql"), "-h", host, "-p", str(port), "-U", user,
-             "-tAc", f"SELECT 1 FROM pg_database WHERE datname = '{database}'"],
-            **_sub_kwargs({"capture_output": True, "text": True, "timeout": 10, "env": env})
+        import pg8000
+
+        conn = pg8000.connect(
+            user=user,
+            password=password or "",
+            host=host,
+            port=int(port),
+            database="postgres",
+            timeout=10,
         )
-        if result.stdout.strip() == "1":
-            return  # Database already exists
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (database,))
+            if cur.fetchone():
+                return  # Database already exists
+        finally:
+            conn.close()
     except Exception:
         pass
 
@@ -497,11 +507,15 @@ def bootstrap_desktop_install(reason: str = "desktop_startup") -> dict:
     ensure_runtime_dirs()
     bootstrap_and_migrate()
 
+    from urllib.parse import urlparse
+
+    parsed_db = urlparse(db_url)
+    sanitized_db = f"{parsed_db.scheme}://{parsed_db.hostname or 'localhost'}:{parsed_db.port or 5432}{parsed_db.path}"
     summary = {
         "app_version": APP_VERSION,
         "bootstrap_reason": reason,
         "bootstrapped_at": datetime.now().isoformat(timespec="seconds"),
-        "database_path": db_url,
+        "database_path": sanitized_db,
         "seeded_from_bundle": False,
         "migration_backup": "",
     }

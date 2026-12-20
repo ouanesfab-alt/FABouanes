@@ -58,7 +58,13 @@ from app.web.router import router as web_router
 
 logger = logging.getLogger("fabouanes")
 
-app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app = FastAPI(
+    title=settings.app_name,
+    lifespan=lifespan,
+    docs_url=None if (settings.env == "production" and not settings.desktop_mode) else "/docs",
+    redoc_url=None if (settings.env == "production" and not settings.desktop_mode) else "/redoc",
+    openapi_url=None if (settings.env == "production" and not settings.desktop_mode) else "/openapi.json",
+)
 if limiter and RateLimitExceeded:
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
@@ -68,6 +74,15 @@ def _verify_metrics_access(request: Request):
     client_host = getattr(getattr(request, "client", None), "host", "unknown")
     if client_host in ("127.0.0.1", "localhost", "::1"):
         return
+    scrape_token = os.environ.get("METRICS_SCRAPE_TOKEN", "").strip()
+    if scrape_token:
+        import hmac
+
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            supplied = auth[7:].strip()
+            if hmac.compare_digest(supplied, scrape_token):
+                return
     try:
         from app.core.permissions import PERMISSION_AUDIT_READ, has_permission
         from app.core.request_state import get_state_value

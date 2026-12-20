@@ -85,12 +85,14 @@ export function showToast(message, type = 'info', options = {}) {
     <div class="toast-body p-3">
       <div class="d-flex align-items-center gap-2">
         <i class="bi bi-${icon} flex-shrink-0" style="color:${accent};font-size:1rem;"></i>
-        <div class="fw-medium flex-grow-1" style="font-size:0.9rem;line-height:1.4;">${message}</div>
+        <div class="fw-medium flex-grow-1 js-toast-msg" style="font-size:0.9rem;line-height:1.4;"></div>
         <button type="button" class="btn-close ${isDark ? 'btn-close-white' : ''} flex-shrink-0 flash-toast-close ms-auto"
           data-bs-dismiss="toast" aria-label="Fermer" style="font-size:0.7em;opacity:0.75;"></button>
       </div>
     </div>
   `;
+  const msgEl = toastEl.querySelector('.js-toast-msg');
+  if (msgEl) msgEl.textContent = String(message ?? '');
 
   container.appendChild(toastEl);
 

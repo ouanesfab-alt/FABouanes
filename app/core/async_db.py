@@ -67,7 +67,6 @@ def get_async_engine() -> AsyncEngine:
                 if "asyncpg" in async_database_url:
                     connect_kwargs["server_settings"] = {
                         "timezone": "UTC",
-                        "synchronous_commit": "off",
                         "work_mem": os.environ.get("FAB_PG_WORK_MEM", "64MB"),
                     }
 
@@ -124,17 +123,25 @@ AsyncSessionLocal = LoopBoundSessionLocal()
 
 async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
     """Dependency injection session getter for FastAPI endpoints with Unit of Work guarantees."""
+    from app.core.uow import _post_commit_hooks, execute_post_commit_hooks
+
     session_local = get_async_sessionmaker()
     async with session_local() as session:
+        hooks: list = []
+        token = _post_commit_hooks.set(hooks)
         try:
             yield session
             if session.is_active:
                 await session.commit()
+            if hooks:
+                await execute_post_commit_hooks(hooks)
         except Exception:
+            hooks.clear()
             if session.is_active:
                 await session.rollback()
             raise
         finally:
+            _post_commit_hooks.reset(token)
             await session.close()
 
 

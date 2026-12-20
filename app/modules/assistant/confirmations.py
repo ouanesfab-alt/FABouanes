@@ -1,12 +1,64 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
+import uuid
 import sqlglot
 
 from app.core.database import db_manager
 from app.modules.assistant.sql_guard import validate_write_sql as guard_write_sql
 
 logger = logging.getLogger("fabouanes.assistant.confirmations")
+
+# ── Server-side single-use pending action confirmations ──────────────────
+_PENDING_LOCK = threading.Lock()
+_PENDING_ACTIONS: dict[str, dict] = {}
+_PENDING_TTL_SECONDS = 300.0
+_PENDING_MAX_SIZE = 500
+
+
+def _prune_expired_pending(now: float) -> None:
+    expired = [k for k, v in _PENDING_ACTIONS.items() if now >= v["expires_at"]]
+    for k in expired:
+        _PENDING_ACTIONS.pop(k, None)
+    if len(_PENDING_ACTIONS) >= _PENDING_MAX_SIZE:
+        oldest = sorted(_PENDING_ACTIONS.items(), key=lambda kv: kv[1]["expires_at"])
+        for k, _ in oldest[: max(1, len(_PENDING_ACTIONS) - _PENDING_MAX_SIZE + 50)]:
+            _PENDING_ACTIONS.pop(k, None)
+
+
+def create_pending_action(user_id: int | None, func_name: str, func_args: dict) -> str:
+    """Store a proposed mutating action server-side and return an opaque single-use token."""
+    now = time.monotonic()
+    token = uuid.uuid4().hex
+    with _PENDING_LOCK:
+        _prune_expired_pending(now)
+        _PENDING_ACTIONS[token] = {
+            "user_id": int(user_id) if user_id is not None else None,
+            "name": str(func_name),
+            "args": dict(func_args or {}),
+            "expires_at": now + _PENDING_TTL_SECONDS,
+        }
+    return token
+
+
+def consume_pending_action(token: str, user_id: int | None) -> dict | None:
+    """Atomically pop and validate a server-side confirmation token bound to user_id."""
+    if not token or not isinstance(token, str):
+        return None
+    now = time.monotonic()
+    with _PENDING_LOCK:
+        entry = _PENDING_ACTIONS.pop(token.strip(), None)
+    if not entry:
+        return None
+    if now >= entry["expires_at"]:
+        return None
+    expected_uid = entry.get("user_id")
+    actual_uid = int(user_id) if user_id is not None else None
+    if expected_uid is not None and expected_uid != actual_uid:
+        return None
+    return {"name": entry["name"], "args": entry["args"]}
 
 
 class DryRunRollback(Exception):
@@ -116,11 +168,8 @@ READ_ONLY_TOOL_NAMES = frozenset(
         "list_bon_space_documents",
         "list_recipes",
         "list_user_notes",
-        "read_app_file",
         "recall",
         "redirect_to",
-        "remember",
-        "run_system_maintenance",
         "run_financial_reconciliation",
         "search_clients",
         "search_products",

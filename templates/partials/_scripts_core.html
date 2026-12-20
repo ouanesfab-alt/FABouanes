@@ -1,11 +1,30 @@
-<script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js', v='20260526-v1') }}" nonce="{{ csp_nonce }}"></script>
-<script type="module" src="{{ url_for('static', filename='js/main.js', v='20260710-ripple-v12') }}" nonce="{{ csp_nonce }}"></script>
-<script src="{{ url_for('static', filename='js/modules/dashboard-fonts.js', v='20260801-v1') }}" nonce="{{ csp_nonce }}"></script>
+<script defer src="{{ url_for('static', filename='js/bootstrap.bundle.min.js', v='20260526-v1') }}" nonce="{{ csp_nonce }}"></script>
+<script type="module" src="{{ url_for('static', filename='js/main.js', v='20261220-perf-v1') }}" nonce="{{ csp_nonce }}"></script>
+<script defer src="{{ url_for('static', filename='js/modules/dashboard-fonts.js', v='20260801-v1') }}" nonce="{{ csp_nonce }}"></script>
 
 <script nonce="{{ csp_nonce }}">
   document.addEventListener('DOMContentLoaded', () => {
     const toasts = document.querySelectorAll('.toast');
     toasts.forEach(t => new bootstrap.Toast(t).show());
+
+    // Delegated handlers replacing removed inline onclick attributes (strict CSP safe)
+    document.addEventListener('click', function (e) {
+      const ctxInv = e.target.closest('.js-context-invoice');
+      if (ctxInv && ctxInv.href && !ctxInv.href.endsWith('#') && typeof window.openInvoice === 'function') {
+        window.openInvoice(e, ctxInv.href);
+        return;
+      }
+      if (e.target.closest('.js-drawer-search-trigger')) {
+        e.preventDefault();
+        document.getElementById('drawerClose')?.click();
+        setTimeout(() => { window.openSearch && window.openSearch(); }, 180);
+        return;
+      }
+      const addBtn = e.target.closest('#botTabAddBtn');
+      if (addBtn && typeof window.openMobileActions === 'function') {
+        window.openMobileActions(e);
+      }
+    });
 
     // Apply theme-adaptive styling to flash toasts
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -154,7 +173,7 @@
     document.querySelectorAll('input[type="number"]').forEach(field => {
       field.addEventListener('blur', function () {
         const val = parseFloat(this.value);
-        const min = parseFloat(this.min ?? 0);
+        const min = this.min !== '' ? parseFloat(this.min) : 0;
         if (this.value !== '' && (isNaN(val) || val < min)) {
           this.classList.add('is-invalid');
           if (!this.nextElementSibling?.classList.contains('invalid-feedback')) {
@@ -340,10 +359,29 @@
       }
     }
 
+    function _escHtml(val) {
+      return String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function _safeHref(url) {
+      const s = String(url || '').trim();
+      if (s.startsWith('/') && !s.startsWith('//')) return s;
+      try {
+        const u = new URL(s, window.location.origin);
+        if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+      } catch (_) {}
+      return '#';
+    }
+
     function renderResults(q = '') {
       if (!currentSearchResults.length) {
         results.innerHTML = '<div class="search-hint">Aucun résultat pour "' +
-          (q || input.value).replace(/</g, '&lt;') + '"</div>';
+          _escHtml(q || input.value) + '"</div>';
         return;
       }
 
@@ -379,16 +417,17 @@
       const order = ['Contacts', 'Catalogue & Stocks', 'Opérations', 'Autres'];
       order.forEach(grp => {
         if (groups[grp] && groups[grp].length) {
-          html += `<div class="search-group-header">${grp}</div>`;
+          html += `<div class="search-group-header">${_escHtml(grp)}</div>`;
           groups[grp].forEach(item => {
+            const safeIcon = /^[a-z0-9-]+$/i.test(String(item.icon || '')) ? item.icon : 'bi-circle';
             html += `
-              <a class="search-result-item" href="${item.href}" onclick="document.getElementById('searchOverlay').hidden=true">
-                <div class="search-result-icon"><i class="bi ${item.icon}"></i></div>
+              <a class="search-result-item" href="${_escHtml(_safeHref(item.href))}">
+                <div class="search-result-icon"><i class="bi ${safeIcon}"></i></div>
                 <div style="flex: 1; min-width: 0;">
-                  <div class="search-result-title">${item.title.replace(/</g,'&lt;')}</div>
-                  ${item.sub ? '<div class="search-result-sub">' + item.sub.replace(/</g,'&lt;') + '</div>' : ''}
+                  <div class="search-result-title">${_escHtml(item.title)}</div>
+                  ${item.sub ? '<div class="search-result-sub">' + _escHtml(item.sub) + '</div>' : ''}
                 </div>
-                <span class="search-result-type">${item.type}</span>
+                <span class="search-result-type">${_escHtml(item.type)}</span>
               </a>
             `;
           });
@@ -517,12 +556,46 @@
     window.addEventListener('click', resetActivity);
     window.addEventListener('scroll', resetActivity);
 
+    async function clearClientCachesForLogout() {
+      try {
+        localStorage.removeItem('fab_assistant_threads');
+        localStorage.removeItem('fab_gemini_api_key');
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map(k => caches.delete(k)));
+        }
+        if ('indexedDB' in window) {
+          indexedDB.deleteDatabase('fabouanes-offline');
+        }
+      } catch (_) {}
+    }
+
+    document.addEventListener('submit', function(e) {
+      const form = e.target;
+      if (form && form.classList && form.classList.contains('js-logout-form')) {
+        clearClientCachesForLogout();
+      }
+    });
+
     setInterval(() => {
       const now = Date.now();
-      
-      // Si inactif depuis plus de 15 minutes, redirection automatique
+
+      // Si inactif depuis plus de 15 minutes, déconnexion POST protégée CSRF
       if (now - lastActivity > TIMEOUT_MS) {
-        window.location.href = '/logout';
+        const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ||
+          document.querySelector('input[name="csrf_token"]')?.value || '';
+        clearClientCachesForLogout().finally(() => {
+          const f = document.createElement('form');
+          f.method = 'POST';
+          f.action = '/logout';
+          const inp = document.createElement('input');
+          inp.type = 'hidden';
+          inp.name = 'csrf_token';
+          inp.value = csrf;
+          f.appendChild(inp);
+          document.body.appendChild(f);
+          f.submit();
+        });
         return;
       }
 

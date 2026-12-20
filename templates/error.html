@@ -37,7 +37,7 @@
                         {% endif %}
                     </p>
 
-                    {% if error_message %}
+                    {% if error_message and (not g.user or g.user.role == 'admin') %}
                     <div class="alert alert-light border text-start mb-4">
                         <small class="text-uppercase fw-bold text-muted d-block mb-1">Détails techniques :</small>
                         <code>{{ error_message }}</code>
@@ -48,9 +48,9 @@
                         <a href="{{ url_for('dashboard') }}" class="btn btn-primary btn-lg px-4 gap-3">
                             <i class="bi bi-house-fill me-2"></i>Accueil
                         </a>
-                        <button onclick="window.history.back()" class="btn btn-outline-secondary btn-lg px-4">
+                        <a href="{{ url_for('index') }}" class="btn btn-outline-secondary btn-lg px-4">
                             <i class="bi bi-arrow-left me-2"></i>Retour
-                        </button>
+                        </a>
                     </div>
                 </div>
                 <div class="card-footer bg-light py-3 border-0">

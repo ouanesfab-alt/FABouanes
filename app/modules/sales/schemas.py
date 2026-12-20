@@ -172,11 +172,24 @@ class SalesValidator:
         if not client_id or additional_debt <= Decimal("0.00") or allow_overlimit:
             return
 
-        client_res = session.get(Client, client_id)
-        if inspect.isawaitable(client_res):
-            client = await client_res
-        else:
-            client = client_res
+        # Lock Client row on real PostgreSQL sessions to prevent TOCTOU credit-limit races
+        client = None
+        if type(session).__module__.startswith("sqlalchemy."):
+            try:
+                from sqlalchemy import select as _sa_select
+
+                locked_stmt = _sa_select(Client).where(Client.id == client_id).with_for_update()
+                locked_res = await session.execute(locked_stmt)
+                client = locked_res.scalar_one_or_none()
+            except Exception:
+                client = None
+
+        if client is None:
+            client_res = session.get(Client, client_id)
+            if inspect.isawaitable(client_res):
+                client = await client_res
+            else:
+                client = client_res
 
         if not client:
             return

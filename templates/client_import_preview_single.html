@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Prévisualisation Client - {{ row.name }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.min.css">
-  <style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap-icons.css') }}">
+  <style nonce="{{ csp_nonce }}">
     :root {
       --bg: #f8fafc;
       --card-bg: #ffffff;
@@ -115,7 +115,7 @@
       font-weight: 600;
     }
   </style>
-  <script>
+  <script nonce="{{ csp_nonce }}">
     // Sync theme with parent
     try {
       const parentTheme = window.parent.document.documentElement.getAttribute('data-theme');

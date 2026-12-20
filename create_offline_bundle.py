@@ -49,17 +49,20 @@ source venv/bin/activate
 
 # Installation des roues Python
 if [ -d "wheels" ]; then
-    pip install --no-index --find-links=wheels -r requirements-termux.txt || true
+    pip install --no-index --find-links=wheels -r requirements-termux.txt
 fi
 
 # Config PostgreSQL & base
 export DATABASE_URL="postgresql://$(whoami)@127.0.0.1:5432/fabouanes"
-ADMIN_PIN=$(python -c "import random; print(f'{random.randint(1000,9999):04d}')" 2>/dev/null || echo "7508")
+SECRET_KEY=$(python -c "import secrets; print(secrets.token_hex(32))")
+ADMIN_PIN=$(python -c "import secrets; print(f'{secrets.randbelow(9000)+1000:04d}')")
 echo "DATABASE_URL=$DATABASE_URL" > .env
+echo "SECRET_KEY=$SECRET_KEY" >> .env
 echo "DEFAULT_ADMIN_USERNAME=admin" >> .env
 echo "DEFAULT_ADMIN_PASSWORD=$ADMIN_PIN" >> .env
 echo "FAB_PASSWORD_MODE=pin" >> .env
 echo "FAB_HTTPS=1" >> .env
+chmod 600 .env
 
 python -c "from app.core.database import bootstrap_and_migrate; bootstrap_and_migrate()"
 

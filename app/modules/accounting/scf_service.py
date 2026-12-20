@@ -6,6 +6,7 @@ Supporte l'accès par ORM Asynchrone (SQLAlchemy 2.0 / SQLModel) et fallback SQL
 
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, select, text
@@ -24,13 +25,24 @@ from app.core.models import (
 )
 
 
-def _safe_float(val: Any) -> float:
+_ZERO = Decimal("0.00")
+_CENT = Decimal("0.01")
+
+
+def _to_dec(val: Any) -> Decimal:
     if val is None:
-        return 0.0
+        return _ZERO
+    if isinstance(val, Decimal):
+        return val.quantize(_CENT, rounding=ROUND_HALF_UP)
     try:
-        return float(val)
-    except (ValueError, TypeError):
-        return 0.0
+        return Decimal(str(val)).quantize(_CENT, rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError, TypeError):
+        return _ZERO
+
+
+def _safe_float(val: Any) -> Decimal:
+    """Backward-compatible helper name returning exact Decimal (GEMINI.md §2)."""
+    return _to_dec(val)
 
 
 class SCFService:
@@ -106,41 +118,49 @@ class SCFService:
     @staticmethod
     def _build_balance_accounts(
         *,
-        val_stock_raw: float,
-        val_stock_fin: float,
-        solde_clients: float,
-        solde_caisse: float,
-        total_achats: float,
-        total_depenses: float,
-        total_ventes_prod: float,
-        total_ventes_raw: float,
+        val_stock_raw: Decimal | float,
+        val_stock_fin: Decimal | float,
+        solde_clients: Decimal | float,
+        solde_caisse: Decimal | float,
+        total_achats: Decimal | float,
+        total_depenses: Decimal | float,
+        total_ventes_prod: Decimal | float,
+        total_ventes_raw: Decimal | float,
     ) -> List[Dict[str, Any]]:
+        d_raw = _to_dec(val_stock_raw)
+        d_fin = _to_dec(val_stock_fin)
+        d_cli = _to_dec(solde_clients)
+        d_cai = _to_dec(solde_caisse)
+        d_ach = _to_dec(total_achats)
+        d_dep = _to_dec(total_depenses)
+        d_vp = _to_dec(total_ventes_prod)
+        d_vr = _to_dec(total_ventes_raw)
         accounts = [
-            {"code": "300", "label": "Stocks de matières premières", "debit": val_stock_raw, "credit": 0.0},
-            {"code": "355", "label": "Stocks de produits finis", "debit": val_stock_fin, "credit": 0.0},
+            {"code": "300", "label": "Stocks de matières premières", "debit": d_raw, "credit": _ZERO},
+            {"code": "355", "label": "Stocks de produits finis", "debit": d_fin, "credit": _ZERO},
             {
                 "code": "411",
                 "label": "Clients — Créances d'exploitation",
-                "debit": solde_clients if solde_clients >= 0 else 0.0,
-                "credit": abs(solde_clients) if solde_clients < 0 else 0.0,
+                "debit": d_cli if d_cli >= _ZERO else _ZERO,
+                "credit": abs(d_cli) if d_cli < _ZERO else _ZERO,
             },
             {
                 "code": "530",
                 "label": "Caisse / Trésorerie",
-                "debit": solde_caisse if solde_caisse >= 0 else 0.0,
-                "credit": abs(solde_caisse) if solde_caisse < 0 else 0.0,
+                "debit": d_cai if d_cai >= _ZERO else _ZERO,
+                "credit": abs(d_cai) if d_cai < _ZERO else _ZERO,
             },
-            {"code": "600", "label": "Achats consommés de matières premières", "debit": total_achats, "credit": 0.0},
-            {"code": "629", "label": "Autres charges et dépenses de gestion", "debit": total_depenses, "credit": 0.0},
-            {"code": "700", "label": "Ventes de produits finis", "debit": 0.0, "credit": total_ventes_prod},
-            {"code": "707", "label": "Ventes de matières / marchandises", "debit": 0.0, "credit": total_ventes_raw},
+            {"code": "600", "label": "Achats consommés de matières premières", "debit": d_ach, "credit": _ZERO},
+            {"code": "629", "label": "Autres charges et dépenses de gestion", "debit": d_dep, "credit": _ZERO},
+            {"code": "700", "label": "Ventes de produits finis", "debit": _ZERO, "credit": d_vp},
+            {"code": "707", "label": "Ventes de matières / marchandises", "debit": _ZERO, "credit": d_vr},
         ]
 
-        # Calcul des soldes débiteurs et créditeurs
+        # Calcul des soldes débiteurs et créditeurs en Decimal
         for acc in accounts:
-            net = acc["debit"] - acc["credit"]
-            acc["solde_debiteur"] = net if net > 0 else 0.0
-            acc["solde_crediteur"] = abs(net) if net < 0 else 0.0
+            net = (acc["debit"] - acc["credit"]).quantize(_CENT, rounding=ROUND_HALF_UP)
+            acc["solde_debiteur"] = net if net > _ZERO else _ZERO
+            acc["solde_crediteur"] = abs(net) if net < _ZERO else _ZERO
 
         return accounts
 
@@ -267,22 +287,22 @@ class SCFService:
         if balance is None:
             balance = await SCFService.get_balance_generale(db=db)
 
-        ventes = sum(a["credit"] for a in balance if a["code"].startswith("7"))
-        achats = sum(a["debit"] for a in balance if a["code"] in ("600", "607"))
-        charges_autres = sum(a["debit"] for a in balance if a["code"] in ("629", "625"))
+        ventes = sum((_to_dec(a["credit"]) for a in balance if a["code"].startswith("7")), _ZERO)
+        achats = sum((_to_dec(a["debit"]) for a in balance if a["code"] in ("600", "607")), _ZERO)
+        charges_autres = sum((_to_dec(a["debit"]) for a in balance if a["code"] in ("629", "625")), _ZERO)
 
         marge_brute = ventes - achats
         valeur_ajoutee = marge_brute - charges_autres
         resultat_net = valeur_ajoutee
 
         return {
-            "chiffre_affaires": round(ventes, 2),
-            "achats_consommes": round(achats, 2),
-            "marge_brute": round(marge_brute, 2),
-            "autres_charges_externes": round(charges_autres, 2),
-            "valeur_ajoutee": round(valeur_ajoutee, 2),
-            "resultat_exploitation": round(resultat_net, 2),
-            "resultat_net": round(resultat_net, 2),
+            "chiffre_affaires": ventes.quantize(_CENT, rounding=ROUND_HALF_UP),
+            "achats_consommes": achats.quantize(_CENT, rounding=ROUND_HALF_UP),
+            "marge_brute": marge_brute.quantize(_CENT, rounding=ROUND_HALF_UP),
+            "autres_charges_externes": charges_autres.quantize(_CENT, rounding=ROUND_HALF_UP),
+            "valeur_ajoutee": valeur_ajoutee.quantize(_CENT, rounding=ROUND_HALF_UP),
+            "resultat_exploitation": resultat_net.quantize(_CENT, rounding=ROUND_HALF_UP),
+            "resultat_net": resultat_net.quantize(_CENT, rounding=ROUND_HALF_UP),
         }
 
     @staticmethod
@@ -291,35 +311,35 @@ class SCFService:
         db: Optional[AsyncSession] = None,
     ) -> Dict[str, Any]:
         """
-        Génère le Bilan Synthétique (Actif vs Passif & Capitaux Propres).
+        Génère le Bilan Synthétique (Actif vs Passif & Capitaux Propres) en Decimal exact.
         """
         if balance is None:
             balance = await SCFService.get_balance_generale(db=db)
 
         # Actif Circulant
-        stocks = sum(a["solde_debiteur"] for a in balance if a["code"].startswith("3"))
-        creances = sum(a["solde_debiteur"] for a in balance if a["code"] == "411")
-        trésorerie = sum(a["solde_debiteur"] for a in balance if a["code"] == "530")
+        stocks = sum((_to_dec(a["solde_debiteur"]) for a in balance if a["code"].startswith("3")), _ZERO)
+        creances = sum((_to_dec(a["solde_debiteur"]) for a in balance if a["code"] == "411"), _ZERO)
+        trésorerie = sum((_to_dec(a["solde_debiteur"]) for a in balance if a["code"] == "530"), _ZERO)
         total_actif = stocks + creances + trésorerie
 
-        # Passif & Capitaux Propres
+        # Passif & Capitaux Propres (identité Actif == Passif préservée sans clamp à 0)
         tcr = await SCFService.get_tcr(balance=balance, db=db)
-        resultat = tcr["resultat_net"]
-        fournisseurs = sum(a["solde_crediteur"] for a in balance if a["code"] == "401")
-        capitaux_propres = total_actif - fournisseurs - resultat if total_actif >= (fournisseurs + resultat) else 0.0
+        resultat = _to_dec(tcr["resultat_net"])
+        fournisseurs = sum((_to_dec(a["solde_crediteur"]) for a in balance if a["code"] == "401"), _ZERO)
+        capitaux_propres = total_actif - fournisseurs - resultat
         total_passif = capitaux_propres + resultat + fournisseurs
 
         return {
             "actif": {
-                "stocks": round(stocks, 2),
-                "creances_clients": round(creances, 2),
-                "tresorerie_caisse": round(trésorerie, 2),
-                "total": round(total_actif, 2),
+                "stocks": stocks.quantize(_CENT, rounding=ROUND_HALF_UP),
+                "creances_clients": creances.quantize(_CENT, rounding=ROUND_HALF_UP),
+                "tresorerie_caisse": trésorerie.quantize(_CENT, rounding=ROUND_HALF_UP),
+                "total": total_actif.quantize(_CENT, rounding=ROUND_HALF_UP),
             },
             "passif": {
-                "capitaux_propres": round(capitaux_propres, 2),
-                "resultat_exercice": round(resultat, 2),
-                "dettes_fournisseurs": round(fournisseurs, 2),
-                "total": round(total_passif, 2),
+                "capitaux_propres": capitaux_propres.quantize(_CENT, rounding=ROUND_HALF_UP),
+                "resultat_exercice": resultat.quantize(_CENT, rounding=ROUND_HALF_UP),
+                "dettes_fournisseurs": fournisseurs.quantize(_CENT, rounding=ROUND_HALF_UP),
+                "total": total_passif.quantize(_CENT, rounding=ROUND_HALF_UP),
             },
         }

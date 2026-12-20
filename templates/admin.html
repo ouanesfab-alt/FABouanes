@@ -710,17 +710,26 @@
   document.addEventListener('DOMContentLoaded', function () {
     const csrfToken = document.querySelector('input[name="csrf_token"]')?.value || "";
 
+    function escHtml(val) {
+      return String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     // Helper for Toast message
     function showAppToast(message, category = "success") {
       const icon = category === 'success' ? 'check-circle-fill' : 'exclamation-triangle-fill';
       const accent = category === 'success' ? '#25D366' : '#ef4444';
-      
+
       const toastHtml = `
         <div class="toast border-0 mb-2 shadow-lg flash-toast" role="alert" aria-live="assertive" aria-atomic="true" data-bs-delay="4000">
           <div class="toast-body p-3" style="border-left: 4px solid ${accent}; border-radius: 10px; background: var(--surface); color: var(--text);">
             <div class="d-flex align-items-center gap-2">
               <i class="bi bi-${icon}" style="color:${accent}; font-size:0.95rem;"></i>
-              <div class="fw-medium flex-grow-1" style="font-size:0.9rem;">${message}</div>
+              <div class="fw-medium flex-grow-1" style="font-size:0.9rem;">${escHtml(message)}</div>
               <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Fermer" style="font-size:0.7em;"></button>
             </div>
           </div>
@@ -786,8 +795,8 @@
             const tr = document.createElement('tr');
             tr.innerHTML = `
               <td>
-                <div class="fw-semibold">${u.username}</div>
-                <div class="small text-muted">Créé le ${dateStr}</div>
+                <div class="fw-semibold">${escHtml(u.username)}</div>
+                <div class="small text-muted">Créé le ${escHtml(dateStr)}</div>
               </td>
               <td>
                 <select class="form-select form-select-sm select-role" data-uid="${u.id}" style="max-width: 140px;">
@@ -809,7 +818,7 @@
               <td>
                 <div class="d-flex align-items-center gap-1">
                   <button class="btn btn-sm btn-outline-dark btn-save-user" data-uid="${u.id}">Sauver</button>
-                  <button class="btn btn-sm btn-outline-danger btn-delete-user" data-uid="${u.id}" data-username="${u.username}" title="Supprimer définitivement l'utilisateur">
+                  <button class="btn btn-sm btn-outline-danger btn-delete-user" data-uid="${escHtml(u.id)}" data-username="${escHtml(u.username)}" title="Supprimer définitivement l'utilisateur">
                     <i class="bi bi-trash"></i>
                   </button>
                 </div>
@@ -1049,7 +1058,7 @@
           if (restoreSelect) {
             restoreSelect.innerHTML = `<option value="">Sélectionner un fichier de sauvegarde...</option>`;
             data.backups.forEach(b => {
-              restoreSelect.insertAdjacentHTML('beforeend', `<option value="${b.value}">${b.label}</option>`);
+              restoreSelect.insertAdjacentHTML('beforeend', `<option value="${escHtml(b.value)}">${escHtml(b.label)}</option>`);
             });
           }
           // Remplir l'historique des jobs
@@ -1063,10 +1072,10 @@
                 const statusBadge = j.status === 'success' ? 'bg-success' : j.status === 'pending' ? 'bg-warning' : 'bg-danger';
                 backupJobsTableBody.insertAdjacentHTML('beforeend', `
                   <tr>
-                    <td>${dateStr}</td>
-                    <td>${j.reason}</td>
-                    <td><span class="badge ${statusBadge}">${j.status}</span></td>
-                    <td class="text-truncate" style="max-width:140px;" title="${j.cloud_file_name || j.error_message || ''}">${j.cloud_file_name || j.error_message || '-'}</td>
+                    <td>${escHtml(dateStr)}</td>
+                    <td>${escHtml(j.reason)}</td>
+                    <td><span class="badge ${statusBadge}">${escHtml(j.status)}</span></td>
+                    <td class="text-truncate" style="max-width:140px;" title="${escHtml(j.cloud_file_name || j.error_message || '')}">${escHtml(j.cloud_file_name || j.error_message || '-')}</td>
                   </tr>
                 `);
               });
@@ -1226,14 +1235,14 @@
 
             const tr = document.createElement('tr');
             tr.innerHTML = `
-              <td><span class="font-monospace small text-nowrap">${dateStr}</span></td>
+              <td><span class="font-monospace small text-nowrap">${escHtml(dateStr)}</span></td>
               <td>
-                <div class="fw-semibold">${l.actor_username || 'Système'}</div>
-                <div class="small text-muted" style="font-size:0.75rem;">${l.actor_role || 'Rôle -'}</div>
+                <div class="fw-semibold">${escHtml(l.actor_username || 'Système')}</div>
+                <div class="small text-muted" style="font-size:0.75rem;">${escHtml(l.actor_role || 'Rôle -')}</div>
               </td>
               <td>${actionHtml}</td>
-              <td><span class="badge bg-body-secondary text-body border">${l.entity_type || '-'} ${l.entity_id ? '#' + l.entity_id : ''}</span></td>
-              <td><span class="badge ${badgeClass}">${l.status}</span></td>
+              <td><span class="badge bg-body-secondary text-body border">${escHtml(l.entity_type || '-')} ${l.entity_id ? '#' + escHtml(l.entity_id) : ''}</span></td>
+              <td><span class="badge ${badgeClass}">${escHtml(l.status)}</span></td>
               <td>
                 <div class="small text-break" style="max-width:280px;">
                   ${diffHtml}
@@ -1298,8 +1307,8 @@
       if (diffContainer) {
         let html = `<div class="mb-3 d-flex align-items-center gap-2">
           ${getActionBadge(l.action)}
-          <span class="badge bg-secondary">${l.entity_type} #${l.entity_id || 'Global'}</span>
-          <span class="badge ${l.status === 'success' ? 'bg-success' : 'bg-danger'}">${l.status}</span>
+          <span class="badge bg-secondary">${escHtml(l.entity_type)} #${escHtml(l.entity_id || 'Global')}</span>
+          <span class="badge ${l.status === 'success' ? 'bg-success' : 'bg-danger'}">${escHtml(l.status)}</span>
         </div>`;
 
         try {
@@ -1308,15 +1317,15 @@
           let mObj = typeof l.meta_json === 'string' && l.meta_json ? JSON.parse(l.meta_json) : l.meta_json;
 
           html += `<div class="row g-2">`;
-          html += `<div class="col-md-6"><div class="fw-bold small text-danger mb-1"><i class="bi bi-box-arrow-right me-1"></i>État Précédent (Avant)</div><pre class="bg-body-secondary p-2 rounded small border" style="max-height:220px; overflow:auto;">${bObj ? JSON.stringify(bObj, null, 2) : 'Aucun (Action de création)'}</pre></div>`;
-          html += `<div class="col-md-6"><div class="fw-bold small text-success mb-1"><i class="bi bi-box-arrow-in-right me-1"></i>Nouvel État (Après)</div><pre class="bg-body-secondary p-2 rounded small border" style="max-height:220px; overflow:auto;">${aObj ? JSON.stringify(aObj, null, 2) : 'Aucun (Action de suppression)'}</pre></div>`;
+          html += `<div class="col-md-6"><div class="fw-bold small text-danger mb-1"><i class="bi bi-box-arrow-right me-1"></i>État Précédent (Avant)</div><pre class="bg-body-secondary p-2 rounded small border" style="max-height:220px; overflow:auto;">${bObj ? escHtml(JSON.stringify(bObj, null, 2)) : 'Aucun (Action de création)'}</pre></div>`;
+          html += `<div class="col-md-6"><div class="fw-bold small text-success mb-1"><i class="bi bi-box-arrow-in-right me-1"></i>Nouvel État (Après)</div><pre class="bg-body-secondary p-2 rounded small border" style="max-height:220px; overflow:auto;">${aObj ? escHtml(JSON.stringify(aObj, null, 2)) : 'Aucun (Action de suppression)'}</pre></div>`;
           html += `</div>`;
 
           if (mObj) {
-            html += `<div class="mt-2"><div class="fw-bold small text-muted mb-1"><i class="bi bi-info-circle me-1"></i>Métadonnées d'exécution</div><pre class="bg-body-secondary p-2 rounded small border" style="max-height:120px; overflow:auto;">${JSON.stringify(mObj, null, 2)}</pre></div>`;
+            html += `<div class="mt-2"><div class="fw-bold small text-muted mb-1"><i class="bi bi-info-circle me-1"></i>Métadonnées d'exécution</div><pre class="bg-body-secondary p-2 rounded small border" style="max-height:120px; overflow:auto;">${escHtml(JSON.stringify(mObj, null, 2))}</pre></div>`;
           }
         } catch (e) {
-          html += `<div class="alert alert-secondary small mb-0">Avant: ${l.before_json || '-'}<br>Après: ${l.after_json || '-'}</div>`;
+          html += `<div class="alert alert-secondary small mb-0">Avant: ${escHtml(l.before_json || '-')}<br>Après: ${escHtml(l.after_json || '-')}</div>`;
         }
 
         diffContainer.innerHTML = html;
@@ -1396,11 +1405,11 @@
                 const dateStr = m.created_at ? new Date(m.created_at).toLocaleString('fr-FR', {dateStyle:'short', timeStyle:'short'}) : '-';
                 sysStockTableBody.insertAdjacentHTML('beforeend', `
                   <tr>
-                    <td>${dateStr}</td>
-                    <td>${m.product_name || m.item_kind}</td>
-                    <td><span class="${m.flow_direction === 'out' ? 'text-danger' : 'text-success'}">${m.flow_direction === 'out' ? '-' : '+'}${m.quantity} ${m.unit}</span></td>
-                    <td>${m.stock_before} -> ${m.stock_after}</td>
-                    <td>${m.reference_type || '-'} ${m.reference_id ? '#' + m.reference_id : ''}</td>
+                    <td>${escHtml(dateStr)}</td>
+                    <td>${escHtml(m.product_name || m.item_kind)}</td>
+                    <td><span class="${m.flow_direction === 'out' ? 'text-danger' : 'text-success'}">${m.flow_direction === 'out' ? '-' : '+'}${escHtml(m.quantity)} ${escHtml(m.unit)}</span></td>
+                    <td>${escHtml(m.stock_before)} -> ${escHtml(m.stock_after)}</td>
+                    <td>${escHtml(m.reference_type || '-')} ${m.reference_id ? '#' + escHtml(m.reference_id) : ''}</td>
                   </tr>
                 `);
               });
@@ -1417,10 +1426,10 @@
                 const dateStr = p.created_at ? new Date(p.created_at).toLocaleString('fr-FR', {dateStyle:'short', timeStyle:'short'}) : '-';
                 sysPerfTableBody.insertAdjacentHTML('beforeend', `
                   <tr>
-                    <td>${dateStr}</td>
-                    <td>${p.kind}</td>
+                    <td>${escHtml(dateStr)}</td>
+                    <td>${escHtml(p.kind)}</td>
                     <td class="fw-bold ${p.elapsed_ms > 1000 ? 'text-danger' : 'text-warning'}">${Math.round(p.elapsed_ms)} ms</td>
-                    <td class="text-truncate" style="max-width:300px;" title="${p.name}">${p.name}</td>
+                    <td class="text-truncate" style="max-width:300px;" title="${escHtml(p.name)}">${escHtml(p.name)}</td>
                   </tr>
                 `);
               });
@@ -1437,9 +1446,9 @@
                 const dateStr = err.created_at ? new Date(err.created_at).toLocaleString('fr-FR', {dateStyle:'short', timeStyle:'short'}) : '-';
                 sysErrorsTableBody.insertAdjacentHTML('beforeend', `
                   <tr>
-                    <td>${dateStr}</td>
-                    <td><span class="badge bg-danger">${err.level}</span></td>
-                    <td class="text-danger small" style="max-width:400px; text-overflow:ellipsis; overflow:hidden;" title="${err.message}">${err.message}</td>
+                    <td>${escHtml(dateStr)}</td>
+                    <td><span class="badge bg-danger">${escHtml(err.level)}</span></td>
+                    <td class="text-danger small" style="max-width:400px; text-overflow:ellipsis; overflow:hidden;" title="${escHtml(err.message)}">${escHtml(err.message)}</td>
                   </tr>
                 `);
               });
@@ -1569,17 +1578,17 @@
           resultDiv.style.display = 'block';
           if (data.success) {
             resultDiv.classList.add('alert-success');
-            resultDiv.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i> ${data.message}`;
+            resultDiv.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i> ${escHtml(data.message)}`;
           } else {
             resultDiv.classList.add('alert-danger');
-            resultDiv.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> ${data.error}`;
+            resultDiv.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> ${escHtml(data.error)}`;
           }
         }
       } catch (e) {
         if (resultDiv) {
           resultDiv.style.display = 'block';
           resultDiv.classList.add('alert-danger');
-          resultDiv.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> Erreur de communication : ${e.message}`;
+          resultDiv.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> Erreur de communication : ${escHtml(e.message)}`;
         }
       } finally {
         if (testSpinner) testSpinner.style.display = 'none';

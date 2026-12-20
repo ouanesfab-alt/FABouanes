@@ -83,6 +83,7 @@ async def test_production_yield_and_shrinkage_calculation():
     from app.modules.production.service import _create_production_from_form_impl
 
     mock_db = AsyncMock()
+    mock_db.add = MagicMock()
 
     # Finished product mock
     prod_mock = MagicMock()

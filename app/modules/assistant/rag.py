@@ -284,10 +284,10 @@ async def get_embedding(text: str, api_key: str) -> List[float] | None:
     for model_name in models_to_try:
         base_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:embedContent"
         headers = {"Content-Type": "application/json"}
+        url = base_url
         if api_key.startswith("AIzaSy") or api_key.startswith("AQ"):
-            url = f"{base_url}?key={api_key}"
+            headers["x-goog-api-key"] = api_key
         else:
-            url = base_url
             headers["Authorization"] = f"Bearer {api_key}"
 
         payload = {"model": f"models/{model_name}", "content": {"parts": [{"text": text}]}}

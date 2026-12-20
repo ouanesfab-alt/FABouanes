@@ -2,12 +2,9 @@
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any, Dict
 
-from app.core.config import BASE_DIR
 from app.core.database import db_manager
-from app.modules.assistant.tool_actions import _assert_workspace_path
 
 logger = logging.getLogger("fabouanes.assistant")
 
@@ -16,37 +13,30 @@ async def handle_admin(
     func_name: str, func_args: dict, session_maker, user_role: str = "operator"
 ) -> Dict[str, Any] | None:
 
-    if func_name == "read_app_file":
-        filepath = func_args.get("filepath", "")
-        workspace_dir = os.path.abspath(str(BASE_DIR))
-        abs_path = os.path.abspath(filepath)
-        try:
-            _assert_workspace_path(abs_path, workspace_dir)
-        except ValueError as e:
-            return {"error": str(e)}
-        with open(abs_path, "r", encoding="utf-8") as f:
-            return {"content": f.read()}
+    if func_name in ("read_app_file", "modify_app_file"):
+        return {
+            "error": (
+                "Sécurité : L'accès direct en lecture/écriture aux fichiers du serveur "
+                "a été désactivé définitivement."
+            )
+        }
 
-    elif func_name == "modify_app_file":
-        filepath = func_args.get("filepath", "")
-        old_c = func_args.get("old_content", "")
-        new_c = func_args.get("new_content", "")
-        workspace_dir = os.path.abspath(str(BASE_DIR))
-        abs_path = os.path.abspath(filepath)
-        try:
-            _assert_workspace_path(abs_path, workspace_dir)
-        except ValueError as e:
-            return {"error": str(e)}
-        with open(abs_path, "r", encoding="utf-8") as f:
-            content = f.read()
-        if old_c not in content:
-            return {"error": "Le contenu original à remplacer n'a pas été trouvé dans le fichier."}
-        new_content = content.replace(old_c, new_c, 1)
-        with open(abs_path, "w", encoding="utf-8") as f:
-            f.write(new_content)
-        return {"success": True, "message": "Fichier modifié avec succès."}
+    ADMIN_FUNCTIONS = {
+        "create_app_backup",
+        "list_app_backups",
+        "restore_app_backup",
+        "create_app_user",
+        "change_app_user_password",
+        "delete_app_user",
+        "update_app_user",
+        "update_setting",
+        "run_system_maintenance",
+        "save_backup_settings",
+    }
+    if func_name in ADMIN_FUNCTIONS and user_role != "admin":
+        return {"error": "Sécurité : Cette action d'administration est réservée aux administrateurs."}
 
-    elif func_name == "create_app_backup":
+    if func_name == "create_app_backup":
         from app.modules.admin.service import create_manual_backup
 
         res = await create_manual_backup()

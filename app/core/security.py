@@ -112,12 +112,12 @@ def security_headers(response):
     if settings.strict_csp and not settings.desktop_mode and nonce:
         csp = (
             f"default-src 'self'; "
-            f"script-src 'self' 'nonce-{nonce}' https://unpkg.com https://cdn.jsdelivr.net; "
-            f"style-src 'self' 'nonce-{nonce}' https://fonts.googleapis.com; "
-            f"font-src 'self' https://fonts.gstatic.com; "
+            f"script-src 'self' 'nonce-{nonce}'; "
+            f"style-src 'self' 'nonce-{nonce}'; "
+            f"font-src 'self'; "
             f"img-src 'self' data: blob:; "
             f"media-src 'self' blob: data:; "
-            f"connect-src 'self' ws: wss: https://fonts.googleapis.com https://fonts.gstatic.com;"
+            f"connect-src 'self' ws: wss:;"
         )
     else:
         # Relaxed CSP: use nonce when available for better security than unsafe-inline
@@ -126,11 +126,11 @@ def security_headers(response):
         csp = (
             f"default-src 'self'; "
             f"script-src 'self' {script_src} 'unsafe-inline'; "
-            f"style-src 'self' {style_src} 'unsafe-inline' https://fonts.googleapis.com; "
-            f"font-src 'self' https://fonts.gstatic.com; "
+            f"style-src 'self' {style_src} 'unsafe-inline'; "
+            f"font-src 'self'; "
             f"img-src 'self' data: blob:; "
             f"media-src 'self' blob: data:; "
-            f"connect-src 'self' ws: wss: https://fonts.googleapis.com https://fonts.gstatic.com;"
+            f"connect-src 'self' ws: wss:;"
         )
     response.headers["Content-Security-Policy"] = csp
     return response

@@ -7,7 +7,12 @@ from typing import Any, Dict, List, Tuple
 import httpx
 
 from app.core.database import db_manager
-from app.modules.assistant.confirmations import get_tool_confirmation_message, tool_requires_confirmation
+from app.modules.assistant.confirmations import (
+    consume_pending_action,
+    create_pending_action,
+    get_tool_confirmation_message,
+    tool_requires_confirmation,
+)
 from app.modules.assistant.history import (
     clean_unconfirmed_tool_calls,
 )
@@ -17,6 +22,7 @@ from app.modules.assistant.history import (
 from app.modules.assistant.intent import classify_intent
 from app.modules.assistant.llm_client import (
     close_http_clients,
+    gemini_auth_headers,
     get_gemini_client,
     get_ollama_client,
 )
@@ -25,101 +31,21 @@ from app.modules.assistant.schema_context import (
     get_sabrina_system_prompt,
     get_schema,
 )
-from app.modules.assistant.sql_tools import execute_readonly_sql, serialize_for_json
-from app.modules.assistant.sql_guard import validate_write_sql as guard_write_sql
+from app.modules.assistant.sql_tools import execute_readonly_sql
 from app.modules.assistant.tool_actions import execute_tool_action
 from app.modules.assistant.tool_specs import get_gemini_tools, get_ollama_tools
-import sqlglot
 
 logger = logging.getLogger("fabouanes.assistant")
 
 
 def execute_write_sql(query: str) -> Dict[str, Any]:
-    """Exécute une requête SQL d'écriture (INSERT, UPDATE, DELETE) pour modifier, ajouter ou supprimer des données."""
-    validation = guard_write_sql(query)
-    if not validation.ok:
-        return {"error": validation.error}
-
-    query_to_run = validation.sql_to_run or query
-
-    auto_eval_reports = []
-    for stmt in validation.statements:
-        if stmt is None:
-            continue
-        if stmt.__class__.__name__.lower() in ("update", "delete"):
-            try:
-                tbl_expr = stmt.find(sqlglot.exp.Table)
-                if tbl_expr:
-                    select_stmt = sqlglot.exp.select("*").from_(tbl_expr)
-                    where_node = stmt.args.get("where")
-                    if where_node:
-                        select_stmt = select_stmt.where(where_node.this)
-                    select_stmt = select_stmt.limit(100)
-                    select_query = select_stmt.sql(dialect="postgres")
-
-                    eval_rows = db_manager.query_db(select_query)
-
-                    preview_sample = []
-                    for r in eval_rows[:5]:
-                        try:
-                            preview_sample.append(dict(r))
-                        except Exception:
-                            preview_sample.append(list(r))
-
-                    where_clause_str = (
-                        where_node.sql(dialect="postgres").strip()
-                        if where_node
-                        else "Aucune restriction (toutes les lignes !)"
-                    )
-                    auto_eval_reports.append(
-                        {
-                            "table_name": tbl_expr.sql(dialect="postgres"),
-                            "where_clause": where_clause_str,
-                            "rows_affected_preview": len(eval_rows),
-                            "preview_sample": serialize_for_json(preview_sample),
-                        }
-                    )
-            except Exception as eval_err:
-                logger.error("Auto-évaluation SQL échouée : %s", eval_err)
-
-    clean_query = query.strip().lower()
-    has_returning = "returning" in clean_query
-
-    try:
-        with db_manager.db_transaction() as conn:
-            conn.execute("SET LOCAL statement_timeout = '10000'")
-            cur = conn.execute(query_to_run)
-            inserted_id = None
-            if has_returning:
-                try:
-                    row = cur.fetchone()
-                    if row:
-                        if isinstance(row, dict):
-                            inserted_id = row.get("id")
-                        elif isinstance(row, (list, tuple)) and len(row) > 0:
-                            inserted_id = row[0]
-                except Exception as exc:
-                    logger.debug("Could not fetch inserted_id: %s", exc)
-            rowcount = getattr(cur, "rowcount", None)
-            try:
-                cur.close()
-            except Exception as exc:
-                logger.debug("Error closing cursor: %s", exc)
-            result: Dict[str, Any] = {"success": True}
-            if auto_eval_reports:
-                result["auto_evaluation"] = auto_eval_reports
-            if inserted_id is not None:
-                result["inserted_id"] = inserted_id
-                result["message"] = f"Opération réussie. ID créé : {inserted_id}."
-            elif rowcount is not None:
-                result["rowcount"] = rowcount
-                result["message"] = f"{rowcount} ligne(s) affectée(s)."
-            else:
-                result["message"] = "Opération exécutée avec succès."
-            return result
-    except Exception as e:
-        logger.error("execute_write_sql error for query %s: %s", query_to_run, e, exc_info=True)
-        return {"error": f"Erreur SQL lors de l'écriture : {str(e)}"}
+    """Désactivé définitivement : aucune écriture SQL directe n'est autorisée (GEMINI.md §3)."""
+    return {
+        "error": (
+            "Sécurité : L'exécution directe de SQL d'écriture est définitivement désactivée. "
+            "Toutes les écritures doivent passer par les services métiers."
+        )
+    }
 
 
 
@@ -179,8 +105,8 @@ async def compress_history_if_needed(
         active_model = db_manager.get_setting("gemini_model", "gemini-3.1-flash-lite").strip() or "gemini-3.1-flash-lite"
         if active_model.lower() in ("local", "ollama"):
             active_model = "gemini-3.1-flash-lite"
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent?key={api_key}"
-        headers = {"Content-Type": "application/json"}
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent"
+        headers = gemini_auth_headers(api_key)
         payload = {
             "contents": [
                 {
@@ -238,12 +164,8 @@ async def call_gemini_api(
 
     payload = {"contents": contents, "tools": tools, "systemInstruction": {"parts": [{"text": system_instruction}]}}
 
-    headers = {"Content-Type": "application/json"}
-    if api_key.startswith("AIzaSy") or api_key.startswith("AQ"):
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-    else:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
-        headers["Authorization"] = f"Bearer {api_key}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+    headers = gemini_auth_headers(api_key)
 
     max_retries = 2
     for attempt in range(max_retries):
@@ -307,14 +229,8 @@ async def call_gemini_api_generator(
 
     payload = {"contents": contents, "tools": tools, "systemInstruction": {"parts": [{"text": system_instruction}]}}
 
-    headers = {"Content-Type": "application/json"}
-    if api_key.startswith("AIzaSy") or api_key.startswith("AQ"):
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:streamGenerateContent?key={api_key}"
-        )
-    else:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:streamGenerateContent"
-        headers["Authorization"] = f"Bearer {api_key}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:streamGenerateContent"
+    headers = gemini_auth_headers(api_key)
 
     max_retries = 2
     for attempt in range(max_retries):
@@ -968,28 +884,23 @@ async def run_assistant_agent_generator(
     _confirmed_tools: set[str] = set()
 
     if confirmed_query:
-        func_name = None
-        func_args = {}
-        try:
-            cq_data = json.loads(confirmed_query)
-            if isinstance(cq_data, dict) and "name" in cq_data:
-                func_name = cq_data.get("name")
-                func_args = cq_data.get("args", {})
-        except Exception as exc:
-            logger.debug("Failed decoding confirmed_query: %s", exc)
+        # Enforce server-side single-use opaque confirmation tokens ONLY (never execute raw client SQL/JSON)
+        pending = consume_pending_action(str(confirmed_query).strip(), user_id=None)
+        if pending is None:
+            yield {
+                "type": "error",
+                "error": "Jeton de confirmation invalide, expiré ou déjà utilisé. Veuillez renouveler la demande.",
+            }
+            return
 
-        if not func_name:
-            func_name = "execute_write_sql"
-            func_args = {"query": confirmed_query}
+        func_name = pending["name"]
+        func_args = pending["args"]
 
         yield {"type": "status", "message": "Exécution de l'action confirmée..."}
         try:
             output = check_recent_write_execution(func_name, func_args)
             if output is None:
-                if func_name == "execute_write_sql":
-                    output = execute_write_sql(func_args.get("query", ""))
-                else:
-                    output = await execute_tool_action(func_name, func_args, user_role=user_role)
+                output = await execute_tool_action(func_name, func_args, user_role=user_role)
                 save_recent_write_execution(func_name, func_args, output)
         except Exception as e:
             output = {"error": str(e)}
@@ -1148,9 +1059,8 @@ async def run_assistant_agent_generator(
                 except Exception as exc:
                     last_exception = exc
                     logger.warning(
-                        "Erreur avec le modèle %s (clé %s...) : %s. Essai d'une autre clé ou modèle...",
+                        "Erreur avec le modèle %s (clé masquée) : %s. Essai d'une autre clé ou modèle...",
                         model,
-                        current_key[:8],
                         exc,
                     )
 
@@ -1248,68 +1158,28 @@ async def run_assistant_agent_generator(
                 yield {"type": "status", "message": "Recherche dans la base de données (SELECT)..."}
                 output = execute_readonly_sql(sql_query)
             elif func_name == "execute_write_sql":
-                sql_query = func_args.get("query", "")
-                normalized_call = json.dumps(
-                    {"name": "execute_write_sql", "args": {"query": sql_query}}, sort_keys=True
-                )
-                is_confirmed = normalized_call in _confirmed_tools
-                if not is_confirmed and confirmed_query:
-                    if confirmed_query.strip() == sql_query.strip() or confirmed_query.strip() == normalized_call:
-                        is_confirmed = True
-                    else:
-                        try:
-                            cq_data = json.loads(confirmed_query)
-                            if (
-                                cq_data.get("name") == "execute_write_sql"
-                                and cq_data.get("args", {}).get("query") == sql_query
-                            ):
-                                is_confirmed = True
-                        except Exception as exc:
-                            logger.debug("Failed parsing confirmed_query JSON: %s", exc)
-                if not is_confirmed:
-                    yield {
-                        "type": "confirmation_required",
-                        "query": normalized_call,
-                        "message": f"Je m'apprête à modifier la base de données. Veuillez confirmer la requête SQL ci-dessous :\n```sql\n{sql_query}\n```",
-                        "history": contents,
-                    }
-                    return
-                # Mark as confirmed
-                _confirmed_tools.add(normalized_call)
-                yield {"type": "status", "message": "Modification de la base de données (confirmée)..."}
-                sql_args = {"query": sql_query}
-                output = check_recent_write_execution("execute_write_sql", sql_args)
-                if output is None:
-                    output = execute_write_sql(sql_query)
-                    save_recent_write_execution("execute_write_sql", sql_args, output)
+                output = {
+                    "error": (
+                        "Sécurité : L'exécution directe de SQL d'écriture est désactivée. "
+                        "Utilisez les outils métiers dédiés."
+                    )
+                }
             else:
                 is_write = tool_requires_confirmation(func_name)
                 if is_write:
                     normalized_call = json.dumps({"name": func_name, "args": func_args}, sort_keys=True)
-                    # Auto-confirm if this exact call was already confirmed earlier in this run
                     is_confirmed = normalized_call in _confirmed_tools
-                    if not is_confirmed and confirmed_query:
-                        if confirmed_query.strip() == normalized_call:
-                            is_confirmed = True
-                        else:
-                            try:
-                                cq_data = json.loads(confirmed_query)
-                                if cq_data.get("name") == func_name:
-                                    cq_args = cq_data.get("args") or {}
-                                    if normalize_args_dict(cq_args) == normalize_args_dict(func_args):
-                                        is_confirmed = True
-                            except Exception as exc:
-                                logger.debug("Failed parsing confirmed_query JSON: %s", exc)
                     if not is_confirmed:
+                        token = create_pending_action(None, func_name, func_args)
                         msg = get_tool_confirmation_message(func_name, func_args)
                         yield {
                             "type": "confirmation_required",
                             "query": normalized_call,
+                            "confirmation_token": token,
                             "message": msg,
                             "history": contents,
                         }
                         return
-                    # Mark as confirmed for the rest of this run
                     _confirmed_tools.add(normalized_call)
 
                 yield {"type": "status", "message": f"Exécution de l'action '{func_name}'..."}

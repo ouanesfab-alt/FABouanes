@@ -113,13 +113,16 @@ class ClientService:
         cws_cols = [column(c.name) for c in Client.__table__.columns] + [
             column("current_balance"),
             column("total_sales"),
-            column("total_payments"),
+            (column("total_versements") + column("total_avances")).label("total_payments"),
         ]
-        cws = table("clients_with_stats", *cws_cols)
+        cws = table("clients_with_stats", *cws_cols[: -1], column("total_versements"), column("total_avances"))
         stmt = select(*cws_cols).select_from(cws)
 
         if search:
-            stmt = stmt.where(literal_column("search_vector").op("@@")(func.plainto_tsquery("french", search)))
+            pat = f"%{search.strip()}%"
+            stmt = stmt.where(
+                column("name").ilike(pat) | column("phone").ilike(pat) | column("address").ilike(pat)
+            )
 
         stmt = stmt.add_columns(func.count().over().label("_total_count"))
 

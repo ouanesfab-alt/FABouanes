@@ -44,6 +44,10 @@ def main():
     content_hash = hashlib.md5(minified.encode('utf-8')).hexdigest()[:8]
     
     output_bundle = DIST_DIR / f"bundle.{content_hash}.min.css"
+    # Clean stale hashed bundles to keep static/dist lean
+    for stale in DIST_DIR.glob("bundle.*.min.css"):
+        if stale != output_bundle:
+            stale.unlink(missing_ok=True)
     output_bundle.write_text(minified, encoding='utf-8')
     canonical_bundle = DIST_DIR / "bundle.min.css"
     canonical_bundle.write_text(minified, encoding='utf-8')

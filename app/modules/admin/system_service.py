@@ -20,6 +20,22 @@ def _ok_status(ok: bool) -> str:
     return "OK" if ok else "Attention"
 
 
+def _mask_database_url(raw_url: str) -> str:
+    """Return a sanitized database DSN with credentials stripped."""
+    try:
+        from urllib.parse import urlparse
+
+        p = urlparse(raw_url or "")
+        if not p.scheme:
+            return "PostgreSQL"
+        host = p.hostname or "localhost"
+        port = f":{p.port}" if p.port else ""
+        user = f"{p.username}:****@" if p.username else ""
+        return f"{p.scheme}://{user}{host}{port}{p.path}"
+    except Exception:
+        return "PostgreSQL"
+
+
 async def get_system_status(db: AsyncSession | None = None) -> dict:
     async def load():
         if db is None:
@@ -100,7 +116,7 @@ async def _get_system_status_impl(db: AsyncSession) -> dict:
             "status": _ok_status(db_ok),
             "message": db_message,
             "engine": "PostgreSQL",
-            "path": DATABASE_URL,
+            "path": _mask_database_url(DATABASE_URL),
             "exists": True,
             "size_bytes": 0,
             "write_status": write_status,
@@ -252,7 +268,7 @@ async def reconcile_client_balances(db: AsyncSession) -> dict:
 
 async def export_diagnostic_report(db: AsyncSession | None = None) -> str:
     status = await get_system_status(db=db)
-    return json.dumps(status, ensure_ascii=False, indent=2, sort_keys=True)
+    return json.dumps(status, ensure_ascii=False, indent=2, sort_keys=True, default=str)
 
 
 def log_server_start() -> None:

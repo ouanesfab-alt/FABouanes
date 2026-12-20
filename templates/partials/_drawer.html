@@ -1,6 +1,6 @@
 <!-- -- Mobile Side Drawer -- -->
 <div class="nav-overlay" id="navOverlay"></div>
-<div class="nav-drawer" id="navDrawer">
+<div class="nav-drawer" id="navDrawer" role="dialog" aria-modal="true" aria-label="Menu de navigation">
   <div class="nav-drawer-header">
     <div class="d-flex align-items-center gap-2">
       <img src="{{ url_for('static', filename='desktop_logo_shield.webp') }}" alt="FABOuanes"
@@ -10,13 +10,13 @@
         <div class="drawer-brand-sub">Navigation</div>
       </div>
     </div>
-    <button class="nav-drawer-close" id="drawerClose"><i class="bi bi-x-lg"></i></button>
+    <button type="button" class="nav-drawer-close" id="drawerClose" aria-label="Fermer le menu"><i class="bi bi-x-lg"></i></button>
   </div>
   <div class="nav-drawer-body">
     <div class="drawer-sub">Navigation</div>
-    <a href="#" class="drawer-link mb-3" onclick="document.getElementById('drawerClose').click(); setTimeout(() => { window.openSearch && window.openSearch(); }, 250); return false;" style="background: rgba(37, 99, 235, 0.08); border: 1px dashed rgba(37, 99, 235, 0.25); color: #2563eb; border-radius: 10px;">
+    <button type="button" class="drawer-link mb-3 w-100 text-start js-drawer-search-trigger" style="background: rgba(37, 99, 235, 0.08); border: 1px dashed rgba(37, 99, 235, 0.25); color: #2563eb; border-radius: 10px;">
       <i class="bi bi-search"></i> <strong>Recherche globale</strong>
-    </a>
+    </button>
     <a href="{{ url_for('index') }}" class="drawer-link {{ 'active' if request.endpoint == 'index' else '' }}">
       <i class="bi bi-house"></i> Tableau de bord
     </a>
@@ -86,8 +86,11 @@
     <a href="{{ url_for('change_password') }}" class="drawer-link">
       <i class="bi bi-key"></i> Mot de passe
     </a>
-    <a href="{{ url_for('logout') }}" class="drawer-link drawer-link-danger">
-      <i class="bi bi-box-arrow-right"></i> Déconnexion
-    </a>
+    <form method="post" action="{{ url_for('logout') }}" class="m-0 js-logout-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="drawer-link drawer-link-danger w-100 border-0 bg-transparent text-start">
+        <i class="bi bi-box-arrow-right"></i> Déconnexion
+      </button>
+    </form>
   </div>
 </div>

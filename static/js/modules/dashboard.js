@@ -43,13 +43,16 @@ if (typeof document !== 'undefined') {
 	};
 
 	// ─── KPI SHEET HELPERS ───
+	let currentKpiKey = window.currentKpiKey || '';
+	let currentKpiLabel = window.currentKpiLabel || '';
 	async function fetchKpiAtDate() {
-		if (!currentKpiKey) return;
+		const key = window.currentKpiKey || currentKpiKey;
+		if (!key) return;
 		const dateInput = document.getElementById('kpiDateInput');
 		const date = dateInput ? dateInput.value : '';
 		if (!date) return;
 		try {
-			const res = await fetch(`/api/kpi-at-date?metric=${encodeURIComponent(currentKpiKey)}&date=${encodeURIComponent(date)}`);
+			const res = await fetch(`/api/kpi-at-date?metric=${encodeURIComponent(key)}&date=${encodeURIComponent(date)}`);
 			if (!res.ok) throw new Error('HTTP ' + res.status);
 			const data = await res.json();
 			const result = document.getElementById('kpiResult');
@@ -57,7 +60,7 @@ if (typeof document !== 'undefined') {
 				const labelEl = document.getElementById('kpiResultLabel');
 				const valueEl = document.getElementById('kpiResultValue');
 				const dateEl = document.getElementById('kpiResultDate');
-				if (labelEl) labelEl.textContent = currentKpiLabel || '';
+				if (labelEl) labelEl.textContent = window.currentKpiLabel || currentKpiLabel || '';
 				if (valueEl) valueEl.textContent = (data.display || '0').replace(' DA', '');
 				if (dateEl) dateEl.textContent = 'Date : ' + date;
 				result.classList.add('show');
@@ -69,7 +72,10 @@ if (typeof document !== 'undefined') {
 	document.addEventListener('keydown', function (event) {
 		if (event.key === 'Escape') {
 			const overlay = document.getElementById('kpiSheetOverlay');
-			if (overlay && overlay.classList.contains('open')) closeKpiSheet();
+			if (overlay && overlay.classList.contains('open')) {
+				if (typeof window.closeKpiSheet === 'function') window.closeKpiSheet();
+				else overlay.classList.remove('open');
+			}
 			// Also close settings
 			document.getElementById('fabSettingsOverlay')?.classList.remove('show');
 		}
@@ -406,11 +412,33 @@ if (typeof document !== 'undefined') {
 			});
 		}
 
+		function escapeHtml(val) {
+			return String(val ?? '')
+				.replace(/&/g, '&amp;')
+				.replace(/</g, '&lt;')
+				.replace(/>/g, '&gt;')
+				.replace(/"/g, '&quot;')
+				.replace(/'/g, '&#39;');
+		}
+
+		function sanitizeUrl(url) {
+			const s = String(url || '').trim();
+			if (s.startsWith('/') && !s.startsWith('//')) return s;
+			try {
+				const u = new URL(s, window.location.origin);
+				if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+			} catch (_) {}
+			return '#';
+		}
+
 		function parseMarkdown(md) {
 			if (!md) return "";
 			let c = md.replace(/\[REDIRECT:[^\]]+\]/gi, '').replace(/\[THEME:[^\]]+\]/gi, '').trim();
-			let h = c.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-			h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" class="fw-semibold text-primary text-decoration-underline">$1</a>');
+			let h = escapeHtml(c);
+			h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
+				const safe = escapeHtml(sanitizeUrl(href));
+				return `<a href="${safe}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-primary text-decoration-underline">${label}</a>`;
+			});
 			// Render SQL blocks in collapsible accordion
 			h = h.replace(/```sql([\s\S]*?)```/gi, '<details class="my-2 p-2 bg-dark rounded text-light" style="font-size:0.8rem; border:1px solid rgba(255,255,255,0.15);"><summary class="fw-semibold text-info style-pointer"><i class="bi bi-code-slash"></i> Transparence SQL & Explication (Cliquer pour voir)</summary><pre class="mt-2 mb-0" style="overflow-x:auto; color:#a5d6ff;"><code>$1</code></pre></details>');
 			// Other code blocks
@@ -437,17 +465,17 @@ if (typeof document !== 'undefined') {
 					if (parsed.name === 'batch_execute_actions' && parsed.args && parsed.args.actions) {
 						detailsHtml = '<div class="d-flex flex-column gap-2 mb-3">';
 						parsed.args.actions.forEach((act, idx) => {
-							detailsHtml += `<div class="p-2 rounded bg-dark bg-opacity-50 text-light small d-flex align-items-center gap-2" style="font-size:0.78rem; border:1px solid rgba(255,255,255,0.1);"><span class="badge bg-warning text-dark">${idx+1}</span><strong>${act.name}</strong> <code>${JSON.stringify(act.args || {})}</code></div>`;
+							detailsHtml += `<div class="p-2 rounded bg-dark bg-opacity-50 text-light small d-flex align-items-center gap-2" style="font-size:0.78rem; border:1px solid rgba(255,255,255,0.1);"><span class="badge bg-warning text-dark">${idx+1}</span><strong>${escapeHtml(act.name)}</strong> <code>${escapeHtml(JSON.stringify(act.args || {}))}</code></div>`;
 						});
 						detailsHtml += '</div>';
 					} else {
-						detailsHtml = `<pre class="p-2 bg-dark text-light rounded mb-3" style="font-size:0.75rem; overflow-x:auto; font-family: monospace; border:1px solid rgba(255,255,255,0.1);"><code>${query}</code></pre>`;
+						detailsHtml = `<pre class="p-2 bg-dark text-light rounded mb-3" style="font-size:0.75rem; overflow-x:auto; font-family: monospace; border:1px solid rgba(255,255,255,0.1);"><code>${escapeHtml(query)}</code></pre>`;
 					}
 				} else {
-					detailsHtml = `<pre class="p-2 bg-dark text-light rounded mb-3" style="font-size:0.75rem; overflow-x:auto; font-family: monospace; border:1px solid rgba(255,255,255,0.1);"><code>${query}</code></pre>`;
+					detailsHtml = `<pre class="p-2 bg-dark text-light rounded mb-3" style="font-size:0.75rem; overflow-x:auto; font-family: monospace; border:1px solid rgba(255,255,255,0.1);"><code>${escapeHtml(query)}</code></pre>`;
 				}
 			} catch {
-				detailsHtml = `<pre class="p-2 bg-dark text-light rounded mb-3" style="font-size:0.75rem; overflow-x:auto; font-family: monospace; border:1px solid rgba(255,255,255,0.1);"><code>${query}</code></pre>`;
+				detailsHtml = `<pre class="p-2 bg-dark text-light rounded mb-3" style="font-size:0.75rem; overflow-x:auto; font-family: monospace; border:1px solid rgba(255,255,255,0.1);"><code>${escapeHtml(query)}</code></pre>`;
 			}
 
 			bubble.innerHTML = `
@@ -576,7 +604,7 @@ if (typeof document !== 'undefined') {
 
 							const confirmed = await appendConfirmationBubble(event.query, event.message);
 							if (confirmed) {
-								sendMessage("Oui, je confirme.", event.query);
+								sendMessage("Oui, je confirme.", event.confirmation_token || event.query);
 							} else {
 								appendMessage('system', "Opération d'écriture annulée.");
 							}
@@ -651,8 +679,11 @@ if (typeof document !== 'undefined') {
 
 							const redirect = raw.match(/\[REDIRECT:([^\]]+)\]/i);
 							if (redirect) {
-								appendMessage('system', `Redirection vers : ${redirect[1].trim()}...`);
-								setTimeout(() => { window.location.href = redirect[1].trim(); }, 1200);
+								const target = redirect[1].trim();
+								if (target.startsWith('/') && !target.startsWith('//')) {
+									appendMessage('system', `Redirection vers : ${target}...`);
+									setTimeout(() => { window.location.href = target; }, 1200);
+								}
 							}
 						} else if (event.type === 'error') {
 							if (indicator) {
@@ -668,11 +699,11 @@ if (typeof document !== 'undefined') {
 				if (err.name === 'AbortError') {
 					appendMessage('system', "Génération interrompue.");
 				} else {
-					appendMessage('system', "Erreur de connexion avec Sabrina.");
+					appendMessage('system', "Erreur de connexion avec l'Agent IA.");
 				}
 			} finally {
-				sendBtn.style.display = 'inline-flex';
-				stopBtn.style.display = 'none';
+				if (sendBtn) sendBtn.style.display = 'inline-flex';
+				if (stopBtn) stopBtn.style.display = 'none';
 				document.querySelector('.fab-search-bar')?.classList.remove('thinking');
 				abortController = null;
 				scrollToBottom();
@@ -680,18 +711,18 @@ if (typeof document !== 'undefined') {
 		}
 
 		// ── Event Bindings ──
-		input.addEventListener('keydown', function (e) {
+		input?.addEventListener('keydown', function (e) {
 			if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(this.value); }
 		});
-		input.addEventListener('input', function () {
+		input?.addEventListener('input', function () {
 			this.style.height = 'auto';
 			this.style.height = Math.min(Math.max(this.scrollHeight, 38), 140) + 'px';
 		});
-		sendBtn.addEventListener('click', () => sendMessage(input.value));
-		stopBtn.addEventListener('click', () => abortController?.abort());
+		sendBtn?.addEventListener('click', () => sendMessage(input ? input.value : ''));
+		stopBtn?.addEventListener('click', () => abortController?.abort());
 
-		// ── Speech Recognition (Voice Mic Button) ──
-		const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+		// ── Voice Mic unified on MediaRecorder (single click handler, avoids SpeechRecognition conflict) ──
+		const SpeechRecognition = null;
 		if (SpeechRecognition && micBtn) {
 			const recognition = new SpeechRecognition();
 			recognition.continuous = false;
@@ -938,7 +969,7 @@ if (typeof document !== 'undefined') {
 			if (soundwave) soundwave.style.display = 'none';
 			if (input) {
 				input.disabled = false;
-				input.placeholder = 'Posez une question à Sabrina...';
+				input.placeholder = "Posez une question à l'Agent IA...";
 			}
 		}
 

@@ -37,9 +37,15 @@ def test_resolve_api_key_masked_fallback():
 
 def test_resolve_api_key_explicit_valid():
     with patch("app.modules.assistant.web.db_manager.get_setting", return_value=""), \
-         patch("app.modules.assistant.web.get_encryption_key", return_value="secret"):
-        key = _resolve_api_key("MY_EXPLICIT_KEY")
+         patch("app.modules.assistant.web.get_encryption_key", return_value=b"0" * 32), \
+         patch("app.modules.assistant.web.encrypt_val", return_value="ENC"), \
+         patch("app.modules.assistant.web.db_manager.set_setting"):
+        key = _resolve_api_key("MY_EXPLICIT_KEY", allow_persist=True)
         assert key == "MY_EXPLICIT_KEY"
+
+    with patch("app.modules.assistant.web.get_gemini_api_key", return_value="STORED_ONLY"):
+        key = _resolve_api_key("UNTRUSTED_KEY", allow_persist=False)
+        assert key == "STORED_ONLY"
 
 
 def test_handle_file_attachment_none():

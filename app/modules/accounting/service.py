@@ -138,19 +138,21 @@ async def _transactions_context_impl(
         p_unit_raw = func.coalesce(Purchase.unit, FinishedProduct.default_unit, RawMaterial.unit, "kg")
         p_unit_lower = func.lower(p_unit_raw)
         sac_weight = func.coalesce(
-            func.nullif(func.regexp_replace(p_unit_raw, r"[^0-9.]", "", "g"), ""),
+            func.nullif(func.substring(p_unit_raw, r"([0-9]+(?:\.[0-9]+)?)"), ""),
             "50",
         )
-        sac_weight_num = cast(sac_weight, Numeric)
+        sac_weight_num = func.nullif(cast(sac_weight, Numeric), 0)
 
         p_qty = case(
-            (p_unit_lower.like("sac%"), Purchase.quantity / sac_weight_num),
-            (p_unit_lower.in_(["qt", "quintal"]), Purchase.quantity / 100.0),
+            (p_unit_lower.like("sac%"), Purchase.quantity * func.coalesce(sac_weight_num, 50)),
+            (p_unit_lower.in_(["qt", "quintal"]), Purchase.quantity * 100),
+            (p_unit_lower.in_(["tonne", "tonnes", "t"]), Purchase.quantity * 1000),
             else_=Purchase.quantity,
         )
         p_price = case(
-            (p_unit_lower.like("sac%"), Purchase.unit_price * sac_weight_num),
-            (p_unit_lower.in_(["qt", "quintal"]), Purchase.unit_price * 100.0),
+            (p_unit_lower.like("sac%"), Purchase.unit_price / func.coalesce(sac_weight_num, 50)),
+            (p_unit_lower.in_(["qt", "quintal"]), Purchase.unit_price / 100),
+            (p_unit_lower.in_(["tonne", "tonnes", "t"]), Purchase.unit_price / 1000),
             else_=Purchase.unit_price,
         )
         p_designation = case(

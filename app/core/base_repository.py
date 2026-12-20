@@ -33,28 +33,28 @@ class BaseRepository(Generic[T]):
         return list(results.scalars().all())
 
     async def create(self, entity: T) -> T:
-        """Persist a new entity to the database."""
+        """Persist a new entity within the active Unit of Work (caller commits)."""
         await self._safe_add(entity)
-        await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(entity)
         return entity
 
     async def update(self, entity: T) -> T:
-        """Update an existing entity. Raises ValueError if the entity is None."""
+        """Update an existing entity within the active Unit of Work. Raises ValueError if None."""
         if entity is None:
             raise ValueError(f"Cannot update a None entity for {self.model_cls.__name__}")
         await self._safe_add(entity)
-        await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(entity)
         return entity
 
     async def delete(self, id_val: Any) -> bool:
-        """Remove a record by its primary key."""
+        """Remove a record by its primary key within the active Unit of Work."""
         entity = await self.get(id_val)
         if not entity:
             return False
         await self.session.delete(entity)
-        await self.session.commit()
+        await self.session.flush()
         return True
 
     async def count(self) -> int:
@@ -75,10 +75,10 @@ class BaseRepository(Generic[T]):
         return list(results.scalars().all())
 
     async def create_many(self, entities: List[T]) -> List[T]:
-        """Persist multiple entities in a single transaction."""
+        """Persist multiple entities within the active Unit of Work."""
         for entity in entities:
             await self._safe_add(entity)
-        await self.session.commit()
+        await self.session.flush()
         for entity in entities:
             await self.session.refresh(entity)
         return entities

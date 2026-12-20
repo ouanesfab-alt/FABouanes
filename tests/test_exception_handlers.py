@@ -199,16 +199,36 @@ def test_html_form_error_flashes_toast_notification():
     assert res_followed.status_code == 200
     assert "flash-toast" in res_followed.text
 
-    # Verify handle_web_error_response redirect to referer on form mutation error
+    # Verify handle_web_error_response redirect to same-origin referer on form mutation error
     scope = {
         "type": "http",
         "method": "POST",
+        "scheme": "http",
+        "server": ("testserver", 80),
         "path": "/test-form",
-        "headers": [(b"referer", b"http://testserver/my-form"), (b"accept", b"text/html")],
+        "query_string": b"",
+        "headers": [(b"host", b"testserver"), (b"referer", b"http://testserver/my-form"), (b"accept", b"text/html")],
     }
     req = Request(scope)
     resp = handle_web_error_response(req, "Erreur de saisie", 422)
     assert resp.status_code == 303
     assert resp.headers.get("location") == "http://testserver/my-form"
+
+    # Verify cross-origin referer is rejected (Open Redirect protection)
+    from app.main import app as _fastapi_app
+
+    evil_scope = {
+        "type": "http",
+        "method": "POST",
+        "scheme": "http",
+        "server": ("testserver", 80),
+        "path": "/test-form",
+        "query_string": b"",
+        "app": _fastapi_app,
+        "session": {},
+        "headers": [(b"host", b"testserver"), (b"referer", b"https://evil.example/phish"), (b"accept", b"text/html")],
+    }
+    evil_resp = handle_web_error_response(Request(evil_scope), "Erreur de saisie", 422)
+    assert evil_resp.status_code == 422
 
 

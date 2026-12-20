@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata_dev:/var/lib/postgresql/data
     healthcheck:
@@ -31,21 +31,28 @@ services:
       - FAB_HOST=0.0.0.0
       - FAB_PORT=5000
       - WEB_CONCURRENCY=1
+    volumes:
+      - fab_data:/app/data
+      - fab_logs:/app/logs
+      - fab_backups:/app/backups
     depends_on:
       db:
         condition: service_healthy
 
   pgadmin:
-    image: dpage/pgadmin4
+    image: dpage/pgadmin4:8.14
     container_name: fabouanes_pgadmin
     restart: unless-stopped
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
     ports:
-      - "5050:80"
+      - "127.0.0.1:5050:80"
     depends_on:
       - db
 
 volumes:
   pgdata_dev:
+  fab_data:
+  fab_logs:
+  fab_backups:

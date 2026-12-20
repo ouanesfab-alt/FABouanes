@@ -118,7 +118,7 @@ class SalesCommands:
             await self._safe_add(item)
 
             await self.record_stock_movement(
-                "finished", item_id, "out", float(d_qty_kg), "kg", float(stock_before), float(stock_after), "create_sale", "sale", row_id
+                "finished", item_id, "out", d_qty_kg, "kg", stock_before, stock_after, "create_sale", "sale", row_id
             )
 
             if requested_sale_type == "credit" and amount_paid > 0 and client_id:
@@ -130,6 +130,7 @@ class SalesCommands:
                     amount=amount_paid,
                     payment_date=sale_date,
                     notes="Paiement initial vente à crédit",
+                    is_initial_payment=True,
                 )
                 await self._safe_add(p_row)
 
@@ -178,7 +179,7 @@ class SalesCommands:
         await self._safe_add(item)
 
         await self.record_stock_movement(
-            "raw", item_id, "out", float(d_qty_kg), "kg", float(stock_before), float(stock_after), "create_sale", "raw_sale", row_id
+            "raw", item_id, "out", d_qty_kg, "kg", stock_before, stock_after, "create_sale", "raw_sale", row_id
         )
 
         if requested_sale_type == "credit" and amount_paid > 0 and client_id:
@@ -190,6 +191,7 @@ class SalesCommands:
                 amount=amount_paid,
                 payment_date=sale_date,
                 notes="Paiement initial vente à crédit",
+                is_initial_payment=True,
             )
             await self._safe_add(p_row)
 

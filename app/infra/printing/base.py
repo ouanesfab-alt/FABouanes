@@ -82,7 +82,7 @@ def _pdf_font_names() -> tuple[str, str]:
 def _payment_mode_label(value: str | None) -> str:
     normalized = str(value or "").strip().lower()
     if normalized == "credit":
-        return "Credit"
+        return "Crédit"
     if normalized == "cash":
         return "Comptant"
     if normalized == "avance":
@@ -107,20 +107,31 @@ def _print_defaults(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _fmt_money_pdf(value) -> str:
+    from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
     try:
-        return f"{int(round(float(value))):,} DA".replace(",", " ")
-    except (TypeError, ValueError):
+        dec = Decimal(str(value or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if dec == dec.to_integral_value():
+            return f"{int(dec):,} DA".replace(",", " ")
+        return f"{dec:,.2f} DA".replace(",", " ")
+    except (InvalidOperation, TypeError, ValueError):
         return "0 DA"
 
 
 def _logo_cell(logo_path: Path, width_cm: float, height_cm: float):
     if logo_path.exists():
-        return RLImage(str(logo_path), width=width_cm * cm, height=height_cm * cm)
+        try:
+            return RLImage(str(logo_path), width=width_cm * cm, height=height_cm * cm)
+        except Exception:
+            pass
 
     # Fallback to .webp if the requested .png doesn't exist
     if logo_path.suffix.lower() == ".png":
         webp_path = logo_path.with_suffix(".webp")
         if webp_path.exists():
-            return RLImage(str(webp_path), width=width_cm * cm, height=height_cm * cm)
+            try:
+                return RLImage(str(webp_path), width=width_cm * cm, height=height_cm * cm)
+            except Exception:
+                pass
 
     return Spacer(width_cm * cm, height_cm * cm)

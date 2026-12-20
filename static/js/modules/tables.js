@@ -141,7 +141,7 @@ function setupGrid(table) {
   const showSearch = !externalFilter(table);
   const bar = document.createElement('div');
   bar.className = 'table-search';
-  bar.innerHTML = '<input class="form-control form-control-sm" placeholder="Rechercher...">';
+  bar.innerHTML = '<input type="search" class="form-control form-control-sm" placeholder="Rechercher..." aria-label="Rechercher dans le tableau">';
   const existing = table.parentElement && table.parentElement.classList.contains('table-responsive') ? table.parentElement : null;
   const scroller = existing || document.createElement('div');
   scroller.classList.add('table-scroll', 'table-responsive');
@@ -192,7 +192,15 @@ function setupGrid(table) {
     if (th.colSpan > 1 || th.querySelector('a')) return;
     th.dataset.sortable = '1';
     th.setAttribute('aria-sort', 'none');
+    th.setAttribute('tabindex', '0');
+    th.setAttribute('role', 'columnheader');
     th.title = 'Trier';
+    th.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        th.click();
+      }
+    });
     th.addEventListener('click', function () {
       const kind = columnKind(th, index, currentRows);
       const next = th.dataset.sortDir ? (th.dataset.sortDir === 'asc' ? 'desc' : 'asc') : defaultDirection(kind);
@@ -241,10 +249,4 @@ export function initTablesModule() {
     _tablesDelegated = true;
   }
   queueGridTask(function () { initDataGrids(document); });
-}
-
-if (typeof document !== 'undefined') {
-  document.addEventListener('fab:page-loaded', () => {
-    initTablesModule();
-  });
 }

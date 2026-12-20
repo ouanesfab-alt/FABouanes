@@ -762,6 +762,15 @@ formsToIntercept.forEach(({ id, type, label }) => {
   });
 });
 
+function _escOpt(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 async function fillDropdownsFromCache() {
   if (navigator.onLine) return;
 
@@ -769,7 +778,7 @@ async function fillDropdownsFromCache() {
   const clients = await getRefData('clients');
   if (clients) {
     const clientsOptions = '<option value="">Comptoir (cash)</option>' + clients.map(c =>
-      `<option value="${c.id}">${c.name}</option>`
+      `<option value="${_escOpt(c.id)}">${_escOpt(c.name)}</option>`
     ).join('');
     
     const clientSelect = document.getElementById('clientSelect');
@@ -778,7 +787,7 @@ async function fillDropdownsFromCache() {
     const paymentClientSelect = document.getElementById('paymentClientSelect');
     if (paymentClientSelect) {
       paymentClientSelect.innerHTML = clients.map(c =>
-        `<option value="${c.id}">${c.name}${c.phone ? ' — ' + c.phone : ''}</option>`
+        `<option value="${_escOpt(c.id)}">${_escOpt(c.name)}${c.phone ? ' — ' + _escOpt(c.phone) : ''}</option>`
       ).join('');
     }
   }
@@ -789,7 +798,7 @@ async function fillDropdownsFromCache() {
     const supplierSelect = document.getElementById('supplierSelect');
     if (supplierSelect) {
       supplierSelect.innerHTML = '<option value="">Sans fournisseur</option>' + suppliers.map(s =>
-        `<option value="${s.id}">${s.name}</option>`
+        `<option value="${_escOpt(s.id)}">${_escOpt(s.name)}</option>`
       ).join('');
     }
   }
@@ -801,7 +810,7 @@ async function fillDropdownsFromCache() {
     const select = purchaseTemplate.content.querySelector('.purchase-material');
     if (select) {
       select.innerHTML = rawMaterials.map(r =>
-        `<option value="${r.id}" data-unit="${r.unit || 'kg'}" data-price="${r.avg_cost || 0}" data-stock="${r.stock_qty || 0}" data-force-unit="${r.force_unit || ''}" data-custom-name-required="${r.custom_name_required || ''}">${r.name}</option>`
+        `<option value="${_escOpt(r.id)}" data-unit="${_escOpt(r.unit || 'kg')}" data-price="${_escOpt(r.avg_cost || 0)}" data-stock="${_escOpt(r.stock_qty || 0)}" data-force-unit="${_escOpt(r.force_unit || '')}" data-custom-name-required="${_escOpt(r.custom_name_required || '')}">${_escOpt(r.name)}</option>`
       ).join('');
     }
   }
@@ -813,7 +822,7 @@ async function fillDropdownsFromCache() {
     const select = saleTemplate.content.querySelector('.sale-item');
     if (select) {
       select.innerHTML = catalog.map(p =>
-        `<option value="${p.key}" data-unit="${p.unit || 'kg'}" data-price="${p.sale_price || 0}" data-stock="${p.stock_qty || 0}" data-cost="${p.avg_cost || 0}" data-force-unit="${p.force_unit || ''}" data-custom-name-required="${p.custom_name_required || ''}">${p.label}</option>`
+        `<option value="${_escOpt(p.key)}" data-unit="${_escOpt(p.unit || 'kg')}" data-price="${_escOpt(p.sale_price || 0)}" data-stock="${_escOpt(p.stock_qty || 0)}" data-cost="${_escOpt(p.avg_cost || 0)}" data-force-unit="${_escOpt(p.force_unit || '')}" data-custom-name-required="${_escOpt(p.custom_name_required || '')}">${_escOpt(p.label)}</option>`
       ).join('');
     }
   }

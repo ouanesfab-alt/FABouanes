@@ -409,8 +409,8 @@ def _db_event_listener_loop():
         listen_conn = pool_manager.connect_database(DATABASE_URL)
         listen_conn.execute("LISTEN fabouanes_events")
         listen_conn.commit()
-        # pg8000 CompatConnection wraps a pg8000 connection; get the raw socket fd
-        raw = getattr(listen_conn, "_conn", listen_conn)
+        # pg8000 CompatConnection stores the underlying DBAPI connection on .conn
+        raw = getattr(listen_conn, "conn", None) or getattr(listen_conn, "_conn", listen_conn)
         sock = getattr(raw, "_sock", None) or getattr(raw, "sock", None)
         if sock:
             listen_fileno = sock.fileno()

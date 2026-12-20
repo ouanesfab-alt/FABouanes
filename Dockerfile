@@ -1,5 +1,5 @@
 # ─── Stage 1: Builder ────────────────────────────────────────────────
-FROM python:3.12-slim AS builder
+FROM python:3.11-slim AS builder
 
 WORKDIR /build
 
@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 
 # ─── Stage 2: Production ─────────────────────────────────────────────
-FROM python:3.12-slim AS production
+FROM python:3.11-slim AS production
 
 LABEL maintainer="FABOuanes"
 LABEL description="FABOuanes - Application de gestion de production et ventes"
@@ -36,10 +36,12 @@ COPY pyproject.toml .
 COPY app/ app/
 COPY templates/ templates/
 COPY static/ static/
+COPY scripts/build_css.py scripts/build_css.py
 COPY launcher.py .
 
-# Create runtime directories
-RUN mkdir -p /app/data /app/logs /app/backups && \
+# Build production CSS bundle & create runtime directories
+RUN python scripts/build_css.py && \
+    mkdir -p /app/data /app/logs /app/backups && \
     chown -R fabuser:fabuser /app
 
 USER fabuser
@@ -58,7 +60,7 @@ EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
     CMD curl -f http://localhost:5000/health || exit 1
 
-# Production entrypoint with gunicorn
+# Production entrypoint with uvicorn
 CMD ["python", "-m", "uvicorn", "app.main:app", \
      "--host", "0.0.0.0", \
      "--port", "5000", \

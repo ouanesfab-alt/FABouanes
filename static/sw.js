@@ -1,18 +1,15 @@
-// FABOuanes ERP — Robust PWA Service Worker v2.0
-const CACHE_NAME = 'fabouanes-v2.0';
+// FABOuanes ERP — Robust PWA Service Worker v2.2
+const CACHE_NAME = 'fabouanes-v2.2';
 
 const STATIC_ASSETS = [
-  '/',
   '/static/offline.html',
   '/static/css/bootstrap.min.css',
   '/static/css/bootstrap-icons.css',
-  '/static/css/tokens.css',
-  '/static/css/components.css',
-  '/static/app.css',
-  '/static/fonts/fonts.css',
+  '/static/dist/bundle.min.css',
   '/static/fonts/PlusJakartaSans-0.woff2',
   '/static/fonts/PlusJakartaSans-1.woff2',
   '/static/js/bootstrap.bundle.min.js',
+  '/static/js/chart.umd.min.js',
   '/static/js/main.js',
   '/static/js/modules/theme.js',
   '/static/js/modules/api.js',
@@ -27,6 +24,7 @@ const STATIC_ASSETS = [
   '/static/js/modules/shortcuts.js',
   '/static/js/modules/instantNav.js',
   '/static/js/modules/dashboard-fonts.js',
+  '/static/js/modules/dashboard.js',
   '/static/js/offline-db.js',
   '/static/js/offline-sync.js',
   '/static/manifest.json',
@@ -67,17 +65,35 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (!request) return;
 
-  // Ignore non-GET or login mutations
-  if (request.method !== 'GET' || request.url.includes('/login') || request.url.includes('/auth/login')) {
+  // Ignore non-GET, auth, admin, assistant, or sensitive routes (never cache private data)
+  const urlPath = (() => {
+    try { return new URL(request.url).pathname; } catch (_) { return request.url; }
+  })();
+  if (
+    request.method !== 'GET' ||
+    urlPath.startsWith('/login') ||
+    urlPath.startsWith('/logout') ||
+    urlPath.startsWith('/auth/') ||
+    urlPath.startsWith('/admin') ||
+    urlPath.startsWith('/api/admin/') ||
+    urlPath.startsWith('/assistant') ||
+    urlPath.startsWith('/api/assistant/')
+  ) {
     return;
   }
 
-  // API v1 & Mobile read queries: Network-First with cache fallback for offline resilience
-  if (request.url.includes('/api/v1/') || request.url.includes('/api/mobile/')) {
+  const isCacheableResponse = (response) => {
+    if (!response || response.status !== 200 || response.type !== 'basic') return false;
+    const cc = (response.headers.get('cache-control') || '').toLowerCase();
+    return !cc.includes('no-store') && !cc.includes('private');
+  };
+
+  // API v1 & Mobile read queries: Network-First with cache fallback only when explicitly cacheable
+  if (urlPath.startsWith('/api/v1/') || urlPath.startsWith('/api/mobile/')) {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.status === 200) {
+          if (isCacheableResponse(response)) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }
@@ -88,23 +104,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML Page Navigation: Network first, fall back to cache then offline.html
+  // HTML Page Navigation: Network first, fall back to offline.html (do not persist private HTML pages)
   if (request.mode === 'navigate' || request.headers.get('accept')?.includes('text/html')) {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.status === 200) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => {
-          return caches.match(request).then((cachedResponse) => {
-            if (cachedResponse) return cachedResponse;
-            return caches.match('/static/offline.html') || caches.match('/');
-          });
-        })
+      fetch(request).catch(() => caches.match('/static/offline.html'))
     );
     return;
   }

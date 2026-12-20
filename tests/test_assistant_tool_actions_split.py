@@ -494,18 +494,16 @@ async def test_handle_admin():
         assert res["success"] is True
         mock_save_config.assert_called_once()
 
-    # 11. read_app_file & modify_app_file
-    with patch("app.modules.assistant.tool_actions_admin._assert_workspace_path"):
-        with patch("builtins.open", mock_open := MagicMock()):
-            mock_open.return_value.__enter__.return_value.read.return_value = "file content text"
-            
-            res = await handle_admin("read_app_file", {"filepath": "app/core/config.py"}, session_maker, user_role="admin")
-            assert res == {"content": "file content text"}
+    # 11. read_app_file & modify_app_file are permanently disabled
+    res = await handle_admin("read_app_file", {"filepath": "app/core/config.py"}, session_maker, user_role="admin")
+    assert "error" in res
+    assert "désactiv" in res["error"].lower()
 
-            res = await handle_admin("modify_app_file", {
-                "filepath": "app/core/config.py", "old_content": "text", "new_content": "replacement"
-            }, session_maker, user_role="admin")
-            assert res["success"] is True
+    res = await handle_admin("modify_app_file", {
+        "filepath": "app/core/config.py", "old_content": "text", "new_content": "replacement"
+    }, session_maker, user_role="admin")
+    assert "error" in res
+    assert "désactiv" in res["error"].lower()
 
 
 # =============================================================================

@@ -515,6 +515,13 @@ async def _list_audit_logs_impl(
     return [dict(row._mapping) for row in res.all()]
 
 
+def _csv_safe(val: Any) -> Any:
+    """Neutralize CSV/Excel formula injection (CWE-1236)."""
+    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + val
+    return val
+
+
 async def export_audit_logs_csv(filters: Mapping[str, Any] | None = None, *, limit: int = 1000) -> bytes:
     rows = await list_audit_logs(filters, limit=limit)
     output = io.StringIO()
@@ -539,19 +546,19 @@ async def export_audit_logs_csv(filters: Mapping[str, Any] | None = None, *, lim
     for row in rows:
         writer.writerow(
             [
-                row.get("created_at"),
-                row.get("actor_username"),
-                row.get("actor_role"),
-                row.get("source"),
-                row.get("action"),
-                row.get("entity_type"),
-                row.get("entity_id"),
-                row.get("status"),
-                row.get("ip_address"),
-                row.get("request_id"),
-                row.get("before_json"),
-                row.get("after_json"),
-                row.get("meta_json"),
+                _csv_safe(row.get("created_at")),
+                _csv_safe(row.get("actor_username")),
+                _csv_safe(row.get("actor_role")),
+                _csv_safe(row.get("source")),
+                _csv_safe(row.get("action")),
+                _csv_safe(row.get("entity_type")),
+                _csv_safe(row.get("entity_id")),
+                _csv_safe(row.get("status")),
+                _csv_safe(row.get("ip_address")),
+                _csv_safe(row.get("request_id")),
+                _csv_safe(row.get("before_json")),
+                _csv_safe(row.get("after_json")),
+                _csv_safe(row.get("meta_json")),
             ]
         )
     return output.getvalue().encode("utf-8")

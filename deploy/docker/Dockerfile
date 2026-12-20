@@ -1,18 +1,29 @@
-FROM python:3.12-slim AS builder
+FROM python:3.11-slim AS builder
 
 WORKDIR /build
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
-FROM python:3.12-slim
+FROM python:3.11-slim
 
-RUN groupadd -r fabouanes && useradd -r -g fabouanes -m fabouanes
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends libpq5 curl && \
+    rm -rf /var/lib/apt/lists/* && \
+    groupadd -r fabouanes && useradd -r -g fabouanes -m fabouanes
 
 WORKDIR /app
 COPY --from=builder /install /usr/local
-COPY . .
+COPY alembic/ alembic/
+COPY alembic.ini .
+COPY pyproject.toml .
+COPY app/ app/
+COPY templates/ templates/
+COPY static/ static/
+COPY scripts/build_css.py scripts/build_css.py
+COPY launcher.py .
 
-RUN mkdir -p /home/fabouanes/FABOuanes && \
+RUN python scripts/build_css.py && \
+    mkdir -p /home/fabouanes/FABOuanes && \
     chown -R fabouanes:fabouanes /app /home/fabouanes/FABOuanes
 
 USER fabouanes

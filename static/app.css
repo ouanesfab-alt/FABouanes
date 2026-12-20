@@ -2539,3 +2539,108 @@ html[data-nav="vertical"] body.desktop-app .production-table-wrap {
 .kpi-delta.down {
   color: var(--system-red);
 }
+
+/* =====================================================================
+   Performance, Fluidité GPU & Responsive Mobile/Desktop
+   ===================================================================== */
+
+html,
+body {
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeSpeed;
+}
+
+/* Supprime le délai tactile mobile (300ms) sur les contrôles interactifs */
+a,
+button,
+input,
+select,
+textarea,
+.btn,
+.nav-link,
+.drawer-link,
+.fab-switch-btn,
+.bottom-nav-item {
+  touch-action: manipulation;
+}
+
+/* Défilement fluide isolé sur conteneurs scrollables */
+.table-responsive,
+.drawer-body,
+.mobile-sheet-body,
+.modal-body,
+.chat-area {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+/* Rendu différé des gros blocs hors écran (accélère les pages longues) */
+.rpt-chart-card,
+.rpt-top-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 280px;
+}
+
+/* Réduit la charge GPU des 78 backdrop-filter: blur() sur les cartes internes */
+.kpi-card,
+.rpt-kpi,
+.rpt-chart-card,
+.rpt-top-card,
+.stat-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease !important;
+}
+
+/* Transitions instantanées sans latence visuelle */
+.js-transitions .app-content {
+  transition: opacity 0.1s ease-out;
+}
+
+/* Allègement maximal mobile & tablette : 60 FPS fluides et zéro jank au scroll */
+@media (max-width: 991.98px) {
+  .sequoia-backdrop {
+    display: none !important;
+  }
+
+  .card,
+  .glass-card,
+  .dropdown-menu,
+  .toast,
+  .fab-chat-bubble,
+  .nav-drawer,
+  .search-overlay,
+  .kpi-sheet-overlay {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .navbar,
+  .bottom-nav {
+    backdrop-filter: blur(8px) !important;
+    -webkit-backdrop-filter: blur(8px) !important;
+  }
+
+  /* Cibles tactiles confortables et grilles fluides sur petits écrans */
+  .btn,
+  .form-control,
+  .form-select {
+    min-height: 40px;
+  }
+
+  .btn-sm {
+    min-height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

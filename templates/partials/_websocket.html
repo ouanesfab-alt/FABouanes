@@ -6,9 +6,15 @@
       const wsUrl = protocol + '//' + window.location.host + '/api/v1/ws';
       let ws;
       let reconnectTimer;
+      let retryDelay = 2000;
+      let closedByPage = false;
 
       function connect() {
+          if (closedByPage || !navigator.onLine) return;
           ws = new WebSocket(wsUrl);
+          ws.onopen = function() {
+              retryDelay = 2000;
+          };
           ws.onmessage = function(event) {
               let data;
               try {
@@ -36,13 +42,18 @@
               }
           };
           ws.onclose = function() {
+              if (closedByPage || !navigator.onLine) return;
               clearTimeout(reconnectTimer);
-              reconnectTimer = setTimeout(connect, 5000);
+              const jitter = Math.floor(Math.random() * 1000);
+              reconnectTimer = setTimeout(connect, Math.min(retryDelay + jitter, 60000));
+              retryDelay = Math.min(retryDelay * 2, 60000);
           };
-          ws.onerror = function(err) {
-              ws.close();
+          ws.onerror = function() {
+              try { ws.close(); } catch (_) {}
           };
       }
+      window.addEventListener('online', function() { retryDelay = 2000; connect(); });
+      window.addEventListener('pagehide', function() { closedByPage = true; clearTimeout(reconnectTimer); try { ws && ws.close(); } catch (_) {} });
       
       function showToast(message, category = "info", autoRefresh = false) {
           if (typeof window.showToast === 'function') {
@@ -77,13 +88,17 @@
                 <i class="bi bi-${icon} mt-1 flex-shrink-0" style="color:${accent};font-size:0.95rem;"></i>
                 <div class="flex-grow-1" style="min-width:0;">
                   <div class="fw-semibold mb-1" style="color:${accent};font-size:0.85rem;">Activité réseau</div>
-                  <div style="font-size:0.9rem;line-height:1.4;">${message}</div>
-                  ${autoRefresh ? '<button class="btn btn-sm btn-primary mt-2" onclick="location.reload()" style="border-radius:20px;font-weight:600;font-size:0.82rem;padding:4px 14px;border:none;">Rafraîchir</button>' : ''}
+                  <div class="js-ws-toast-msg" style="font-size:0.9rem;line-height:1.4;"></div>
+                  ${autoRefresh ? '<button type="button" class="btn btn-sm btn-primary mt-2 js-ws-refresh-btn" style="border-radius:20px;font-weight:600;font-size:0.82rem;padding:4px 14px;border:none;">Rafraîchir</button>' : ''}
                 </div>
                 <button type="button" class="btn-close ${isDark ? 'btn-close-white' : ''} flex-shrink-0" data-bs-dismiss="toast" aria-label="Fermer" style="font-size:0.7em;opacity:0.75;margin-top:2px;"></button>
               </div>
             </div>
           `;
+          const wsMsgEl = toastEl.querySelector('.js-ws-toast-msg');
+          if (wsMsgEl) wsMsgEl.textContent = String(message ?? '');
+          const refreshBtn = toastEl.querySelector('.js-ws-refresh-btn');
+          if (refreshBtn) refreshBtn.addEventListener('click', () => location.reload());
 
           container.appendChild(toastEl);
           if (window.bootstrap && window.bootstrap.Toast) {

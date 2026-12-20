@@ -324,10 +324,19 @@ function getMaterial(id) {
   return RAW_MATERIALS.find(r => String(r.id) === String(id));
 }
 
+function _escHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function materialOptions(selectedId = '') {
   return RAW_MATERIALS.map(r => {
     const isSel = String(r.id) === String(selectedId) ? 'selected' : '';
-    return `<option value="${r.id}" ${isSel}>${r.name} (Stock: ${fmt(r.stock_qty)} ${r.unit})</option>`;
+    return `<option value="${_escHtml(r.id)}" ${isSel}>${_escHtml(r.name)} (Stock: ${fmt(r.stock_qty)} ${_escHtml(r.unit)})</option>`;
   }).join('');
 }
 

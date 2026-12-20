@@ -33,15 +33,7 @@ function getProgressBar() {
   if (!progressBar) {
     progressBar = document.createElement('div');
     progressBar.id = 'instant-nav-bar';
-    progressBar.style.cssText = 'position:fixed;top:0;left:0;height:3px;z-index:999999;transition:width 0.2s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;width:0%;pointer-events:none;';
-
-    if (!document.getElementById('rainbow-nav-style')) {
-      const style = document.createElement('style');
-      style.id = 'rainbow-nav-style';
-      style.textContent = '@keyframes rainbow-shift { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } } #instant-nav-bar { animation: rainbow-shift 1.5s infinite linear; }';
-      document.head.appendChild(style);
-    }
-
+    progressBar.style.cssText = 'position:fixed;top:0;left:0;right:0;height:2px;z-index:999999;transform-origin:0 50%;transform:scaleX(0);opacity:0;pointer-events:none;background:var(--accent,#2563eb);transition:transform 0.18s cubic-bezier(0.22,1,0.36,1),opacity 0.15s ease;will-change:transform,opacity;';
     document.body.appendChild(progressBar);
   }
   return progressBar;
@@ -49,23 +41,19 @@ function getProgressBar() {
 
 export function triggerRainbowProgressBar() {
   const bar = getProgressBar();
-  const palette = RANDOM_GRADIENTS[Math.floor(Math.random() * RANDOM_GRADIENTS.length)];
-
-  bar.style.background = palette.bg;
-  bar.style.backgroundSize = '200% 100%';
-  bar.style.boxShadow = palette.shadow;
-
   bar.style.opacity = '1';
-  bar.style.width = '65%';
-  setTimeout(() => {
-    bar.style.width = '100%';
+  bar.style.transform = 'scaleX(0.7)';
+  requestAnimationFrame(() => {
     setTimeout(() => {
-      bar.style.opacity = '0';
+      bar.style.transform = 'scaleX(1)';
       setTimeout(() => {
-        bar.style.width = '0%';
-      }, 250);
-    }, 150);
-  }, 80);
+        bar.style.opacity = '0';
+        setTimeout(() => {
+          bar.style.transform = 'scaleX(0)';
+        }, 160);
+      }, 180);
+    }, 60);
+  });
 }
 
 const prefetchedUrls = new Set();
@@ -91,11 +79,8 @@ export function prefetch(url) {
 }
 
 export function prefetchPrimaryRoutes() {
-  const primaryRoutes = [
-    '/sales', '/catalog', '/clients', '/purchases',
-    '/reports', '/expenses', '/production', '/accounting', '/admin'
-  ];
-  primaryRoutes.forEach((route) => prefetch(route));
+  // Disabled automatic 9-route idle prefetch storm to keep the backend responsive under load.
+  // Prefetching now runs strictly on user intent (hover/touch/focus).
 }
 
 let _prefetchHandler = null;
@@ -193,21 +178,20 @@ export function initInstantNavModule() {
   // Cleanup any previous handlers
   destroyInstantNavModule();
 
-  // Prefetch primary navigation routes during browser idle
-  if ('requestIdleCallback' in window) {
-    window.requestIdleCallback(() => prefetchPrimaryRoutes(), { timeout: 1000 });
-  } else {
-    setTimeout(prefetchPrimaryRoutes, 600);
-  }
-
-  // Mouse / Touch / Focus prefetching
+  // Prefetch ONLY on explicit user intent (debounced hover/touch/focus — zero background storm)
+  let _hoverTimer = null;
   _prefetchHandler = (e) => {
     const link = e.target.closest('a');
     if (!link || !link.href) return;
     if (link.hasAttribute('data-no-instant-nav') || link.classList.contains('no-instant-nav')) return;
-    // Si la page actuelle contient un formulaire transactionnel en cours de modification, désactiver
     if (document.querySelector('form[data-dirty="true"], form.transactional-dirty')) return;
-    prefetch(link.href);
+    if (e.type === 'mouseover') {
+      clearTimeout(_hoverTimer);
+      const href = link.href;
+      _hoverTimer = setTimeout(() => prefetch(href), 90);
+    } else {
+      prefetch(link.href);
+    }
   };
 
   document.addEventListener('mouseover', _prefetchHandler, { passive: true });

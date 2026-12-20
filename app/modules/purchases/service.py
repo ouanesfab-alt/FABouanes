@@ -154,7 +154,7 @@ class PurchaseService:
                 added_value = qty_kg * unit_price_kg
                 total_stock = stock_before + qty_kg
                 avg_cost = (current_value + added_value) / total_stock if total_stock > Decimal("0") else unit_price_kg
-            sale_price = Decimal(str(item.sale_price)) if item.sale_price else d_unit_price
+            sale_price = Decimal(str(item.sale_price)) if item.sale_price else unit_price_kg
 
             item.stock_qty = stock_after
             item.avg_cost = avg_cost
@@ -206,7 +206,7 @@ class PurchaseService:
                 added_value = qty_kg * unit_price_kg
                 total_stock = stock_before + qty_kg
                 avg_cost = (current_value + added_value) / total_stock if total_stock > Decimal("0") else unit_price_kg
-            sale_price = Decimal(str(item.sale_price)) if item.sale_price else d_unit_price
+            sale_price = Decimal(str(item.sale_price)) if item.sale_price else unit_price_kg
 
             item.stock_qty = stock_after
             item.avg_cost = avg_cost
@@ -230,7 +230,7 @@ class PurchaseService:
         return purchase_id
 
     async def reverse_purchase(self, purchase_id: int, recalc: bool = True) -> bool:
-        stmt_purchase = select(Purchase).where(Purchase.id == purchase_id)
+        stmt_purchase = select(Purchase).where(Purchase.id == purchase_id).with_for_update()
         res_p = await self.session.execute(stmt_purchase)
         row = res_p.scalar_one_or_none()
         if not row:

@@ -29,6 +29,7 @@ class User(SQLModel, table=True):
     last_password_change_at: Optional[datetime] = Field(default=None)
     failed_login_count: int = Field(default=0)
     locked_until: Optional[datetime] = Field(default=None)
+    token_version: int = Field(default=1)
     created_at: datetime = Field(default_factory=_now)
     xp: int = Field(default=0)
     level: int = Field(default=1)

@@ -1,5 +1,5 @@
 <!-- -- Bottom Nav (mobile) -- -->
-<nav class="bot-nav">
+<nav class="bot-nav" aria-label="Navigation principale mobile">
   <div class="bot-nav-inner">
     <a href="{{ url_for('index') }}" class="bot-tab {{ 'active' if request.endpoint == 'index' else '' }}">
       <i class="bi bi-house{% if request.endpoint == 'index' %}-fill{% endif %}"></i><span>Accueil</span>
@@ -12,7 +12,7 @@
     <a href="{{ url_for('operations') }}" class="bot-tab {{ 'active' if operations_nav_active else '' }}">
       <i class="bi bi-arrow-left-right"></i><span>Opérations</span>
     </a>
-    <a href="{{ url_for('quick_add') }}" class="bot-tab-add" id="botTabAddBtn" title="Actions rapides" onclick="if(window.openMobileActions){openMobileActions(event);return false;}">
+    <a href="{{ url_for('quick_add') }}" class="bot-tab-add" id="botTabAddBtn" title="Actions rapides" aria-label="Actions rapides">
       <i class="bi bi-plus-lg"></i>
     </a>
     <a href="{{ url_for('contacts') }}" class="bot-tab {{ 'active' if contacts_nav_active else '' }}">

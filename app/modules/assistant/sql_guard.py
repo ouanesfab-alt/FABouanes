@@ -38,12 +38,59 @@ PROTECTED_TABLE_NAMES = {
     "pg_roles",
     "pg_shadow",
     "pg_user",
+    "pg_stat_activity",
+    "pg_stat_replication",
+    "pg_settings",
+    "pg_locks",
+    "pg_proc",
+    "pg_tables",
+    "pg_extension",
+    "pg_class",
+    "pg_namespace",
     "users",
     "client_keys",
     "api_refresh_tokens",
     "audit_logs",
+    "activity_logs",
+    "rate_limit_events",
+    "idempotent_requests",
+    "backup_jobs",
+    "error_logs",
+    "system_logs",
+    "performance_logs",
+    "sabrina_threads",
 }
-PROTECTED_SCHEMA_NAMES = {"information_schema", "pg_catalog"}
+PROTECTED_SCHEMA_NAMES = {"information_schema", "pg_catalog", "pg_toast"}
+
+ALLOWED_READONLY_TABLES = frozenset(
+    {
+        "clients",
+        "clients_with_stats",
+        "suppliers",
+        "finished_products",
+        "raw_materials",
+        "sales",
+        "raw_sales",
+        "purchases",
+        "payments",
+        "supplier_payments",
+        "expenses",
+        "production_batches",
+        "production_batch_items",
+        "saved_recipes",
+        "saved_recipe_items",
+        "sale_documents",
+        "purchase_documents",
+        "stock_movements",
+        "stock_alerts",
+        "client_history",
+        "mv_client_balances",
+        "contacts",
+        "catalog_items",
+        "catalog",
+        "production",
+    }
+)
 
 FORBIDDEN_FUNCTION_NAMES = {
     "table_to_xml",
@@ -55,6 +102,7 @@ FORBIDDEN_FUNCTION_NAMES = {
     "schema_to_xml_and_xmlschema",
     "database_to_xml",
     "database_to_xml_and_xmlschema",
+    "query_to_json",
     "pg_sleep",
     "pg_sleep_for",
     "pg_sleep_until",
@@ -62,10 +110,24 @@ FORBIDDEN_FUNCTION_NAMES = {
     "pg_read_binary_file",
     "pg_stat_file",
     "pg_ls_dir",
+    "pg_advisory_lock",
+    "pg_advisory_xact_lock",
+    "pg_try_advisory_lock",
+    "pg_notify",
     "lo_import",
     "lo_export",
+    "lo_open",
+    "lo_write",
+    "lo_get",
+    "dblink",
+    "dblink_exec",
+    "dblink_connect",
     "pg_terminate_backend",
     "pg_cancel_backend",
+    "repeat",
+    "generate_series",
+    "regexp_match",
+    "regexp_matches",
     "setval",
     "nextval",
     "set_config",
@@ -177,7 +239,31 @@ def _contains_protected_table(statement: Any) -> bool:
 
 
 def _has_limit(statement: Any) -> bool:
-    return any(isinstance(node, sqlglot.exp.Limit) for node in statement.find_all(sqlglot.exp.Expression))
+    """Check LIMIT ONLY on the root query node (prevents subquery LIMIT bypass)."""
+    return statement.args.get("limit") is not None
+
+
+def _contains_disallowed_readonly_table(statement: Any) -> str | None:
+    """Enforce allow-list on read-only queries (accounting for CTE aliases)."""
+    cte_names = {
+        cte.alias_or_name.lower()
+        for cte in statement.find_all(sqlglot.exp.CTE)
+        if getattr(cte, "alias_or_name", None)
+    }
+    for table_node in statement.find_all(sqlglot.exp.Table):
+        table_name = (table_node.name or "").strip('"').lower()
+        if not table_name or table_name in cte_names:
+            continue
+        db_name = str(table_node.args.get("db") or "").strip('"').lower()
+        catalog_name = str(table_node.args.get("catalog") or "").strip('"').lower()
+        table_parts = {part for part in (catalog_name, db_name, table_name) if part}
+        if table_name in PROTECTED_TABLE_NAMES or table_parts & PROTECTED_SCHEMA_NAMES:
+            return table_name
+        if table_name not in ALLOWED_READONLY_TABLES:
+            # Reject system/pg_ tables unconditionally; allow only explicit business tables
+            if table_name.startswith("pg_") or table_name.startswith("sql_"):
+                return table_name
+    return None
 
 
 def _get_write_target_tables(statement: Any) -> set[str]:
@@ -275,20 +361,31 @@ def validate_readonly_sql(query: str, default_limit: int = 100) -> SqlValidation
             statement=statement,
         )
 
-    if _contains_protected_table(statement):
+    disallowed_tbl = _contains_disallowed_readonly_table(statement)
+    if _contains_protected_table(statement) or disallowed_tbl:
         return SqlValidationResult(
             False,
-            "Acces a une table protegee interdit.",
+            f"Acces a une table protegee interdit ({disallowed_tbl or 'restricted'}).",
             statements=parsed.statements,
             statement=statement,
         )
 
-    sql_to_run = query
-    if not _has_limit(statement):
+    # Always execute the AST-reserialized query (never raw input string)
+    safe_stmt = statement.copy()
+    root_limit = safe_stmt.args.get("limit")
+    if root_limit is None:
+        safe_stmt = safe_stmt.limit(default_limit)
+    else:
         try:
-            sql_to_run = statement.copy().limit(default_limit).sql(dialect="postgres")
+            lim_expr = root_limit.expression
+            if isinstance(lim_expr, sqlglot.exp.Literal) and lim_expr.is_int:
+                if int(lim_expr.this) > default_limit:
+                    safe_stmt = safe_stmt.limit(default_limit)
+            else:
+                safe_stmt = safe_stmt.limit(default_limit)
         except Exception:
-            sql_to_run = f"{query.rstrip(';')} LIMIT {default_limit}"
+            safe_stmt = safe_stmt.limit(default_limit)
+    sql_to_run = safe_stmt.sql(dialect="postgres")
 
     return SqlValidationResult(True, statements=parsed.statements, statement=statement, sql_to_run=sql_to_run)
 

@@ -165,20 +165,19 @@ class CompatConnection:
                 cur.execute(query, cleaned_params)
                 return CompatCursor(cur)
             except Exception as exc:
+                # Never roll back or silently retry 25p02 — preserve parent transaction atomicity.
                 try:
-                    self.conn.rollback()
+                    cur.close()
                 except Exception:
                     pass
-
                 exc_msg = str(exc).lower()
-                if ("25p02" in exc_msg or "transaction is aborted" in exc_msg) and not retried:
-                    retried = True
-                    continue
-
-                if not retried:
+                if not retried and self._reconnect is not None:
                     from sqlalchemy.exc import DBAPIError, OperationalError
 
-                    if isinstance(exc, (OperationalError, DBAPIError)) or "connection" in exc_msg:
+                    if (
+                        isinstance(exc, (OperationalError, DBAPIError))
+                        and ("closed" in exc_msg or "connection" in exc_msg or "broken pipe" in exc_msg)
+                    ):
                         self._reset_postgres_connection()
                         retried = True
                         continue
@@ -393,7 +392,7 @@ class DatabaseManager:
                         cursor.close()
                     return CompatConnection(
                         conn,
-                        reconnect=lambda: self.connect_database(raw_url),
+                        reconnect=lambda: self.get_database_engine(raw_url).raw_connection(),
                     )
                 except Exception as conn_exc:
                     err_str = str(conn_exc).lower()
@@ -1066,9 +1065,11 @@ OTHER_OPERATION_UNIT = "unite"
 
 
 def initial_admin_password() -> str:
+    import secrets as _secrets
+
     configured = str(DEFAULT_ADMIN_PASSWORD or "").strip()
     allow_insecure = os.environ.get("FAB_ALLOW_INSECURE_DEFAULT_ADMIN", "0").strip() == "1"
-    if configured and (configured != "1234" or allow_insecure):
+    if configured and (configured not in ("1234", "7508", "0000") or allow_insecure):
         return configured
     if FIRST_ADMIN_PASSWORD_FILE.exists():
         try:
@@ -1079,12 +1080,17 @@ def initial_admin_password() -> str:
                         return value
         except Exception:
             pass
-    pin = "7508"
+    # Keep 4-digit PIN policy as requested, generated cryptographically (never hardcoded "7508")
+    pin = f"{_secrets.randbelow(9000) + 1000:04d}"
     ensure_runtime_dirs()
     FIRST_ADMIN_PASSWORD_FILE.write_text(
         f"Utilisateur={DEFAULT_ADMIN_USERNAME}\nPIN={pin}\n",
         encoding="utf-8",
     )
+    try:
+        os.chmod(FIRST_ADMIN_PASSWORD_FILE, 0o600)
+    except OSError:
+        pass
     return pin
 
 

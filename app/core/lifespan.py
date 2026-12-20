@@ -46,17 +46,24 @@ async def lifespan(app: FastAPI):
 
     logger.info("Modules loaded: %s", [m.name for m in get_enabled_modules()])
 
-    # Start background worker now that all DB tables and staging schemas are fully ready
-    try:
-        start_worker()
-    except Exception as e:
-        logger.warning("Erreur au démarrage du worker des tâches de fond: %s", e)
+    # Honor FAB_DISABLE_BACKGROUND_JOBS (e.g., pytest / maintenance mode)
+    import os as _os
 
-    start_background_services(app)
-    try:
-        events_startup()
-    except Exception as e:
-        logger.warning("Erreur au démarrage du service d'événements: %s", e)
+    bg_disabled = _os.environ.get("FAB_DISABLE_BACKGROUND_JOBS", "0").strip().lower() in ("1", "true", "yes", "on")
+    if not bg_disabled:
+        # Start background worker now that all DB tables and staging schemas are fully ready
+        try:
+            start_worker()
+        except Exception as e:
+            logger.warning("Erreur au démarrage du worker des tâches de fond: %s", e)
+
+        start_background_services(app)
+        try:
+            events_startup()
+        except Exception as e:
+            logger.warning("Erreur au démarrage du service d'événements: %s", e)
+    else:
+        logger.info("Background jobs disabled (FAB_DISABLE_BACKGROUND_JOBS=1).")
 
     try:
         ws_startup()

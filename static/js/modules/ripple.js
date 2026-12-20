@@ -96,7 +96,11 @@ function handleRipple(event) {
   createRipple(btn, event);
 }
 
+let _rippleInitialized = false;
+
 export function initRippleModule() {
+  if (_rippleInitialized) return;
+  _rippleInitialized = true;
   document.addEventListener('mousedown', handleRipple, true);
   document.addEventListener('touchstart', handleRipple, { passive: true, capture: true });
 }

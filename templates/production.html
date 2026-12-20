@@ -345,7 +345,12 @@ function editProductionNotes(id, date, name, notes) {
   document.getElementById('editProdId').value    = id;
   document.getElementById('editProdDate').value  = date;
   document.getElementById('editProdNotes').value = notes;
-  document.getElementById('editProdTitle').innerHTML = '<i class="bi bi-sliders me-2 text-primary"></i>Modifier — ' + name;
+  const titleEl = document.getElementById('editProdTitle');
+  titleEl.textContent = '';
+  const iconEl = document.createElement('i');
+  iconEl.className = 'bi bi-sliders me-2 text-primary';
+  titleEl.appendChild(iconEl);
+  titleEl.appendChild(document.createTextNode('Modifier — ' + String(name || '')));
   sheet.classList.add('open');
   document.body.style.overflow = 'hidden';
 }

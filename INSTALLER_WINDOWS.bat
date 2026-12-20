@@ -16,11 +16,11 @@ set "PY_CMD=python"
 py -3 --version >nul 2>&1
 if not errorlevel 1 set "PY_CMD=py -3"
 
-rem 1. Vérification de Python 3.10+
+rem 1. Vérification de Python 3.11+
 echo [1/5] Vérification de l'environnement Python...
-%PY_CMD% -c "import sys; assert sys.version_info >= (3, 10)" >nul 2>&1
+%PY_CMD% -c "import sys; assert sys.version_info >= (3, 11)" >nul 2>&1
 if errorlevel 1 (
-    echo [ERREUR] Python 3.10 ou supérieur est requis.
+    echo [ERREUR] Python 3.11 ou supérieur est requis.
     echo Téléchargement recommandé depuis : https://www.python.org/downloads/
     pause
     exit /b 1
@@ -30,7 +30,7 @@ echo        [OK] Python opérationnel.
 rem 2. Génération automatique du fichier de configuration .env si absent
 echo [2/5] Configuration du fichier d'environnement .env...
 if not exist ".env" (
-    %PY_CMD% -c "import secrets,random; pin=f'{random.randint(1000,9999):04d}'; print('FASTAPI_ENV=production\nDATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/fabouanes\nSECRET_KEY=' + secrets.token_hex(32) + '\nFAB_HOST=0.0.0.0\nFAB_PORT=5000\nFAB_HTTPS=0\nDEFAULT_ADMIN_USERNAME=admin\nDEFAULT_ADMIN_PASSWORD=' + pin + '\nFAB_PASSWORD_MODE=pin')" > .env
+    %PY_CMD% -c "import secrets; pin=f'{secrets.randbelow(9000)+1000:04d}'; print('FASTAPI_ENV=production\nDATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/fabouanes\nSECRET_KEY=' + secrets.token_hex(32) + '\nFAB_HOST=127.0.0.1\nFAB_PORT=5000\nFAB_HTTPS=0\nDEFAULT_ADMIN_USERNAME=admin\nDEFAULT_ADMIN_PASSWORD=' + pin + '\nFAB_PASSWORD_MODE=pin')" > .env
     for /f "tokens=2 delims==" %%A in ('findstr "DEFAULT_ADMIN_PASSWORD" .env') do (
         echo        [NOTE] Code PIN Administrateur généré : %%A
     )

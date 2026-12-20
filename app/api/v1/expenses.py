@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date as d_cls
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Request
@@ -13,7 +12,6 @@ from app.api.deps import api_error, api_success, require_api_user
 from app.api.v1._common import json_response
 from app.core.async_db import get_async_session
 from app.modules.expenses.schemas import (
-    ExpenseBaseSchema,
     ExpenseCreateSchema,
     ExpenseOutSchema,
     ExpenseUpdateSchema,

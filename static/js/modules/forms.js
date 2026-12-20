@@ -266,13 +266,7 @@ export function resetSubmittingButtons(root) {
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('pageshow', (event) => {
+  window.addEventListener('pageshow', () => {
     resetSubmittingButtons();
-  });
-}
-
-if (typeof document !== 'undefined') {
-  document.addEventListener('fab:page-loaded', () => {
-    initFormsModule();
   });
 }

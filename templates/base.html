@@ -1,4 +1,4 @@
-{% set current_url_path = request.url.path if request and request.url else (request.path if request and hasattr(request, 'path') else '') %}
+{% set current_url_path = request.url.path if request and request.url else '' %}
 {% set is_print_view = current_url_path.startswith('/print/') or current_url_path.endswith('/print-history') or '/print' in current_url_path or request.endpoint in ['print_client_history', 'print_document'] %}
 <!doctype html>
 <html lang="fr" class="{% if is_print_view %}print-route-html{% endif %}">
@@ -61,7 +61,8 @@
   {% endif %}
 
   <!-- -- Main Content -- -->
-  <div class="app-content">
+  <a href="#main-content" class="visually-hidden-focusable btn btn-primary btn-sm position-fixed top-0 start-0 m-2" style="z-index:10000;">Aller au contenu principal</a>
+  <main id="main-content" class="app-content">
     <div class="toast-container position-fixed top-0 end-0 p-4 toast-container-app" id="toastContainer" style="margin-top: 60px; z-index: 9999;">
       {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
@@ -85,7 +86,7 @@
       {% endwith %}
     </div>
     {% block content %}{% endblock %}
-  </div>
+  </main>
 
   {# ── Page-level modals rendered OUTSIDE .app-content so they are not
      affected by the page-hidden opacity transition ── #}
@@ -106,10 +107,8 @@
   <div id="contextMenu" class="context-menu" role="menu" aria-label="Actions">
     <div class="menu-title" id="contextTitle">Actions</div>
     <a href="#" id="contextDetail" style="display:none"><i class="bi bi-box-arrow-up-right"></i> Consulter</a>
-    <a href="#" id="contextView" style="display:none"
-      onclick="if(this.href&&this.href!=='#')openInvoice(event,this.href)"><i class="bi bi-eye"></i> Voir la facture</a>
-    <a href="#" id="contextPrint" class="cm-print" style="display:none"
-      onclick="if(this.href&&this.href!=='#')openInvoice(event,this.href)"><i class="bi bi-printer"></i> Imprimer</a>
+    <a href="#" id="contextView" class="js-context-invoice" style="display:none"><i class="bi bi-eye"></i> Voir la facture</a>
+    <a href="#" id="contextPrint" class="cm-print js-context-invoice" style="display:none"><i class="bi bi-printer"></i> Imprimer</a>
     <a href="#" id="contextEdit" style="display:none"><i class="bi bi-pencil"></i> Modifier</a>
     <div class="cm-divider" id="contextDivider" style="display:none"></div>
     <form id="contextDeleteForm" method="post" style="margin:0;">

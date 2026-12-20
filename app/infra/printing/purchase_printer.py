@@ -69,13 +69,15 @@ async def _build_purchase_payload_impl(
                    ELSE COALESCE(p.unit, rm.unit, 'kg')
                END AS display_unit,
                CASE
-                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%' THEN p.quantity / COALESCE(NULLIF(regexp_replace(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg'), '[^0-9.]', '', 'g'), ''), '50')::numeric
-                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('qt', 'quintal') THEN p.quantity / 100.0
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%' THEN p.quantity * COALESCE(NULLIF(substring(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg') FROM '([0-9]+(?:\\.[0-9]+)?)'), '')::numeric, 50)
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('qt', 'quintal') THEN p.quantity * 100
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('tonne', 'tonnes', 't') THEN p.quantity * 1000
                    ELSE p.quantity
                END AS display_quantity,
                CASE
-                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%' THEN p.unit_price * COALESCE(NULLIF(regexp_replace(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg'), '[^0-9.]', '', 'g'), ''), '50')::numeric
-                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('qt', 'quintal') THEN p.unit_price * 100.0
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%' THEN p.unit_price / COALESCE(NULLIF(NULLIF(substring(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg') FROM '([0-9]+(?:\\.[0-9]+)?)'), '')::numeric, 0), 50)
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('qt', 'quintal') THEN p.unit_price / 100
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('tonne', 'tonnes', 't') THEN p.unit_price / 1000
                    ELSE p.unit_price
                END AS display_unit_price,
                s.name AS partner_name, s.phone AS partner_phone, s.address AS partner_address
@@ -162,13 +164,15 @@ async def _build_purchase_document_payload_impl(
                    ELSE COALESCE(p.unit, rm.unit, 'kg')
                END AS display_unit,
                CASE
-                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%' THEN p.quantity / COALESCE(NULLIF(regexp_replace(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg'), '[^0-9.]', '', 'g'), ''), '50')::numeric
-                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('qt', 'quintal') THEN p.quantity / 100.0
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%' THEN p.quantity * COALESCE(NULLIF(substring(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg') FROM '([0-9]+(?:\\.[0-9]+)?)'), '')::numeric, 50)
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('qt', 'quintal') THEN p.quantity * 100
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('tonne', 'tonnes', 't') THEN p.quantity * 1000
                    ELSE p.quantity
                END AS display_quantity,
                CASE
-                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%' THEN p.unit_price * COALESCE(NULLIF(regexp_replace(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg'), '[^0-9.]', '', 'g'), ''), '50')::numeric
-                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('qt', 'quintal') THEN p.unit_price * 100.0
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%' THEN p.unit_price / COALESCE(NULLIF(NULLIF(substring(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg') FROM '([0-9]+(?:\\.[0-9]+)?)'), '')::numeric, 0), 50)
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('qt', 'quintal') THEN p.unit_price / 100
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('tonne', 'tonnes', 't') THEN p.unit_price / 1000
                    ELSE p.unit_price
                END AS display_unit_price
         FROM purchases p

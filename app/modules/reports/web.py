@@ -213,18 +213,20 @@ async def export_csv(request: Request, reports_service: ReportsService = Depends
     writer.writerow(["Total Versements", ctx["summary"]["total_payments"]])
     writer.writerow([])
 
+    from app.core.audit import _csv_safe
+
     # Top produits
     writer.writerow(["=== TOP PRODUITS ==="])
     writer.writerow(["Produit", "CA", "Profit", "Quantité"])
     for p in ctx["top_products"]:
-        writer.writerow([p["name"], p["revenue"], p["profit"], p["qty"]])
+        writer.writerow([_csv_safe(p["name"]), p["revenue"], p["profit"], p["qty"]])
     writer.writerow([])
 
     # Top clients
     writer.writerow(["=== TOP CLIENTS ==="])
     writer.writerow(["Client", "CA", "Profit", "Nombre"])
     for c in ctx["top_clients"]:
-        writer.writerow([c["name"], c["revenue"], c["profit"], c["count"]])
+        writer.writerow([_csv_safe(c["name"]), c["revenue"], c["profit"], c["count"]])
 
     output.seek(0)
     bom = "\ufeff"

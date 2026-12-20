@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 
 from app.modules.admin.activity_service import log_activity
@@ -110,8 +110,8 @@ async def change_password_submit(request: Request):
     return response
 
 
-@router.get("/logout", name="logout")
-async def logout(request: Request):
+@router.post("/logout", name="logout")
+async def logout(request: Request, _: None = Depends(csrf_protect)):
     user = get_current_user(request)
     if user:
         log_activity("logout", "user", user["id"], f"Déconnexion de {user['username']}")

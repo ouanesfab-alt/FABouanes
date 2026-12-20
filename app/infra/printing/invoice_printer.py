@@ -264,10 +264,12 @@ def generate_invoice_pdf(doc: dict[str, Any], printed_by: str) -> BytesIO | None
         Paragraph(f"<b>Email :</b> {COMPANY_INFO['email']}", contact_style),
     ]
 
+    from xml.sax.saxutils import escape as _xml_esc
+
     # Inner title banner with left accent border
-    title_sub_rows = [[Paragraph(str(doc.get("title", "")).upper(), invoice_title_style)]]
+    title_sub_rows = [[Paragraph(_xml_esc(str(doc.get("title", "")).upper()), invoice_title_style)]]
     if doc.get("subtitle"):
-        title_sub_rows.append([Paragraph(str(doc.get("subtitle", "")), subtitle_style)])
+        title_sub_rows.append([Paragraph(_xml_esc(str(doc.get("subtitle", ""))), subtitle_style)])
 
     title_wrap_table = Table(title_sub_rows, colWidths=[6.0 * cm])
     title_wrap_table.setStyle(
@@ -365,9 +367,9 @@ def generate_invoice_pdf(doc: dict[str, Any], printed_by: str) -> BytesIO | None
 
     client_rows = [
         [
-            Paragraph(str(doc.get("partner_name", "")), partner_name_style),
+            Paragraph(_xml_esc(str(doc.get("partner_name", ""))), partner_name_style),
             Paragraph("Préparé par :", prepared_label_style),
-            Paragraph(str(printed_by), prepared_value_style),
+            Paragraph(_xml_esc(str(printed_by)), prepared_value_style),
         ]
     ]
     client_style_commands = [
@@ -380,14 +382,14 @@ def generate_invoice_pdf(doc: dict[str, Any], printed_by: str) -> BytesIO | None
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
     ]
     if show_partner_phone:
-        client_rows.append([Paragraph(f"<b>Tél :</b> {doc['partner_phone']}", client_box_text_style), "", ""])
+        client_rows.append([Paragraph(f"<b>Tél :</b> {_xml_esc(str(doc['partner_phone']))}", client_box_text_style), "", ""])
         r_idx = len(client_rows) - 1
         client_style_commands.append(("SPAN", (0, r_idx), (2, r_idx)))
         client_style_commands.append(("TOPPADDING", (0, r_idx), (-1, r_idx), 0))
         client_style_commands.append(("BOTTOMPADDING", (0, r_idx), (-1, r_idx), 4))
 
     if doc.get("partner_address"):
-        client_rows.append([Paragraph(f"<b>Adresse :</b> {doc['partner_address']}", client_box_text_style), "", ""])
+        client_rows.append([Paragraph(f"<b>Adresse :</b> {_xml_esc(str(doc['partner_address']))}", client_box_text_style), "", ""])
         r_idx = len(client_rows) - 1
         client_style_commands.append(("SPAN", (0, r_idx), (2, r_idx)))
         client_style_commands.append(("TOPPADDING", (0, r_idx), (-1, r_idx), 0))
@@ -424,12 +426,12 @@ def generate_invoice_pdf(doc: dict[str, Any], printed_by: str) -> BytesIO | None
         ]
     ]
     for line_item in lines:
-        qty_str = f"{line_item['quantity']} {line_item['unit']}" if line_item.get("quantity") is not None else "-"
+        qty_str = _xml_esc(f"{line_item['quantity']} {line_item['unit']}") if line_item.get("quantity") is not None else "-"
         unit_price_str = _fmt_money_pdf(line_item.get("unit_price")) if line_item.get("unit_price") is not None else "-"
         total_str = _fmt_money_pdf(line_item.get("total", 0))
         table_rows.append(
             [
-                Paragraph(str(line_item.get("item_name") or "-"), cell_bold_style),
+                Paragraph(_xml_esc(str(line_item.get("item_name") or "-")), cell_bold_style),
                 Paragraph(qty_str, cell_right_style),
                 Paragraph(unit_price_str, cell_right_style),
                 Paragraph(total_str, cell_right_bold_style),

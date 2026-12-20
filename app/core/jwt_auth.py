@@ -131,7 +131,9 @@ def rotate_mobile_refresh_token(token: str) -> tuple[dict[str, Any], str]:
         payload = validate_mobile_refresh_token(token)
         user_id = int(payload["sub"])
         user_row = query_db("SELECT id, username, role, is_active FROM users WHERE id = %s", (user_id,), one=True)
-        user_dict = dict(user_row) if user_row else {"id": user_id, "username": "user", "role": "operator", "is_active": True}
+        if not user_row or not user_row.get("is_active"):
+            raise HTTPException(401, "Compte utilisateur inactif ou introuvable")
+        user_dict = dict(user_row)
         new_token = create_refresh_token(user_id)
         return user_dict, new_token
 
@@ -162,7 +164,9 @@ def require_mobile_permission(permission: str):
             (int(user_id),),
             one=True,
         )
-        user = dict(user_row) if user_row else {"id": int(user_id), "role": "admin", "is_active": True}
+        if not user_row or not user_row.get("is_active"):
+            raise HTTPException(401, "Compte utilisateur inactif ou introuvable")
+        user = dict(user_row)
         if not has_permission(user, permission):
             raise HTTPException(403, "Accès refusé pour cette ressource mobile")
         return user

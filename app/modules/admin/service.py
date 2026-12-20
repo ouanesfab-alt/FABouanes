@@ -83,7 +83,35 @@ async def update_user_account(
         if not ok:
             return {"ok": False, "message": password_msg}
     before = dict(user)
+    # Prevent deactivating or demoting the last active admin
+    if before.get("role") == "admin" and (str(role).lower() != "admin" or not bool(is_active)):
+        try:
+            all_users = await list_users(db=db)
+            other_admins = [
+                u for u in all_users
+                if u.get("role") == "admin" and u.get("is_active") and int(u.get("id", 0)) != int(user_id)
+            ]
+            if not other_admins:
+                return {"ok": False, "message": "Impossible de désactiver ou rétrograder le dernier administrateur actif."}
+        except Exception as exc:
+            logger.debug("Last-admin guard skipped: %s", exc)
     await update_user_role_and_status(user_id, role, bool(is_active), db=db)
+    if password_changed or not bool(is_active) or str(role).lower() != str(before.get("role", "")).lower():
+        # Revoke all mobile refresh tokens & bump token_version on security-sensitive account updates
+        try:
+            from sqlalchemy import text as _sa_text
+
+            if db is not None:
+                await db.execute(
+                    _sa_text("DELETE FROM api_refresh_tokens WHERE user_id = :uid"),
+                    {"uid": int(user_id)},
+                )
+                await db.execute(
+                    _sa_text("UPDATE users SET token_version = COALESCE(token_version, 1) + 1 WHERE id = :uid"),
+                    {"uid": int(user_id)},
+                )
+        except Exception as exc:
+            logger.debug("Could not revoke tokens on update_user_account: %s", exc)
     if password_changed:
         await update_password(user_id, generate_password_hash(password), False, db=db)
         if str(user["username"]) == DEFAULT_ADMIN_USERNAME:

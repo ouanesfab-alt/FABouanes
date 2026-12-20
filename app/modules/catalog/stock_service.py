@@ -189,7 +189,9 @@ async def recalc_raw_material_avg_cost(material_id: int, db: AsyncSession | None
 
 
 async def _recalc_raw_material_avg_cost_impl(material_id: int, db: AsyncSession) -> None:
-    material = (await db.execute(select(RawMaterial).where(RawMaterial.id == material_id))).scalar_one_or_none()
+    material = (
+        await db.execute(select(RawMaterial).where(RawMaterial.id == material_id).with_for_update())
+    ).scalar_one_or_none()
     if not material:
         return
     stock_qty = Decimal(str(material.stock_qty or 0))
@@ -199,14 +201,15 @@ async def _recalc_raw_material_avg_cost_impl(material_id: int, db: AsyncSession)
         (
             unit_lower.like("sac%"),
             case(
-                (unit_lower.like("%50%"), 50.0),
-                (unit_lower.like("%40%"), 40.0),
-                (unit_lower.like("%25%"), 25.0),
-                else_=50.0,
+                (unit_lower.like("%50%"), Decimal("50")),
+                (unit_lower.like("%40%"), Decimal("40")),
+                (unit_lower.like("%25%"), Decimal("25")),
+                else_=Decimal("50"),
             ),
         ),
-        (unit_lower.in_(["qt", "quintal"]), 100.0),
-        else_=1.0,
+        (unit_lower.in_(["qt", "quintal"]), Decimal("100")),
+        (unit_lower.in_(["tonne", "tonnes", "t"]), Decimal("1000")),
+        else_=Decimal("1"),
     )
     qty_in_kg = Purchase.quantity * factor
 

@@ -1,8 +1,28 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+import pytest
 from unittest.mock import patch, AsyncMock
+from app.main import app
+from app.web.deps import verify_csrf_token
 from tests.test_services_coverage import client
+
+
+@pytest.fixture(autouse=True)
+def _bypass_csrf_for_unit_tests():
+    async def _noop():
+        return None
+
+    prev = app.dependency_overrides.get(verify_csrf_token)
+    app.dependency_overrides[verify_csrf_token] = _noop
+    try:
+        yield
+    finally:
+        if prev is None:
+            app.dependency_overrides.pop(verify_csrf_token, None)
+        else:
+            app.dependency_overrides[verify_csrf_token] = prev
+
 
 # Mocking enforce_permission (authentication & authorization bypass for test cases)
 @patch("app.modules.admin.api.enforce_permission", return_value={"username": "admin", "role": "admin"})

@@ -44,8 +44,8 @@ fi
 # Profil mémoire allégé pour Android (évite que le Low Memory Killer d'Android ne tue PostgreSQL)
 PG_CONF="$PREFIX/var/lib/postgresql/postgresql.conf"
 if [ -f "$PG_CONF" ]; then
-    sed -i "s/#listen_addresses = 'localhost'/listen_addresses = '*'/g" "$PG_CONF" 2>/dev/null || true
-    sed -i "s/listen_addresses = 'localhost'/listen_addresses = '*'/g" "$PG_CONF" 2>/dev/null || true
+    sed -i "s/#listen_addresses = 'localhost'/listen_addresses = 'localhost'/g" "$PG_CONF" 2>/dev/null || true
+    sed -i "s/listen_addresses = '\*'/listen_addresses = 'localhost'/g" "$PG_CONF" 2>/dev/null || true
     for opt in \
         "shared_buffers = 32MB" \
         "work_mem = 2MB" \
@@ -89,8 +89,8 @@ fi
 echo "🔒 6. Configuration des variables d'environnement (.env)..."
 if [ ! -f .env ]; then
     TERMUX_USER=$(whoami 2>/dev/null || echo "postgres")
-    SECRET_TOKEN=$(python -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || echo "default-secret-key-termux-123456789")
-    ADMIN_PIN=$(python -c "import random; print(f'{random.randint(1000,9999):04d}')" 2>/dev/null || echo "7508")
+    SECRET_TOKEN=$(python -c "import secrets; print(secrets.token_hex(32))")
+    ADMIN_PIN=$(python -c "import secrets; print(f'{secrets.randbelow(9000)+1000:04d}')")
 
     cat << EOF > .env
 FASTAPI_ENV=production
@@ -105,6 +105,7 @@ DEFAULT_ADMIN_USERNAME=admin
 DEFAULT_ADMIN_PASSWORD=${ADMIN_PIN}
 FAB_PASSWORD_MODE=pin
 EOF
+    chmod 600 .env
     echo -e "${GREEN}🔑 Nouveau compte admin initial généré — Code PIN: ${ADMIN_PIN}${RESET}"
 else
     echo "Fichier .env existant détecté — configuration et identifiants préservés."
@@ -208,8 +209,8 @@ start_postgres() {
 
     PG_CONF="$PREFIX/var/lib/postgresql/postgresql.conf"
     if [ -f "$PG_CONF" ]; then
-        sed -i "s/#listen_addresses = 'localhost'/listen_addresses = '*'/g" "$PG_CONF" 2>/dev/null || true
-        sed -i "s/listen_addresses = 'localhost'/listen_addresses = '*'/g" "$PG_CONF" 2>/dev/null || true
+        sed -i "s/#listen_addresses = 'localhost'/listen_addresses = 'localhost'/g" "$PG_CONF" 2>/dev/null || true
+        sed -i "s/listen_addresses = '\*'/listen_addresses = 'localhost'/g" "$PG_CONF" 2>/dev/null || true
         for opt in \
             "shared_buffers = 32MB" \
             "work_mem = 2MB" \
@@ -243,12 +244,10 @@ start_postgres() {
 
     if pg_ctl -D $PREFIX/var/lib/postgresql status >/dev/null 2>&1; then
         echo -e "${YELLOW}⚡ Redémarrage de PostgreSQL...${RESET}"
-        pg_ctl -D $PREFIX/var/lib/postgresql stop -m fast >/dev/null 2>&1 || pkill -9 -f "postgres" 2>/dev/null || true
+        pg_ctl -D $PREFIX/var/lib/postgresql stop -m fast >/dev/null 2>&1 || true
         sleep 2
     fi
 
-    pkill -9 -f "postgres" 2>/dev/null || true
-    sleep 1
     rm -f $PREFIX/var/lib/postgresql/postmaster.pid
     rm -f $PREFIX/var/lib/postgresql/postmaster.opts
     rm -f $PREFIX/tmp/.s.PGSQL.* 2>/dev/null || true
@@ -256,7 +255,7 @@ start_postgres() {
     rm -f $PREFIX/var/run/postgresql/.s.PGSQL.* 2>/dev/null || true
 
     echo -e "${CYAN}⚡ Démarrage de PostgreSQL...${RESET}"
-    pg_ctl -D $PREFIX/var/lib/postgresql -o "-c listen_addresses='*' -c port=5432 -c shared_buffers=32MB -c max_connections=20 -c max_parallel_workers=0" -l ~/postgres_server.log start || true
+    pg_ctl -D $PREFIX/var/lib/postgresql -o "-c listen_addresses='localhost' -c port=5432 -c shared_buffers=32MB -c max_connections=20 -c max_parallel_workers=0" -l ~/postgres_server.log start || true
     sleep 2
 
     for i in 1 2 3 4 5; do
@@ -396,8 +395,8 @@ case "$1" in
         # ─── Initialiser .env uniquement s'il est manquant ─────────────
         if [ ! -f .env ]; then
             TERMUX_USER_RUN=$(whoami 2>/dev/null || echo "postgres")
-            SECRET_TOKEN_RUN=$(python -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || echo "default-secret-key-termux")
-            ADMIN_PIN_RUN=$(python -c "import random; print(f'{random.randint(1000,9999):04d}')" 2>/dev/null || echo "7508")
+            SECRET_TOKEN_RUN=$(python -c "import secrets; print(secrets.token_hex(32))")
+            ADMIN_PIN_RUN=$(python -c "import secrets; print(f'{secrets.randbelow(9000)+1000:04d}')")
             cat > .env << ENVEOF
 FASTAPI_ENV=production
 DATABASE_URL=postgresql://${TERMUX_USER_RUN}@127.0.0.1:5432/fabouanes
@@ -411,6 +410,7 @@ DEFAULT_ADMIN_USERNAME=admin
 DEFAULT_ADMIN_PASSWORD=${ADMIN_PIN_RUN}
 FAB_PASSWORD_MODE=pin
 ENVEOF
+            chmod 600 .env
         fi
 
         export FAB_DESKTOP=0

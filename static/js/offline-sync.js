@@ -101,10 +101,19 @@ export async function updateNetworkPillUI() {
   pill.setAttribute('title', 'Connecté au réseau — Données synchronisées');
 }
 
-/** Synchronise toutes les opérations en attente avec isolation Dead-Letter Queue */
+let _syncInFlight = null;
+
+/** Synchronise toutes les opérations en attente avec verrou anti-concurrence et isolation Dead-Letter Queue */
 export async function syncPendingOperations() {
   if (!navigator.onLine) return { synced: 0, failed: 0, conflicts: 0 };
+  if (_syncInFlight) return _syncInFlight;
+  _syncInFlight = _doSyncPendingOperations().finally(() => {
+    _syncInFlight = null;
+  });
+  return _syncInFlight;
+}
 
+async function _doSyncPendingOperations() {
   const pending = await getOperationsByStatus('pending');
   if (pending.length === 0) return { synced: 0, failed: 0, conflicts: 0 };
 
@@ -114,7 +123,7 @@ export async function syncPendingOperations() {
 
   for (const op of pending) {
     try {
-      const mutationId = op.mutation_id || op.uuid || `fab-${op.id}-${Date.now()}`;
+      const mutationId = op.mutation_id || op.uuid || `fab-op-${op.id}`;
       const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
       const payloadWithId = {
         ...(op.payload || {}),

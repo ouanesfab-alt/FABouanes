@@ -196,7 +196,9 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
         return create_hot_sqlite_backup(reason=reason)
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    safe_reason = reason.replace(" ", "_")
+    import re as _re
+
+    safe_reason = _re.sub(r"[^a-zA-Z0-9_-]", "_", str(reason or "backup")).strip("_")[:64] or "backup"
     # Nom final (compressé et chiffré)
     final_name = f"database_{stamp}_{safe_reason}{BACKUP_SUFFIX}"
     final_path = LOCAL_BACKUP_DIR / final_name
@@ -664,18 +666,30 @@ def list_restore_backups() -> list[dict[str, str]]:
 
 def resolve_backup_path(backup_value: str) -> Path | None:
     raw = (backup_value or "").strip()
-    if not raw:
+    if not raw or "\x00" in raw:
         return None
     if ":" in raw:
         source, name = raw.split(":", 1)
     else:
         source, name = "local", raw
+    # Reject any path traversal sequence or directory separator
+    if not name or "/" in name or "\\" in name or ".." in name:
+        return None
+    safe_name = Path(name).name
+    if safe_name != name:
+        return None
     if source == "local":
-        path = LOCAL_BACKUP_DIR / name
+        base = LOCAL_BACKUP_DIR.resolve()
+        path = (base / safe_name).resolve()
+        if not path.is_relative_to(base):
+            return None
         return path if path.exists() else None
     if source in {"drive", "cloud"}:
         sync_dir = get_google_drive_sync_dir()
         if sync_dir:
-            path = sync_dir / name
+            base = sync_dir.resolve()
+            path = (base / safe_name).resolve()
+            if not path.is_relative_to(base):
+                return None
             return path if path.exists() else None
     return None

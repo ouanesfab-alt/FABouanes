@@ -43,9 +43,9 @@ from app.modules.admin.service import (
 from app.modules.admin.backup_service import get_backup_settings, list_backup_jobs
 from app.modules.admin.system_service import get_system_status
 from app.utils.api_response import APIResponse
-from app.web.deps import get_current_user
+from app.web.deps import get_current_user, verify_csrf_token
 
-router = APIRouter(prefix="/api/admin", tags=["admin-api"])
+router = APIRouter(prefix="/api/admin", tags=["admin-api"], dependencies=[Depends(verify_csrf_token)])
 logger = logging.getLogger(__name__)
 
 
@@ -208,9 +208,20 @@ async def api_upload_and_restore_backup(request: Request, file: UploadFile = Fil
         return {"ok": False, "message": "Format de fichier invalide. Extensions acceptées: .sql, .sql.gz, .sql.gz.enc"}
 
     dest_path = LOCAL_BACKUP_DIR / f"upload_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{filename}"
-
-    content = await file.read()
-    dest_path.write_bytes(content)
+    max_upload_bytes = 50 * 1024 * 1024  # 50 MB hard cap
+    total_written = 0
+    try:
+        with open(dest_path, "wb") as out_f:
+            while chunk := await file.read(1024 * 1024):
+                total_written += len(chunk)
+                if total_written > max_upload_bytes:
+                    out_f.close()
+                    dest_path.unlink(missing_ok=True)
+                    return {"ok": False, "message": "Fichier trop volumineux (limite : 50 Mo)."}
+                out_f.write(chunk)
+    except Exception:
+        dest_path.unlink(missing_ok=True)
+        return {"ok": False, "message": "Erreur lors de l'enregistrement du fichier de sauvegarde."}
 
     result = await asyncio.to_thread(restore_database_from, dest_path)
     return result

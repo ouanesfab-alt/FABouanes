@@ -237,22 +237,24 @@
   const shareBtn = document.getElementById('btnShareHistory');
   if (shareBtn) {
     shareBtn.addEventListener('click', async function(){
-      const docTitle = "Historique Client — {{ client.name }}";
+      const docTitle = "Historique Client — " + {{ client.name|tojson }};
       const shareUrl = window.location.href;
+      const clientName = {{ client.name|tojson }};
+      const clientBalance = {{ (client_balance|money)|tojson }};
       if (navigator.share) {
         try {
           await navigator.share({
             title: docTitle,
-            text: 'Bonjour {{ client.name }}, voici votre relevé de compte FABOuanes (Solde : {{ client_balance|money }}) :',
+            text: 'Bonjour ' + clientName + ', voici votre relevé de compte FABOuanes (Solde : ' + clientBalance + ') :',
             url: shareUrl
           });
         } catch(err) {
           if (err.name !== 'AbortError') {
-            window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent('Relevé FABOuanes {{ client.name }} : ' + shareUrl), '_blank');
+            window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent('Relevé FABOuanes ' + clientName + ' : ' + shareUrl), '_blank', 'noopener,noreferrer');
           }
         }
       } else {
-        window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent('Relevé FABOuanes {{ client.name }} : ' + shareUrl), '_blank');
+        window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent('Relevé FABOuanes ' + clientName + ' : ' + shareUrl), '_blank', 'noopener,noreferrer');
       }
     });
   }

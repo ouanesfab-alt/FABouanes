@@ -39,8 +39,21 @@ def handle_web_error_response(request: Request, message: str, status_code: int =
     method = str(getattr(request, "method", "GET")).upper()
     is_mutation = method in ("POST", "PUT", "DELETE", "PATCH")
 
-    # If it's a mutation (form action) or referer is present and different from current URL
-    if referer and (is_mutation or (status_code in (400, 401, 403, 404, 409, 422) and referer != str(request.url))):
+    # Validate same-origin referer to prevent Open Redirect
+    safe_referer = None
+    if referer:
+        from urllib.parse import urlparse
+
+        ref_parsed = urlparse(referer)
+        req_parsed = urlparse(str(request.url))
+        if (
+            (not ref_parsed.scheme and not ref_parsed.netloc and referer.startswith("/") and not referer.startswith("//"))
+            or (ref_parsed.scheme in ("http", "https") and ref_parsed.netloc == req_parsed.netloc)
+        ):
+            safe_referer = referer
+
+    # If it's a mutation (form action) or safe_referer is present and different from current URL
+    if safe_referer and (is_mutation or (status_code in (400, 401, 403, 404, 409, 422) and safe_referer != str(request.url))):
         from app.web.deps import flash
         from fastapi.responses import RedirectResponse
 
@@ -48,7 +61,7 @@ def handle_web_error_response(request: Request, message: str, status_code: int =
             flash(request, message, "danger")
         except Exception:
             pass
-        return RedirectResponse(referer, status_code=303)
+        return RedirectResponse(safe_referer, status_code=303)
 
     from app.web.deps import template_context, templates
 

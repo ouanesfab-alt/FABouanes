@@ -2,6 +2,33 @@
 .git
 .gitignore
 
+# Secrets & local runtime data
+.env
+.env.*
+!.env.example
+**/.env
+*.pem
+*.key
+cert.pem
+key.pem
+ssl/
+first_admin_password.txt
+backups/
+*.db
+*.sqlite
+*.sqlite3
+
+# Heavy local artefacts & caches
+postgresql*.exe
+fabouanes_offline.zip
+fabouanes_offline_bundle/
+wheels/
+*.whl
+installer_output/
+.playwright-mcp/
+.ruff_cache/
+node_modules/
+
 # Python
 __pycache__
 *.pyc

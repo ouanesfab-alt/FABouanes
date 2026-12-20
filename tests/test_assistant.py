@@ -42,28 +42,19 @@ def test_sql_guard_adds_read_limit_and_blocks_users_table():
     assert "protegee" in protected_settings.error
 
 
-def test_execute_write_sql_blocks_unsafe_queries():
+def test_execute_write_sql_is_disabled():
     from app.modules.assistant.service import execute_write_sql
 
-    multi = execute_write_sql("INSERT INTO clients (name) VALUES ('A'); UPDATE clients SET notes = 'x' WHERE name = 'A'")
-    assert "error" in multi
-    assert "SQL d'" in multi["error"]
-
-    ddl = execute_write_sql("DROP TABLE clients")
-    assert "error" in ddl
-    assert "INSERT, UPDATE et DELETE" in ddl["error"] or "structure" in ddl["error"]
-
-    read = execute_write_sql("SELECT * FROM clients")
-    assert "error" in read
-    assert "INSERT, UPDATE et DELETE" in read["error"]
-
-    protected = execute_write_sql("UPDATE users SET role = 'admin' WHERE id = 1")
-    assert "error" in protected
-    assert "protegee" in protected["error"]
-
-    protected_settings = execute_write_sql("UPDATE app_settings SET value = 'x' WHERE key = 'gemini_api_key'")
-    assert "error" in protected_settings
-    assert "protegee" in protected_settings["error"]
+    for q in (
+        "INSERT INTO clients (name) VALUES ('A'); UPDATE clients SET notes = 'x' WHERE name = 'A'",
+        "DROP TABLE clients",
+        "SELECT * FROM clients",
+        "UPDATE users SET role = 'admin' WHERE id = 1",
+        "UPDATE app_settings SET value = 'x' WHERE key = 'gemini_api_key'",
+    ):
+        res = execute_write_sql(q)
+        assert "error" in res
+        assert "désactiv" in res["error"].lower()
 
 
 def test_sanitizer_truncation():
@@ -111,14 +102,22 @@ def test_dry_run_sql_uses_write_guard():
 
 @pytest.mark.asyncio
 async def test_read_app_file_security():
-    # Verify path traversal / base dir escape protection
+    # Direct file access tools are permanently disabled for security (RCE/LFI prevention)
     res = await execute_tool_action("read_app_file", {"filepath": "c:/windows/system32/cmd.exe"})
     assert "error" in res
     assert "Sécurité" in res["error"]
 
-    res_ok = await execute_tool_action("read_app_file", {"filepath": "app/modules/assistant/service.py"})
-    assert "error" not in res_ok
-    assert "content" in res_ok
+    res_app = await execute_tool_action("read_app_file", {"filepath": "app/modules/assistant/service.py"}, user_role="admin")
+    assert "error" in res_app
+    assert "désactiv" in res_app["error"].lower()
+
+    res_mod = await execute_tool_action(
+        "modify_app_file",
+        {"filepath": "app/main.py", "old_content": "a", "new_content": "b"},
+        user_role="admin",
+    )
+    assert "error" in res_mod
+    assert "désactiv" in res_mod["error"].lower()
 
 @pytest.mark.asyncio
 async def test_compress_history_if_needed():
@@ -156,7 +155,8 @@ def test_get_ollama_tools():
 
 def test_tool_confirmation_policy_is_centralized():
     assert tool_requires_confirmation("search_clients") is False
-    assert tool_requires_confirmation("remember") is False
+    # `remember` writes persistent memory shared across context; must require confirmation
+    assert tool_requires_confirmation("remember") is True
     assert tool_requires_confirmation("add_sale") is True
     assert tool_requires_confirmation("save_user_note") is True
 
@@ -389,29 +389,12 @@ async def test_import_client_history_excel_tool():
 
 @pytest.mark.asyncio
 async def test_execute_write_sql_auto_eval():
-    from unittest.mock import MagicMock
+    # Raw SQL writes are permanently disabled in favor of UoW domain services (GEMINI.md §3)
     from app.modules.assistant.service import execute_write_sql
 
-    mock_rows = [{"id": 12, "name": "Client Target", "current_balance": 15000.0}]
-
-    with patch("app.core.db_helpers.db_manager.query_db", return_value=mock_rows) as mock_query:
-        mock_conn = MagicMock()
-        mock_cur = MagicMock()
-        mock_cur.rowcount = 1
-        mock_conn.execute.return_value = mock_cur
-
-        mock_tx = MagicMock()
-        mock_tx.__enter__.return_value = mock_conn
-
-        with patch("app.core.db_helpers.db_manager.db_transaction", return_value=mock_tx):
-            res = execute_write_sql("UPDATE clients SET notes = 'Updated' WHERE id = 12")
-            assert "success" in res
-            assert res["success"] is True
-            assert "auto_evaluation" in res
-            assert res["auto_evaluation"][0]["table_name"] == "clients"
-            assert res["auto_evaluation"][0]["rows_affected_preview"] == 1
-            assert res["auto_evaluation"][0]["preview_sample"][0]["name"] == "Client Target"
-            mock_query.assert_called_once()
+    res = execute_write_sql("UPDATE clients SET notes = 'Updated' WHERE id = 12")
+    assert "error" in res
+    assert "désactiv" in res["error"].lower()
 
 
 @pytest.mark.asyncio

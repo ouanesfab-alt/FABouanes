@@ -43,6 +43,7 @@ class Payment(SQLModel, table=True):
     amount: Decimal = Field(sa_column=Column(Numeric(15, 2)))
     payment_date: date
     notes: Optional[str] = Field(default=None)
+    is_initial_payment: bool = Field(default=False)
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)
 

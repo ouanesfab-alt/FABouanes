@@ -324,11 +324,23 @@ class HybridCache(CacheBackend):
             pass
 
 
+def _mask_redis_url(raw_url: str) -> str:
+    try:
+        from urllib.parse import urlparse
+
+        p = urlparse(raw_url)
+        host = p.hostname or "localhost"
+        port = f":{p.port}" if p.port else ""
+        return f"{p.scheme}://{host}{port}{p.path}"
+    except Exception:
+        return "redis://***"
+
+
 def _initialize_backend() -> CacheBackend:
     url = settings.redis_url
     if url:
         try:
-            logger.info("Initializing HybridCache with Redis: %s", url)
+            logger.info("Initializing HybridCache with Redis: %s", _mask_redis_url(url))
             return HybridCache(url)
         except Exception as e:
             logger.warning("Failed to initialize HybridCache: %s. Falling back to InMemoryCache.", e)
@@ -501,9 +513,25 @@ def invalidate_client_cache(client_id: int) -> None:
         ("client_history_context", client_id),
     ]
 
-    with _BACKEND._lock:
-        for key in keys_to_delete:
-            _BACKEND._cache.pop(key, None)
+    # Safe across InMemoryCache, RedisCache, and HybridCache
+    if hasattr(_BACKEND, "l1") and hasattr(_BACKEND.l1, "_lock"):
+        with _BACKEND.l1._lock:
+            for key in keys_to_delete:
+                _BACKEND.l1._cache.pop(key, None)
+        try:
+            if hasattr(_BACKEND, "l2") and hasattr(_BACKEND.l2, "clear"):
+                _BACKEND.l2.clear()
+        except Exception:
+            pass
+    elif hasattr(_BACKEND, "_lock") and hasattr(_BACKEND, "_cache"):
+        with _BACKEND._lock:
+            for key in keys_to_delete:
+                _BACKEND._cache.pop(key, None)
+    else:
+        try:
+            _BACKEND.clear()
+        except Exception:
+            pass
 
     try:
         from app.core.events import DomainEvent, emit

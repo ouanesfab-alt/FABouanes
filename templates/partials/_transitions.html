@@ -11,42 +11,28 @@
       });
     }
 
-    // Smooth fade-out before navigating internal links
+    // Instant navigation without artificial 120ms freeze (progress bar handled by instantNav.js)
     document.addEventListener('click', function(event) {
       const link = event.target.closest('a');
-      if (link && 
-          link.href && 
-          link.host === window.location.host && 
-          !link.getAttribute('target') && 
-          !link.getAttribute('download') && 
-          !link.href.includes('#') && 
-          !link.href.startsWith('javascript:') && 
+      if (link &&
+          link.href &&
+          link.host === window.location.host &&
+          !link.getAttribute('target') &&
+          !link.getAttribute('download') &&
+          !link.href.includes('#') &&
+          !link.href.startsWith('javascript:') &&
           !link.classList.contains('disabled') &&
           !link.classList.contains('js-no-transition') &&
           !link.classList.contains('js-filter-tab')) {
-        
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        
-        event.preventDefault();
-        const href = link.href;
-
         if (typeof window.abortPreviousPage === 'function') window.abortPreviousPage();
         if (typeof window.destroyAllCharts === 'function') window.destroyAllCharts();
-        
-        if (appContent) {
-          appContent.classList.remove('page-visible');
-          appContent.classList.add('page-hidden');
-          setTimeout(function() {
-            window.location.href = href;
-          }, 120);
-        } else {
-          window.location.href = href;
-        }
       }
-    });
+    }, { passive: true });
 
-    // Smooth fade-out on form submission
+    // Smooth fade-out on form submission (only if not cancelled by validation)
     document.addEventListener('submit', function(event) {
+      if (event.defaultPrevented) return;
       const form = event.target;
       if (form.getAttribute('target') === '_blank' || 
           form.classList.contains('js-no-transition') || 

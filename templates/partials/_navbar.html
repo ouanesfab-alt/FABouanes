@@ -104,8 +104,12 @@
           <li>
             <hr class="dropdown-divider">
           </li>
-          <li><a class="dropdown-item text-danger" href="{{ url_for('logout') }}"><i
-                class="bi bi-box-arrow-right me-2"></i>Déconnexion</a></li>
+          <li>
+            <form method="post" action="{{ url_for('logout') }}" class="m-0 js-logout-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="dropdown-item text-danger"><i class="bi bi-box-arrow-right me-2"></i>Déconnexion</button>
+            </form>
+          </li>
         </ul>
       </div>
       <!-- Mobile hamburger -->

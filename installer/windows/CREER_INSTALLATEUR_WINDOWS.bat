@@ -17,8 +17,8 @@ if not errorlevel 1 set "PY_CMD=py -3"
 rem 1. Auto-génération du fichier .env de production si absent
 if not exist ".env" (
     echo  [1/3] Génération automatique de la configuration .env...
-    %PY_CMD% -c "import secrets; print('FASTAPI_ENV=production\nDATABASE_URL=postgresql://postgres:0000@127.0.0.1:5432/fabouanes\nSECRET_KEY=' + secrets.token_hex(32) + '\nFAB_HOST=0.0.0.0\nFAB_PORT=5000\nFAB_HTTPS=1\nDEFAULT_ADMIN_USERNAME=admin\nDEFAULT_ADMIN_PASSWORD=7508\nFAB_PASSWORD_MODE=pin')" > .env
-    echo        [OK] Fichier .env créé.
+    %PY_CMD% -c "import secrets; pin=f'{secrets.randbelow(9000)+1000:04d}'; print('FASTAPI_ENV=production\nDATABASE_URL=postgresql://postgres:CHANGE_ME@127.0.0.1:5432/fabouanes\nSECRET_KEY=' + secrets.token_hex(32) + '\nFAB_HOST=127.0.0.1\nFAB_PORT=5000\nFAB_HTTPS=1\nDEFAULT_ADMIN_USERNAME=admin\nDEFAULT_ADMIN_PASSWORD=' + pin + '\nFAB_PASSWORD_MODE=pin')" > .env
+    echo        [OK] Fichier .env créé (pensez a definir le mot de passe PostgreSQL dans DATABASE_URL).
 )
 
 rem 2. Autocréation du raccourci Bureau Windows

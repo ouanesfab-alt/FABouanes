@@ -6,18 +6,47 @@ from typing import Any, Dict
 logger = logging.getLogger("fabouanes.assistant")
 
 
+def _agent_log_dir():
+    import os
+    from pathlib import Path
+    from app.core.config import APP_DATA_DIR
+
+    # During pytest runs, never pollute repository root or real data logs
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("FAB_TESTING") == "1":
+        import tempfile
+
+        return Path(tempfile.gettempdir()) / "fabouanes_test_logs"
+    log_dir = APP_DATA_DIR / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    return log_dir
+
+
+def _sanitize_agent_params(params: dict | None) -> dict:
+    try:
+        from app.core.audit import sanitize_payload
+
+        sanitized = sanitize_payload(params or {})
+        return sanitized if isinstance(sanitized, dict) else {"value": str(sanitized)}
+    except Exception:
+        sensitive = {"password", "new_password", "pin", "api_key", "gemini_api_key", "secret", "token"}
+        return {
+            k: ("***REDACTED***" if str(k).lower() in sensitive else v)
+            for k, v in (params or {}).items()
+        }
+
+
 def log_structured_failure(action: str, error: str, parameters: dict):
     import datetime
     import json
 
-    from app.core.config import BASE_DIR
-
-    log_file = BASE_DIR / "sabrina_failures.jsonl"
+    log_dir = _agent_log_dir()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = log_dir / "agent_failures.jsonl"
     log_entry = {
-        "timestamp": datetime.datetime.now().isoformat(),
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "action": action,
         "error": error,
-        "parameters": parameters,
+        "parameters": _sanitize_agent_params(parameters),
     }
     try:
         with open(log_file, "a", encoding="utf-8") as f:
@@ -30,13 +59,13 @@ def log_sabrina_action(action: str, args: dict, confirmed: bool, success: bool, 
     import datetime
     import json
 
-    from app.core.config import BASE_DIR
-
-    log_file = BASE_DIR / "sabrina_audit.jsonl"
+    log_dir = _agent_log_dir()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = log_dir / "agent_audit.jsonl"
     log_entry = {
-        "timestamp": datetime.datetime.now().isoformat(),
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "action": action,
-        "arguments": args,
+        "arguments": _sanitize_agent_params(args),
         "confirmed": confirmed,
         "success": success,
         "result_summary": result_summary,
@@ -45,20 +74,42 @@ def log_sabrina_action(action: str, args: dict, confirmed: bool, success: bool, 
         with open(log_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(log_entry, ensure_ascii=False) + "\n")
     except Exception as e:
-        logger.error("Failed to write sabrina audit log: %s", e)
+        logger.error("Failed to write agent audit log: %s", e)
 
 
-async def execute_tool_action(func_name: str, func_args: dict, user_role: str = "operator") -> Dict[str, Any]:
-    ADMIN_ONLY_TOOLS = {
+ADMIN_ONLY_TOOLS = frozenset(
+    {
         "create_app_user",
+        "update_app_user",
         "change_app_user_password",
         "delete_app_user",
         "create_app_backup",
         "list_app_backups",
         "restore_app_backup",
+        "update_setting",
+        "run_system_maintenance",
+        "save_backup_settings",
+        "read_app_file",
+        "modify_app_file",
+        "execute_write_sql",
     }
+)
+
+DISABLED_TOOLS = frozenset({"read_app_file", "modify_app_file", "execute_write_sql"})
+
+
+def _check_tool_authorization(func_name: str, user_role: str) -> str | None:
+    if func_name in DISABLED_TOOLS:
+        return "Sécurité : Cet outil a été définitivement désactivé."
     if func_name in ADMIN_ONLY_TOOLS and user_role != "admin":
-        return {"error": "Sécurité : Cette action d'administration est réservée aux administrateurs."}
+        return "Sécurité : Cette action d'administration est réservée aux administrateurs."
+    return None
+
+
+async def execute_tool_action(func_name: str, func_args: dict, user_role: str = "operator") -> Dict[str, Any]:
+    denied = _check_tool_authorization(func_name, user_role)
+    if denied:
+        return {"error": denied}
 
     from app.core.async_db import get_async_sessionmaker
 
@@ -159,6 +210,9 @@ async def _execute_tool_action_inner(
         for idx, act in enumerate(actions):
             sub_name = act.get("name")
             sub_args = act.get("args", {})
+            denied = _check_tool_authorization(str(sub_name or ""), user_role)
+            if denied:
+                return {"error": f"Étape {idx + 1} ({sub_name}) refusée : {denied}", "partial_results": results}
             sub_res = await _execute_tool_action_inner(sub_name, sub_args, session_maker, user_role)
             results.append({"action": sub_name, "result": sub_res})
             if isinstance(sub_res, dict) and "error" in sub_res:

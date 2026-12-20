@@ -35,10 +35,10 @@ async def test_async_repository_crud():
     items = await repo.list(offset=0, limit=10)
     assert len(items) == 1
 
-    # Create
+    # Create (BaseRepository flushes only; Unit of Work owns commit)
     created = await repo.create(client_sample)
     assert created.id == 1
-    mock_session.commit.assert_called()
+    mock_session.flush.assert_called()
 
     # Update
     updated = await repo.update(client_sample)

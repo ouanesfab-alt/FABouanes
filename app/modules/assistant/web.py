@@ -2,18 +2,19 @@ import json
 import logging
 import os
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 
 from app.core.database import db_manager
+from app.core.permissions import PERMISSION_SETTINGS_MANAGE
 from app.core.security import encrypt_val
 from app.modules.assistant.schema_context import get_encryption_key, get_gemini_api_key
 from app.modules.assistant.service import run_assistant_agent_generator, start_ollama
-from app.web.deps import require_permission
+from app.web.deps import require_permission, verify_csrf_token
 
 _logger = logging.getLogger("fabouanes.assistant.web")
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_csrf_token)])
 
 
 @router.get("/assistant", name="assistant_chat_page")
@@ -37,10 +38,10 @@ async def assistant_briefing(request: Request):
         return JSONResponse({"has_briefing": False, "error": str(e)})
 
 
-def _resolve_api_key(req_api_key: str) -> str:
-    """Détermine et met à jour si nécessaire la clé d'API Gemini active."""
+def _resolve_api_key(req_api_key: str, allow_persist: bool = False) -> str:
+    """Détermine la clé d'API Gemini active. Seuls les admins peuvent la persister globalement."""
     api_key = ""
-    if req_api_key and not req_api_key.startswith("••••"):
+    if allow_persist and req_api_key and not req_api_key.startswith("••••"):
         api_key = req_api_key
         try:
             stored_key_encrypted = db_manager.get_setting("gemini_api_key", "").strip()
@@ -180,7 +181,11 @@ async def assistant_chat(request: Request):
         confirmed_query = body.get("confirmed_query")
         req_api_key = body.get("gemini_api_key", "").strip()
 
-        api_key = _resolve_api_key(req_api_key)
+        from app.web.deps import get_current_user
+
+        user = get_current_user(request)
+        user_role = user.get("role", "operator") if isinstance(user, dict) else getattr(user, "role", "operator")
+        api_key = _resolve_api_key(req_api_key, allow_persist=(user_role == "admin"))
 
         if not is_local and not api_key:
             return JSONResponse(
@@ -201,20 +206,16 @@ async def assistant_chat(request: Request):
 
         _handle_file_attachment(file_obj, new_message)
 
-        from app.web.deps import get_current_user
-
-        user = get_current_user(request)
-        user_role = getattr(user, "role", "operator")
-
         return _create_chat_stream(history, new_message, confirmed_query, api_key, user_role)
 
-    except Exception as e:
-        return JSONResponse({"success": False, "error": f"Une erreur s'est produite : {str(e)}"})
+    except Exception:
+        _logger.exception("Erreur interne dans /assistant/chat")
+        return JSONResponse({"success": False, "error": "Une erreur interne s'est produite."})
 
 
 @router.post("/assistant/settings", name="assistant_save_settings")
 async def save_settings(request: Request):
-    denied = require_permission(request, "assistant.write")
+    denied = require_permission(request, PERMISSION_SETTINGS_MANAGE)
     if denied:
         return denied
 
@@ -256,7 +257,7 @@ async def save_settings(request: Request):
 
 @router.post("/assistant/test-key")
 async def test_api_key_endpoint(request: Request):
-    denied = require_permission(request, "assistant.write")
+    denied = require_permission(request, PERMISSION_SETTINGS_MANAGE)
     if denied:
         return JSONResponse({"success": False, "error": "Permission refusée."}, status_code=403)
     try:
@@ -268,10 +269,11 @@ async def test_api_key_endpoint(request: Request):
 
         import httpx
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key={key}"
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent"
+        headers = {"x-goog-api-key": key}
         payload = {"contents": [{"parts": [{"text": "Say ok"}]}]}
         async with httpx.AsyncClient(timeout=10.0) as client:
-            res = await client.post(url, json=payload)
+            res = await client.post(url, json=payload, headers=headers)
             if res.status_code == 200:
                 return JSONResponse({"success": True, "message": "Connexion établie avec succès avec Google Gemini !"})
             else:
