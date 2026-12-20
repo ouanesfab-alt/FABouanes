@@ -50,15 +50,6 @@
         el.style.opacity = '1';
       }, 120);
     });
-
-    try {
-      localStorage.setItem('fab_active_font_name', fontObj.name || '');
-      localStorage.setItem('fab_active_font_stack', fontObj.stack);
-    } catch (e) {}
-
-    if (!isInitial && typeof window.showToast === 'function' && fontObj.name) {
-      window.showToast(`Police : ${fontObj.name}`, 'info');
-    }
   }
 
   function applyColor(colorStr) {
@@ -67,9 +58,15 @@
     targets.forEach(el => {
       el.style.setProperty('color', colorStr, 'important');
     });
-    try {
-      localStorage.setItem('fab_active_color', colorStr);
-    } catch (e) {}
+  }
+
+  function applyCurrent() {
+    if (currentFontIdx >= 0 && fontsPool[currentFontIdx]) {
+      applyFontObj(fontsPool[currentFontIdx], true);
+    }
+    if (currentColorIdx >= 0 && colorsPool[currentColorIdx]) {
+      applyColor(colorsPool[currentColorIdx]);
+    }
   }
 
   function rotateFont(isInitial = false) {
@@ -82,30 +79,17 @@
     applyColor(colorsPool[currentColorIdx]);
   }
 
+  function rotateBoth(isInitial = false) {
+    rotateFont(isInitial);
+    rotateColor();
+  }
+
   function bindTargets() {
     document.querySelectorAll('.nav-brand-title, .nav-brand-text, .fab-logo-text-main').forEach(el => {
       el.style.cursor = 'pointer';
       el.style.pointerEvents = 'auto';
       el.setAttribute('title', `Cliquer pour changer la police et la couleur (${fontsPool.length} polices / ${colorsPool.length} couleurs)`);
     });
-  }
-
-  function restoreSavedFontAndColor() {
-    try {
-      const savedStack = localStorage.getItem('fab_active_font_stack');
-      const savedName = localStorage.getItem('fab_active_font_name') || '';
-      if (savedStack) {
-        applyFontObj({ name: savedName, stack: savedStack }, true);
-        const found = fontsPool.findIndex(f => f.name === savedName || f.stack === savedStack);
-        if (found !== -1) currentFontIdx = found;
-      }
-      const savedColor = localStorage.getItem('fab_active_color');
-      if (savedColor) {
-        applyColor(savedColor);
-        const cIdx = colorsPool.indexOf(savedColor);
-        if (cIdx !== -1) currentColorIdx = cIdx;
-      }
-    } catch (e) {}
   }
 
   function loadFullPalette() {
@@ -121,14 +105,16 @@
           colorsPool = data.colors;
         }
         dataLoaded = true;
+        currentFontIdx = -1;
+        currentColorIdx = -1;
         bindTargets();
+        rotateBoth(true);
       })
       .catch(() => {});
   }
 
   function init() {
     bindTargets();
-    restoreSavedFontAndColor();
 
     if (!window._fabFontClickBound) {
       window._fabFontClickBound = true;
@@ -138,8 +124,7 @@
         e.preventDefault();
         e.stopPropagation();
         if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
-        rotateFont(false);
-        rotateColor();
+        rotateBoth(false);
       }, true);
     }
 
@@ -147,15 +132,19 @@
       window._fabFontLifecycleBound = true;
       document.addEventListener('fab:page-loaded', () => {
         bindTargets();
-        restoreSavedFontAndColor();
+        if (dataLoaded) {
+          rotateBoth(true);
+        } else {
+          applyCurrent();
+        }
       });
     }
 
     loadFullPalette().then(() => {
       if (!window._fabFontTimersStarted) {
         window._fabFontTimersStarted = true;
-        setInterval(() => rotateFont(true), 20000);
-        setInterval(() => rotateColor(), 20000);
+        setInterval(() => rotateFont(false), 15000);
+        setInterval(() => rotateColor(), 15000);
       }
     });
   }
