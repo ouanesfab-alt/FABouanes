@@ -1,6 +1,6 @@
 <script defer src="{{ url_for('static', filename='js/bootstrap.bundle.min.js', v='20260526-v1') }}" nonce="{{ csp_nonce }}"></script>
 <script type="module" src="{{ url_for('static', filename='js/main.js', v='20261220-perf-v1') }}" nonce="{{ csp_nonce }}"></script>
-<script defer src="{{ url_for('static', filename='js/modules/dashboard-fonts.js', v='20261220-fab-v2') }}" nonce="{{ csp_nonce }}"></script>
+<script defer src="{{ url_for('static', filename='js/modules/dashboard-fonts.js', v='20261220-300') }}" nonce="{{ csp_nonce }}"></script>
 
 <script nonce="{{ csp_nonce }}">
   document.addEventListener('DOMContentLoaded', () => {
@@ -525,7 +525,7 @@
     tick();
     setInterval(tick, 1000);
 
-    fetch("{{ url_for('static', filename='js/data/clock-data.json') }}")
+    fetch("{{ url_for('static', filename='js/data/clock-data.json', v='20261220-300') }}")
       .then(r => r.json())
       .then(data => {
         const fonts = data.fonts || [];

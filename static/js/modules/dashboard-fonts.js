@@ -1,88 +1,63 @@
-// dashboard-fonts.js — Corporate Typography & Brand Palette System
-// Lightweight, offline-first typography enhancer for FABOuanes executive branding
+// dashboard-fonts.js — 300 Fonts & 300 Colors Rotation System (Offline-first, CSP-safe)
+// Loads full 300-font / 300-color palette from /static/js/data/clock-data.json
+// and applies it to FAB (.nav-brand-title) and fabouanes (.fab-logo-text-main).
 (function () {
   'use strict';
 
+  const PALETTE_URL = '/static/js/data/clock-data.json?v=20261220-300';
+
+  // Instant built-in fallback before JSON loads (kept compact for < 10 KB budget)
   const EXECUTIVE_FONTS = [
-    {
-      id: 1,
-      name: "Plus Jakarta Sans",
-      query: "Plus+Jakarta+Sans",
-      stack: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
-      weight: "800",
-      spacing: "0.02em"
-    },
-    {
-      id: 2,
-      name: "Editorial Serif",
-      query: "Georgia",
-      stack: "Georgia, 'Times New Roman', serif",
-      weight: "700",
-      spacing: "0.04em"
-    },
-    {
-      id: 3,
-      name: "Tech Mono",
-      query: "Consolas",
-      stack: "Consolas, 'Courier New', ui-monospace, monospace",
-      weight: "700",
-      spacing: "0.06em"
-    },
-    {
-      id: 4,
-      name: "Display Bold",
-      query: "Impact",
-      stack: "'Trebuchet MS', Impact, 'Arial Black', sans-serif",
-      weight: "900",
-      spacing: "0.05em"
-    },
-    {
-      id: 5,
-      name: "Classic Cursive",
-      query: "SegoePrint",
-      stack: "'Segoe Print', 'Brush Script MT', 'Comic Sans MS', cursive",
-      weight: "700",
-      spacing: "0.03em"
-    },
-    {
-      id: 6,
-      name: "System Executive",
-      query: "system",
-      stack: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-      weight: "800",
-      spacing: "0.01em"
-    }
+    { name: "Plus Jakarta Sans", stack: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" },
+    { name: "Editorial Serif", stack: "Georgia, 'Times New Roman', serif" },
+    { name: "Tech Mono", stack: "Consolas, 'Courier New', ui-monospace, monospace" },
+    { name: "Display Bold", stack: "Impact, 'Arial Black', sans-serif" },
+    { name: "Classic Cursive", stack: "'Segoe Print', 'Brush Script MT', cursive" },
+    { name: "System Executive", stack: "system-ui, -apple-system, 'Segoe UI', sans-serif" }
   ];
 
   const BRAND_ACCENTS = [
-    '#007AFF', // Sequoia Blue
-    '#25D366', // Emerald Success
-    '#E11D48', // Crimson Rose
-    '#5856D6', // Royal Indigo
-    '#AF52DE', // Elegant Purple
-    '#FF9500'  // Warm Amber
+    '#007AFF', '#25D366', '#E11D48', '#5856D6', '#AF52DE', '#FF9500'
   ];
 
-  let currentFontIdx = 0;
-  let currentColorIdx = 0;
+  let fontsPool = EXECUTIVE_FONTS;
+  let colorsPool = BRAND_ACCENTS;
+  let currentFontIdx = -1;
+  let currentColorIdx = -1;
+  let dataLoaded = false;
 
-  function applyFontObj(fontObj, index, isInitial) {
-    if (!fontObj) return;
+  function pickNextIndex(len, current) {
+    if (len <= 1) return 0;
+    let idx;
+    do {
+      idx = Math.floor(Math.random() * len);
+    } while (idx === current);
+    return idx;
+  }
+
+  function applyFontObj(fontObj, isInitial) {
+    if (!fontObj || !fontObj.stack) return;
     const targets = document.querySelectorAll('.fab-logo-text-main, .nav-brand-title');
     targets.forEach(el => {
-      el.style.setProperty('font-family', fontObj.stack, 'important');
-      if (fontObj.weight) el.style.setProperty('font-weight', fontObj.weight, 'important');
-      if (fontObj.spacing) el.style.setProperty('letter-spacing', fontObj.spacing, 'important');
+      if (isInitial) {
+        el.style.setProperty('font-family', fontObj.stack, 'important');
+        return;
+      }
+      el.style.transition = 'opacity 0.16s ease, color 0.35s ease, font-family 0.25s ease';
+      el.style.opacity = '0.35';
+      setTimeout(() => {
+        el.style.setProperty('font-family', fontObj.stack, 'important');
+        el.style.opacity = '1';
+      }, 120);
     });
 
     try {
-      localStorage.setItem('fab_active_font_query', fontObj.query);
+      localStorage.setItem('fab_active_font_name', fontObj.name || '');
       localStorage.setItem('fab_active_font_stack', fontObj.stack);
-      localStorage.setItem('fab_active_font_name', fontObj.name);
     } catch (e) {}
 
-    if (!isInitial && typeof window.showToast === 'function') {
-      window.showToast(`Typographie : ${fontObj.name}`, 'info');
+    if (!isInitial && typeof window.showToast === 'function' && fontObj.name) {
+      window.showToast(`Police : ${fontObj.name}`, 'info');
     }
   }
 
@@ -97,42 +72,63 @@
     } catch (e) {}
   }
 
-  function rotateFont() {
-    currentFontIdx = (currentFontIdx + 1) % EXECUTIVE_FONTS.length;
-    applyFontObj(EXECUTIVE_FONTS[currentFontIdx], currentFontIdx, false);
+  function rotateFont(isInitial = false) {
+    currentFontIdx = pickNextIndex(fontsPool.length, currentFontIdx);
+    applyFontObj(fontsPool[currentFontIdx], isInitial);
   }
 
   function rotateColor() {
-    currentColorIdx = (currentColorIdx + 1) % BRAND_ACCENTS.length;
-    applyColor(BRAND_ACCENTS[currentColorIdx]);
+    currentColorIdx = pickNextIndex(colorsPool.length, currentColorIdx);
+    applyColor(colorsPool[currentColorIdx]);
+  }
+
+  function bindTargets() {
+    document.querySelectorAll('.nav-brand-title, .nav-brand-text, .fab-logo-text-main').forEach(el => {
+      el.style.cursor = 'pointer';
+      el.style.pointerEvents = 'auto';
+      el.setAttribute('title', `Cliquer pour changer la police et la couleur (${fontsPool.length} polices / ${colorsPool.length} couleurs)`);
+    });
   }
 
   function restoreSavedFontAndColor() {
     try {
-      const savedQuery = localStorage.getItem('fab_active_font_query');
-      if (savedQuery) {
-        const found = EXECUTIVE_FONTS.findIndex(f => f.query === savedQuery || f.name === savedQuery);
-        if (found !== -1) {
-          currentFontIdx = found;
-          applyFontObj(EXECUTIVE_FONTS[found], found, true);
-        }
+      const savedStack = localStorage.getItem('fab_active_font_stack');
+      const savedName = localStorage.getItem('fab_active_font_name') || '';
+      if (savedStack) {
+        applyFontObj({ name: savedName, stack: savedStack }, true);
+        const found = fontsPool.findIndex(f => f.name === savedName || f.stack === savedStack);
+        if (found !== -1) currentFontIdx = found;
       }
       const savedColor = localStorage.getItem('fab_active_color');
-      if (savedColor && BRAND_ACCENTS.includes(savedColor)) {
-        currentColorIdx = BRAND_ACCENTS.indexOf(savedColor);
+      if (savedColor) {
         applyColor(savedColor);
+        const cIdx = colorsPool.indexOf(savedColor);
+        if (cIdx !== -1) currentColorIdx = cIdx;
       }
     } catch (e) {}
   }
 
+  function loadFullPalette() {
+    if (dataLoaded) return Promise.resolve();
+    return fetch(PALETTE_URL)
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (!data) return;
+        if (Array.isArray(data.fonts) && data.fonts.length > 0) {
+          fontsPool = data.fonts;
+        }
+        if (Array.isArray(data.colors) && data.colors.length > 0) {
+          colorsPool = data.colors;
+        }
+        dataLoaded = true;
+        bindTargets();
+      })
+      .catch(() => {});
+  }
+
   function init() {
-    // Capture-phase delegation on FAB text prevents parent <a class="nav-brand"> navigation
-    // while keeping the shield logo clickable to return home.
-    document.querySelectorAll('.nav-brand-title, .nav-brand-text, .fab-logo-text-main').forEach(el => {
-      el.style.cursor = 'pointer';
-      el.style.pointerEvents = 'auto';
-      el.setAttribute('title', 'Cliquer sur FAB pour changer la police et la couleur');
-    });
+    bindTargets();
+    restoreSavedFontAndColor();
 
     if (!window._fabFontClickBound) {
       window._fabFontClickBound = true;
@@ -142,12 +138,26 @@
         e.preventDefault();
         e.stopPropagation();
         if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
-        rotateFont();
+        rotateFont(false);
         rotateColor();
       }, true);
     }
 
-    restoreSavedFontAndColor();
+    if (!window._fabFontLifecycleBound) {
+      window._fabFontLifecycleBound = true;
+      document.addEventListener('fab:page-loaded', () => {
+        bindTargets();
+        restoreSavedFontAndColor();
+      });
+    }
+
+    loadFullPalette().then(() => {
+      if (!window._fabFontTimersStarted) {
+        window._fabFontTimersStarted = true;
+        setInterval(() => rotateFont(true), 20000);
+        setInterval(() => rotateColor(), 20000);
+      }
+    });
   }
 
   if (document.readyState === 'loading') {

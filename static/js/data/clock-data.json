@@ -1,27 +1,1806 @@
 {
-  "fonts": [
-    {
-      "name": "Monospace Tabular",
-      "stack": "ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, monospace"
-    },
-    {
-      "name": "Plus Jakarta Sans",
-      "stack": "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
-    },
-    {
-      "name": "Outfit",
-      "stack": "'Outfit', system-ui, -apple-system, sans-serif"
-    },
-    {
-      "name": "Inter",
-      "stack": "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    }
-  ],
-  "colors": [
-    "#007AFF",
-    "#25D366",
-    "#5856D6",
-    "#10b981",
-    "#0284c7"
-  ]
+"fonts": [
+{
+"name": "Creepster",
+"query": "Creepster",
+"stack": "'Creepster', 'Impact', 'Arial Black', sans-serif"
+},
+{
+"name": "Eater",
+"query": "Eater",
+"stack": "'Eater', 'Georgia', 'Times New Roman', serif"
+},
+{
+"name": "Nosifer",
+"query": "Nosifer",
+"stack": "'Nosifer', 'Consolas', 'Courier New', monospace"
+},
+{
+"name": "Butcherman",
+"query": "Butcherman",
+"stack": "'Butcherman', 'Segoe Print', 'Comic Sans MS', cursive"
+},
+{
+"name": "Freckle Face",
+"query": "Freckle+Face",
+"stack": "'Freckle Face', 'Trebuchet MS', 'Verdana', sans-serif"
+},
+{
+"name": "Jolly Lodger",
+"query": "Jolly+Lodger",
+"stack": "'Jolly Lodger', 'Palatino Linotype', 'Book Antiqua', serif"
+},
+{
+"name": "Frijole",
+"query": "Frijole",
+"stack": "'Frijole', 'Lucida Console', 'Monaco', monospace"
+},
+{
+"name": "Smokum",
+"query": "Smokum",
+"stack": "'Smokum', 'Brush Script MT', 'Segoe Script', cursive"
+},
+{
+"name": "Snowburst One",
+"query": "Snowburst+One",
+"stack": "'Snowburst One', 'Arial Black', 'Gadget', sans-serif"
+},
+{
+"name": "Barrio",
+"query": "Barrio",
+"stack": "'Barrio', 'Garamond', 'Baskerville', serif"
+},
+{
+"name": "New Rocker",
+"query": "New+Rocker",
+"stack": "'New Rocker', 'Century Gothic', 'Futura', sans-serif"
+},
+{
+"name": "Flavors",
+"query": "Flavors",
+"stack": "'Flavors', 'Courier New', 'Courier', monospace"
+},
+{
+"name": "Shojumaru",
+"query": "Shojumaru",
+"stack": "'Shojumaru', 'Franklin Gothic Medium', 'Arial Narrow', sans-serif"
+},
+{
+"name": "Metal Mania",
+"query": "Metal+Mania",
+"stack": "'Metal Mania', 'Segoe Script', 'Bradley Hand ITC', cursive"
+},
+{
+"name": "Rye",
+"query": "Rye",
+"stack": "'Rye', 'Rockwell', 'Slab Serif', serif"
+},
+{
+"name": "Sancreek",
+"query": "Sancreek",
+"stack": "'Sancreek', 'Copperplate Gothic Bold', 'Copperplate', serif"
+},
+{
+"name": "Henny Penny",
+"query": "Henny+Penny",
+"stack": "'Henny Penny', 'Lucida Handwriting', 'Apple Chancery', cursive"
+},
+{
+"name": "Trade Winds",
+"query": "Trade+Winds",
+"stack": "'Trade Winds', 'Comic Sans MS', 'Chalkboard SE', cursive"
+},
+{
+"name": "Dr Sugiyama",
+"query": "Dr+Sugiyama",
+"stack": "'Dr Sugiyama', 'Cambria', 'Georgia', serif"
+},
+{
+"name": "Press Start 2P",
+"query": "Press+Start+2P",
+"stack": "'Press Start 2P', 'Candara', 'Optima', sans-serif"
+},
+{
+"name": "VT323",
+"query": "VT323",
+"stack": "'VT323', 'Corbel', 'Gill Sans', sans-serif"
+},
+{
+"name": "Silkscreen",
+"query": "Silkscreen",
+"stack": "'Silkscreen', 'Constantia', 'Palatino', serif"
+},
+{
+"name": "Wallpoet",
+"query": "Wallpoet",
+"stack": "'Wallpoet', 'Verdana', 'Geneva', sans-serif"
+},
+{
+"name": "Rubik Glitch",
+"query": "Rubik+Glitch",
+"stack": "'Rubik Glitch', 'Tahoma', 'Helvetica', sans-serif"
+},
+{
+"name": "Rubik Iso",
+"query": "Rubik+Iso",
+"stack": "'Rubik Iso', 'Bookman Old Style', 'Bookman', serif"
+},
+{
+"name": "Rubik Vinyl",
+"query": "Rubik+Vinyl",
+"stack": "'Rubik Vinyl', 'Times New Roman', 'Times', serif"
+},
+{
+"name": "Rubik Puddles",
+"query": "Rubik+Puddles",
+"stack": "'Rubik Puddles', 'Gabriola', 'Segoe Print', cursive"
+},
+{
+"name": "Rubik Microbe",
+"query": "Rubik+Microbe",
+"stack": "'Rubik Microbe', 'Ink Free', 'Bradley Hand', cursive"
+},
+{
+"name": "Rubik Spray Paint",
+"query": "Rubik+Spray+Paint",
+"stack": "'Rubik Spray Paint', 'Sylfaen', 'Palatino Linotype', serif"
+},
+{
+"name": "Rubik Wet Paint",
+"query": "Rubik+Wet+Paint",
+"stack": "'Rubik Wet Paint', 'Perpetua', 'Baskerville', serif"
+},
+{
+"name": "Rubik Pixels",
+"query": "Rubik+Pixels",
+"stack": "'Rubik Pixels', 'Papyrus', 'Herculanum', fantasy"
+},
+{
+"name": "Rubik Lines",
+"query": "Rubik+Lines",
+"stack": "'Rubik Lines', 'Stencil', 'Impact', fantasy"
+},
+{
+"name": "Rubik Marker Hatch",
+"query": "Rubik+Marker+Hatch",
+"stack": "'Rubik Marker Hatch', 'Algerian', 'Copperplate', fantasy"
+},
+{
+"name": "DotGothic16",
+"query": "DotGothic16",
+"stack": "'DotGothic16', 'Bauhaus 93', 'Century Gothic', fantasy"
+},
+{
+"name": "Pixelify Sans",
+"query": "Pixelify+Sans",
+"stack": "'Pixelify Sans', 'Jokerman', 'Papyrus', fantasy"
+},
+{
+"name": "Chakra Petch",
+"query": "Chakra+Petch",
+"stack": "'Chakra Petch', 'Chiller', 'Segoe Print', fantasy"
+},
+{
+"name": "Micro 5",
+"query": "Micro+5",
+"stack": "'Micro 5', 'Ravie', 'Impact', fantasy"
+},
+{
+"name": "Jacquard 12",
+"query": "Jacquard+12",
+"stack": "'Jacquard 12', 'Magneto', 'Arial Black', fantasy"
+},
+{
+"name": "Pacifico",
+"query": "Pacifico",
+"stack": "'Pacifico', 'Showcard Gothic', 'Impact', fantasy"
+},
+{
+"name": "Caveat",
+"query": "Caveat",
+"stack": "'Caveat', 'Kristen ITC', 'Comic Sans MS', cursive"
+},
+{
+"name": "Permanent Marker",
+"query": "Permanent+Marker",
+"stack": "'Permanent Marker', 'Mistral', 'Brush Script MT', cursive"
+},
+{
+"name": "Dancing Script",
+"query": "Dancing+Script",
+"stack": "'Dancing Script', 'Vivaldi', 'Edwardian Script ITC', cursive"
+},
+{
+"name": "Sacramento",
+"query": "Sacramento",
+"stack": "'Sacramento', 'Pristina', 'Segoe Script', cursive"
+},
+{
+"name": "Satisfy",
+"query": "Satisfy",
+"stack": "'Satisfy', 'Rage Italic', 'Brush Script MT', cursive"
+},
+{
+"name": "Shadows Into Light",
+"query": "Shadows+Into+Light",
+"stack": "'Shadows Into Light', 'Tempus Sans ITC', 'Segoe Print', sans-serif"
+},
+{
+"name": "Amatic SC",
+"query": "Amatic+SC",
+"stack": "'Amatic SC', 'Curlz MT', 'Comic Sans MS', fantasy"
+},
+{
+"name": "Great Vibes",
+"query": "Great+Vibes",
+"stack": "'Great Vibes', 'Harrington', 'Garamond', serif"
+},
+{
+"name": "Indie Flower",
+"query": "Indie+Flower",
+"stack": "'Indie Flower', 'Wide Latin', 'Arial Black', serif"
+},
+{
+"name": "Kaushan Script",
+"query": "Kaushan+Script",
+"stack": "'Kaushan Script', 'Old English Text MT', 'Times New Roman', serif"
+},
+{
+"name": "Marck Script",
+"query": "Marck+Script",
+"stack": "'Marck Script', 'Outfit', system-ui, sans-serif"
+},
+{
+"name": "Courgette",
+"query": "Courgette",
+"stack": "'Courgette', 'Plus Jakarta Sans', system-ui, sans-serif"
+},
+{
+"name": "Alex Brush",
+"query": "Alex+Brush",
+"stack": "'Alex Brush', 'Impact', 'Arial Black', sans-serif"
+},
+{
+"name": "Cookie",
+"query": "Cookie",
+"stack": "'Cookie', 'Georgia', 'Times New Roman', serif"
+},
+{
+"name": "Yellowtail",
+"query": "Yellowtail",
+"stack": "'Yellowtail', 'Consolas', 'Courier New', monospace"
+},
+{
+"name": "Allura",
+"query": "Allura",
+"stack": "'Allura', 'Segoe Print', 'Comic Sans MS', cursive"
+},
+{
+"name": "Parisienne",
+"query": "Parisienne",
+"stack": "'Parisienne', 'Trebuchet MS', 'Verdana', sans-serif"
+},
+{
+"name": "Homemade Apple",
+"query": "Homemade+Apple",
+"stack": "'Homemade Apple', 'Palatino Linotype', 'Book Antiqua', serif"
+},
+{
+"name": "Rock Salt",
+"query": "Rock+Salt",
+"stack": "'Rock Salt', 'Lucida Console', 'Monaco', monospace"
+},
+{
+"name": "Covered By Your Grace",
+"query": "Covered+By+Your+Grace",
+"stack": "'Covered By Your Grace', 'Brush Script MT', 'Segoe Script', cursive"
+},
+{
+"name": "Reenie Beanie",
+"query": "Reenie+Beanie",
+"stack": "'Reenie Beanie', 'Arial Black', 'Gadget', sans-serif"
+},
+{
+"name": "Nothing You Could Do",
+"query": "Nothing+You+Could+Do",
+"stack": "'Nothing You Could Do', 'Garamond', 'Baskerville', serif"
+},
+{
+"name": "Zeyada",
+"query": "Zeyada",
+"stack": "'Zeyada', 'Century Gothic', 'Futura', sans-serif"
+},
+{
+"name": "Loved by the King",
+"query": "Loved+by+the+King",
+"stack": "'Loved by the King', 'Courier New', 'Courier', monospace"
+},
+{
+"name": "La Belle Aurore",
+"query": "La+Belle+Aurore",
+"stack": "'La Belle Aurore', 'Franklin Gothic Medium', 'Arial Narrow', sans-serif"
+},
+{
+"name": "Give You Glory",
+"query": "Give+You+Glory",
+"stack": "'Give You Glory', 'Segoe Script', 'Bradley Hand ITC', cursive"
+},
+{
+"name": "Waiting for the Sunrise",
+"query": "Waiting+for+the+Sunrise",
+"stack": "'Waiting for the Sunrise', 'Rockwell', 'Slab Serif', serif"
+},
+{
+"name": "Over the Rainbow",
+"query": "Over+the+Rainbow",
+"stack": "'Over the Rainbow', 'Copperplate Gothic Bold', 'Copperplate', serif"
+},
+{
+"name": "The Girl Next Door",
+"query": "The+Girl+Next+Door",
+"stack": "'The Girl Next Door', 'Lucida Handwriting', 'Apple Chancery', cursive"
+},
+{
+"name": "Just Another Hand",
+"query": "Just+Another+Hand",
+"stack": "'Just Another Hand', 'Comic Sans MS', 'Chalkboard SE', cursive"
+},
+{
+"name": "Kristi",
+"query": "Kristi",
+"stack": "'Kristi', 'Bahnschrift', 'DIN Alternate', sans-serif"
+},
+{
+"name": "Herr Von Muellerhoff",
+"query": "Herr+Von+Muellerhoff",
+"stack": "'Herr Von Muellerhoff', 'Cambria', 'Georgia', serif"
+},
+{
+"name": "Aguafina Script",
+"query": "Aguafina+Script",
+"stack": "'Aguafina Script', 'Candara', 'Optima', sans-serif"
+},
+{
+"name": "Rouge Script",
+"query": "Rouge+Script",
+"stack": "'Rouge Script', 'Corbel', 'Gill Sans', sans-serif"
+},
+{
+"name": "Mr De Haviland",
+"query": "Mr+De+Haviland",
+"stack": "'Mr De Haviland', 'Constantia', 'Palatino', serif"
+},
+{
+"name": "Monsieur La Doulaise",
+"query": "Monsieur+La+Doulaise",
+"stack": "'Monsieur La Doulaise', 'Verdana', 'Geneva', sans-serif"
+},
+{
+"name": "Stalemate",
+"query": "Stalemate",
+"stack": "'Stalemate', 'Tahoma', 'Helvetica', sans-serif"
+},
+{
+"name": "Jim Nightshade",
+"query": "Jim+Nightshade",
+"stack": "'Jim Nightshade', 'Bookman Old Style', 'Bookman', serif"
+},
+{
+"name": "Felipa",
+"query": "Felipa",
+"stack": "'Felipa', 'Times New Roman', 'Times', serif"
+},
+{
+"name": "Orbitron",
+"query": "Orbitron",
+"stack": "'Orbitron', 'Gabriola', 'Segoe Print', cursive"
+},
+{
+"name": "Audiowide",
+"query": "Audiowide",
+"stack": "'Audiowide', 'Ink Free', 'Bradley Hand', cursive"
+},
+{
+"name": "Electrolize",
+"query": "Electrolize",
+"stack": "'Electrolize', 'Sylfaen', 'Palatino Linotype', serif"
+},
+{
+"name": "Michroma",
+"query": "Michroma",
+"stack": "'Michroma', 'Perpetua', 'Baskerville', serif"
+},
+{
+"name": "Syncopate",
+"query": "Syncopate",
+"stack": "'Syncopate', 'Papyrus', 'Herculanum', fantasy"
+},
+{
+"name": "Exo 2",
+"query": "Exo+2",
+"stack": "'Exo 2', 'Stencil', 'Impact', fantasy"
+},
+{
+"name": "Teko",
+"query": "Teko",
+"stack": "'Teko', 'Algerian', 'Copperplate', fantasy"
+},
+{
+"name": "Rajdhani",
+"query": "Rajdhani",
+"stack": "'Rajdhani', 'Bauhaus 93', 'Century Gothic', fantasy"
+},
+{
+"name": "Share Tech",
+"query": "Share+Tech",
+"stack": "'Share Tech', 'Jokerman', 'Papyrus', fantasy"
+},
+{
+"name": "Saira Stencil One",
+"query": "Saira+Stencil+One",
+"stack": "'Saira Stencil One', 'Chiller', 'Segoe Print', fantasy"
+},
+{
+"name": "Staatliches",
+"query": "Staatliches",
+"stack": "'Staatliches', 'Ravie', 'Impact', fantasy"
+},
+{
+"name": "Allerta Stencil",
+"query": "Allerta+Stencil",
+"stack": "'Allerta Stencil', 'Magneto', 'Arial Black', fantasy"
+},
+{
+"name": "Black Ops One",
+"query": "Black+Ops+One",
+"stack": "'Black Ops One', 'Showcard Gothic', 'Impact', fantasy"
+},
+{
+"name": "Quantico",
+"query": "Quantico",
+"stack": "'Quantico', 'Kristen ITC', 'Comic Sans MS', cursive"
+},
+{
+"name": "Bruno Ace SC",
+"query": "Bruno+Ace+SC",
+"stack": "'Bruno Ace SC', 'Mistral', 'Brush Script MT', cursive"
+},
+{
+"name": "Blaka",
+"query": "Blaka",
+"stack": "'Blaka', 'Vivaldi', 'Edwardian Script ITC', cursive"
+},
+{
+"name": "Blaka Hollow",
+"query": "Blaka+Hollow",
+"stack": "'Blaka Hollow', 'Pristina', 'Segoe Script', cursive"
+},
+{
+"name": "Zen Dots",
+"query": "Zen+Dots",
+"stack": "'Zen Dots', 'Rage Italic', 'Brush Script MT', cursive"
+},
+{
+"name": "Turret Road",
+"query": "Turret+Road",
+"stack": "'Turret Road', 'Tempus Sans ITC', 'Segoe Print', sans-serif"
+},
+{
+"name": "Oxanium",
+"query": "Oxanium",
+"stack": "'Oxanium', 'Curlz MT', 'Comic Sans MS', fantasy"
+},
+{
+"name": "Monda",
+"query": "Monda",
+"stack": "'Monda', 'Harrington', 'Garamond', serif"
+},
+{
+"name": "UnifrakturMaguntia",
+"query": "UnifrakturMaguntia",
+"stack": "'UnifrakturMaguntia', 'Wide Latin', 'Arial Black', serif"
+},
+{
+"name": "UnifrakturCook",
+"query": "UnifrakturCook",
+"stack": "'UnifrakturCook', 'Old English Text MT', 'Times New Roman', serif"
+},
+{
+"name": "Pirata One",
+"query": "Pirata+One",
+"stack": "'Pirata One', 'Outfit', system-ui, sans-serif"
+},
+{
+"name": "MedievalSharp",
+"query": "MedievalSharp",
+"stack": "'MedievalSharp', 'Plus Jakarta Sans', system-ui, sans-serif"
+},
+{
+"name": "Eczar",
+"query": "Eczar",
+"stack": "'Eczar', 'Impact', 'Arial Black', sans-serif"
+},
+{
+"name": "Almendra Display",
+"query": "Almendra+Display",
+"stack": "'Almendra Display', 'Georgia', 'Times New Roman', serif"
+},
+{
+"name": "Diplomata SC",
+"query": "Diplomata+SC",
+"stack": "'Diplomata SC', 'Consolas', 'Courier New', monospace"
+},
+{
+"name": "Diplomata",
+"query": "Diplomata",
+"stack": "'Diplomata', 'Segoe Print', 'Comic Sans MS', cursive"
+},
+{
+"name": "Fascinate",
+"query": "Fascinate",
+"stack": "'Fascinate', 'Trebuchet MS', 'Verdana', sans-serif"
+},
+{
+"name": "Fascinate Inline",
+"query": "Fascinate+Inline",
+"stack": "'Fascinate Inline', 'Palatino Linotype', 'Book Antiqua', serif"
+},
+{
+"name": "Geostar",
+"query": "Geostar",
+"stack": "'Geostar', 'Lucida Console', 'Monaco', monospace"
+},
+{
+"name": "Geostar Fill",
+"query": "Geostar+Fill",
+"stack": "'Geostar Fill', 'Brush Script MT', 'Segoe Script', cursive"
+},
+{
+"name": "Vast Shadow",
+"query": "Vast+Shadow",
+"stack": "'Vast Shadow', 'Arial Black', 'Gadget', sans-serif"
+},
+{
+"name": "Monoton",
+"query": "Monoton",
+"stack": "'Monoton', 'Garamond', 'Baskerville', serif"
+},
+{
+"name": "Bungee",
+"query": "Bungee",
+"stack": "'Bungee', 'Century Gothic', 'Futura', sans-serif"
+},
+{
+"name": "Bungee Shade",
+"query": "Bungee+Shade",
+"stack": "'Bungee Shade', 'Courier New', 'Courier', monospace"
+},
+{
+"name": "Bungee Inline",
+"query": "Bungee+Inline",
+"stack": "'Bungee Inline', 'Franklin Gothic Medium', 'Arial Narrow', sans-serif"
+},
+{
+"name": "Bungee Outline",
+"query": "Bungee+Outline",
+"stack": "'Bungee Outline', 'Segoe Script', 'Bradley Hand ITC', cursive"
+},
+{
+"name": "Bungee Hairline",
+"query": "Bungee+Hairline",
+"stack": "'Bungee Hairline', 'Rockwell', 'Slab Serif', serif"
+},
+{
+"name": "Faster One",
+"query": "Faster+One",
+"stack": "'Faster One', 'Copperplate Gothic Bold', 'Copperplate', serif"
+},
+{
+"name": "Megrim",
+"query": "Megrim",
+"stack": "'Megrim', 'Lucida Handwriting', 'Apple Chancery', cursive"
+},
+{
+"name": "Plaster",
+"query": "Plaster",
+"stack": "'Plaster', 'Comic Sans MS', 'Chalkboard SE', cursive"
+},
+{
+"name": "Londrina Outline",
+"query": "Londrina+Outline",
+"stack": "'Londrina Outline', 'Bahnschrift', 'DIN Alternate', sans-serif"
+},
+{
+"name": "Londrina Shadow",
+"query": "Londrina+Shadow",
+"stack": "'Londrina Shadow', 'Cambria', 'Georgia', serif"
+},
+{
+"name": "Londrina Sketch",
+"query": "Londrina+Sketch",
+"stack": "'Londrina Sketch', 'Candara', 'Optima', sans-serif"
+},
+{
+"name": "Londrina Solid",
+"query": "Londrina+Solid",
+"stack": "'Londrina Solid', 'Corbel', 'Gill Sans', sans-serif"
+},
+{
+"name": "Codystar",
+"query": "Codystar",
+"stack": "'Codystar', 'Constantia', 'Palatino', serif"
+},
+{
+"name": "Nixie One",
+"query": "Nixie+One",
+"stack": "'Nixie One', 'Verdana', 'Geneva', sans-serif"
+},
+{
+"name": "Erica One",
+"query": "Erica+One",
+"stack": "'Erica One', 'Tahoma', 'Helvetica', sans-serif"
+},
+{
+"name": "Kenia",
+"query": "Kenia",
+"stack": "'Kenia', 'Bookman Old Style', 'Bookman', serif"
+},
+{
+"name": "Warnes",
+"query": "Warnes",
+"stack": "'Warnes', 'Times New Roman', 'Times', serif"
+},
+{
+"name": "Bangers",
+"query": "Bangers",
+"stack": "'Bangers', 'Gabriola', 'Segoe Print', cursive"
+},
+{
+"name": "Luckiest Guy",
+"query": "Luckiest+Guy",
+"stack": "'Luckiest Guy', 'Ink Free', 'Bradley Hand', cursive"
+},
+{
+"name": "Fredoka",
+"query": "Fredoka",
+"stack": "'Fredoka', 'Sylfaen', 'Palatino Linotype', serif"
+},
+{
+"name": "Sniglet",
+"query": "Sniglet",
+"stack": "'Sniglet', 'Perpetua', 'Baskerville', serif"
+},
+{
+"name": "Chewy",
+"query": "Chewy",
+"stack": "'Chewy', 'Papyrus', 'Herculanum', fantasy"
+},
+{
+"name": "Chicle",
+"query": "Chicle",
+"stack": "'Chicle', 'Stencil', 'Impact', fantasy"
+},
+{
+"name": "Boogaloo",
+"query": "Boogaloo",
+"stack": "'Boogaloo', 'Algerian', 'Copperplate', fantasy"
+},
+{
+"name": "Rammetto One",
+"query": "Rammetto+One",
+"stack": "'Rammetto One', 'Bauhaus 93', 'Century Gothic', fantasy"
+},
+{
+"name": "Slackey",
+"query": "Slackey",
+"stack": "'Slackey', 'Jokerman', 'Papyrus', fantasy"
+},
+{
+"name": "Spicy Rice",
+"query": "Spicy+Rice",
+"stack": "'Spicy Rice', 'Chiller', 'Segoe Print', fantasy"
+},
+{
+"name": "Carter One",
+"query": "Carter+One",
+"stack": "'Carter One', 'Ravie', 'Impact', fantasy"
+},
+{
+"name": "Comic Neue",
+"query": "Comic+Neue",
+"stack": "'Comic Neue', 'Magneto', 'Arial Black', fantasy"
+},
+{
+"name": "Shanti",
+"query": "Shanti",
+"stack": "'Shanti', 'Showcard Gothic', 'Impact', fantasy"
+},
+{
+"name": "Single Day",
+"query": "Single+Day",
+"stack": "'Single Day', 'Kristen ITC', 'Comic Sans MS', cursive"
+},
+{
+"name": "Gaegu",
+"query": "Gaegu",
+"stack": "'Gaegu', 'Mistral', 'Brush Script MT', cursive"
+},
+{
+"name": "Cute Font",
+"query": "Cute+Font",
+"stack": "'Cute Font', 'Vivaldi', 'Edwardian Script ITC', cursive"
+},
+{
+"name": "Hi Melody",
+"query": "Hi+Melody",
+"stack": "'Hi Melody', 'Pristina', 'Segoe Script', cursive"
+},
+{
+"name": "Kirang Haerang",
+"query": "Kirang+Haerang",
+"stack": "'Kirang Haerang', 'Rage Italic', 'Brush Script MT', cursive"
+},
+{
+"name": "East Sea Dokdo",
+"query": "East+Sea+Dokdo",
+"stack": "'East Sea Dokdo', 'Tempus Sans ITC', 'Segoe Print', sans-serif"
+},
+{
+"name": "Poor Story",
+"query": "Poor+Story",
+"stack": "'Poor Story', 'Curlz MT', 'Comic Sans MS', fantasy"
+},
+{
+"name": "Gamja Flower",
+"query": "Gamja+Flower",
+"stack": "'Gamja Flower', 'Harrington', 'Garamond', serif"
+},
+{
+"name": "Abril Fatface",
+"query": "Abril+Fatface",
+"stack": "'Abril Fatface', 'Wide Latin', 'Arial Black', serif"
+},
+{
+"name": "Alfa Slab One",
+"query": "Alfa+Slab+One",
+"stack": "'Alfa Slab One', 'Old English Text MT', 'Times New Roman', serif"
+},
+{
+"name": "Ultra",
+"query": "Ultra",
+"stack": "'Ultra', 'Outfit', system-ui, sans-serif"
+},
+{
+"name": "Paytone One",
+"query": "Paytone+One",
+"stack": "'Paytone One', 'Plus Jakarta Sans', system-ui, sans-serif"
+},
+{
+"name": "Righteous",
+"query": "Righteous",
+"stack": "'Righteous', 'Impact', 'Arial Black', sans-serif"
+},
+{
+"name": "Sigmar",
+"query": "Sigmar",
+"stack": "'Sigmar', 'Georgia', 'Times New Roman', serif"
+},
+{
+"name": "Passion One",
+"query": "Passion+One",
+"stack": "'Passion One', 'Consolas', 'Courier New', monospace"
+},
+{
+"name": "Squada One",
+"query": "Squada+One",
+"stack": "'Squada One', 'Segoe Print', 'Comic Sans MS', cursive"
+},
+{
+"name": "Chango",
+"query": "Chango",
+"stack": "'Chango', 'Trebuchet MS', 'Verdana', sans-serif"
+},
+{
+"name": "Gravitas One",
+"query": "Gravitas+One",
+"stack": "'Gravitas One', 'Palatino Linotype', 'Book Antiqua', serif"
+},
+{
+"name": "Rozha One",
+"query": "Rozha+One",
+"stack": "'Rozha One', 'Lucida Console', 'Monaco', monospace"
+},
+{
+"name": "Rubik One",
+"query": "Rubik+Mono+One",
+"stack": "'Rubik One', 'Brush Script MT', 'Segoe Script', cursive"
+},
+{
+"name": "Stint Ultra Expanded",
+"query": "Stint+Ultra+Expanded",
+"stack": "'Stint Ultra Expanded', 'Arial Black', 'Gadget', sans-serif"
+},
+{
+"name": "Stint Ultra Condensed",
+"query": "Stint+Ultra+Condensed",
+"stack": "'Stint Ultra Condensed', 'Garamond', 'Baskerville', serif"
+},
+{
+"name": "Bowlby One",
+"query": "Bowlby+One",
+"stack": "'Bowlby One', 'Century Gothic', 'Futura', sans-serif"
+},
+{
+"name": "Bowlby One SC",
+"query": "Bowlby+One+SC",
+"stack": "'Bowlby One SC', 'Courier New', 'Courier', monospace"
+},
+{
+"name": "Vampiro One",
+"query": "Vampiro+One",
+"stack": "'Vampiro One', 'Franklin Gothic Medium', 'Arial Narrow', sans-serif"
+},
+{
+"name": "Playfair Display",
+"query": "Playfair+Display",
+"stack": "'Playfair Display', 'Segoe Script', 'Bradley Hand ITC', cursive"
+},
+{
+"name": "Cinzel Decorative",
+"query": "Cinzel+Decorative",
+"stack": "'Cinzel Decorative', 'Rockwell', 'Slab Serif', serif"
+},
+{
+"name": "Bodoni Moda",
+"query": "Bodoni+Moda",
+"stack": "'Bodoni Moda', 'Copperplate Gothic Bold', 'Copperplate', serif"
+},
+{
+"name": "Cormorant Garamond",
+"query": "Cormorant+Garamond",
+"stack": "'Cormorant Garamond', 'Lucida Handwriting', 'Apple Chancery', cursive"
+},
+{
+"name": "Prata",
+"query": "Prata",
+"stack": "'Prata', 'Comic Sans MS', 'Chalkboard SE', cursive"
+},
+{
+"name": "Syne",
+"query": "Syne",
+"stack": "'Syne', 'Bahnschrift', 'DIN Alternate', sans-serif"
+},
+{
+"name": "DM Serif Display",
+"query": "DM+Serif+Display",
+"stack": "'DM Serif Display', 'Cambria', 'Georgia', serif"
+},
+{
+"name": "Fraunces",
+"query": "Fraunces",
+"stack": "'Fraunces', 'Candara', 'Optima', sans-serif"
+},
+{
+"name": "Big Shoulders Display",
+"query": "Big+Shoulders+Display",
+"stack": "'Big Shoulders Display', 'Corbel', 'Gill Sans', sans-serif"
+},
+{
+"name": "Italiana",
+"query": "Italiana",
+"stack": "'Italiana', 'Constantia', 'Palatino', serif"
+},
+{
+"name": "Forum",
+"query": "Forum",
+"stack": "'Forum', 'Verdana', 'Geneva', sans-serif"
+},
+{
+"name": "Cinzel",
+"query": "Cinzel",
+"stack": "'Cinzel', 'Tahoma', 'Helvetica', sans-serif"
+},
+{
+"name": "Castoro Titling",
+"query": "Castoro+Titling",
+"stack": "'Castoro Titling', 'Bookman Old Style', 'Bookman', serif"
+},
+{
+"name": "Bellefair",
+"query": "Bellefair",
+"stack": "'Bellefair', 'Times New Roman', 'Times', serif"
+},
+{
+"name": "Fira Code",
+"query": "Fira+Code",
+"stack": "'Fira Code', 'Gabriola', 'Segoe Print', cursive"
+},
+{
+"name": "JetBrains Mono",
+"query": "JetBrains+Mono",
+"stack": "'JetBrains Mono', 'Ink Free', 'Bradley Hand', cursive"
+},
+{
+"name": "Inconsolata",
+"query": "Inconsolata",
+"stack": "'Inconsolata', 'Sylfaen', 'Palatino Linotype', serif"
+},
+{
+"name": "Source Code Pro",
+"query": "Source+Code+Pro",
+"stack": "'Source Code Pro', 'Perpetua', 'Baskerville', serif"
+},
+{
+"name": "Space Mono",
+"query": "Space+Mono",
+"stack": "'Space Mono', 'Papyrus', 'Herculanum', fantasy"
+},
+{
+"name": "Courier Prime",
+"query": "Courier+Prime",
+"stack": "'Courier Prime', 'Stencil', 'Impact', fantasy"
+},
+{
+"name": "Share Tech Mono",
+"query": "Share+Tech+Mono",
+"stack": "'Share Tech Mono', 'Algerian', 'Copperplate', fantasy"
+},
+{
+"name": "Anonymous Pro",
+"query": "Anonymous+Pro",
+"stack": "'Anonymous Pro', 'Bauhaus 93', 'Century Gothic', fantasy"
+},
+{
+"name": "Cutive Mono",
+"query": "Cutive+Mono",
+"stack": "'Cutive Mono', 'Jokerman', 'Papyrus', fantasy"
+},
+{
+"name": "Nova Mono",
+"query": "Nova+Mono",
+"stack": "'Nova Mono', 'Chiller', 'Segoe Print', fantasy"
+},
+{
+"name": "Major Mono Display",
+"query": "Major+Mono+Display",
+"stack": "'Major Mono Display', 'Ravie', 'Impact', fantasy"
+},
+{
+"name": "Syne Mono",
+"query": "Syne+Mono",
+"stack": "'Syne Mono', 'Magneto', 'Arial Black', fantasy"
+},
+{
+"name": "Impact Vintage",
+"query": "Impact",
+"stack": "'Impact Vintage', 'Showcard Gothic', 'Impact', fantasy"
+},
+{
+"name": "Comic Sans Original",
+"query": "Comic+Sans",
+"stack": "'Comic Sans Original', 'Kristen ITC', 'Comic Sans MS', cursive"
+},
+{
+"name": "Courier Classic",
+"query": "Courier",
+"stack": "'Courier Classic', 'Mistral', 'Brush Script MT', cursive"
+},
+{
+"name": "Georgia Luxury",
+"query": "Georgia",
+"stack": "'Georgia Luxury', 'Vivaldi', 'Edwardian Script ITC', cursive"
+},
+{
+"name": "Trebuchet Clean",
+"query": "Trebuchet",
+"stack": "'Trebuchet Clean', 'Pristina', 'Segoe Script', cursive"
+},
+{
+"name": "Papyrus Classic",
+"query": "Papyrus",
+"stack": "'Papyrus Classic', 'Rage Italic', 'Brush Script MT', cursive"
+},
+{
+"name": "Copperplate Classic",
+"query": "Copperplate",
+"stack": "'Copperplate Classic', 'Tempus Sans ITC', 'Segoe Print', sans-serif"
+},
+{
+"name": "Brush Script Classic",
+"query": "Brush+Script",
+"stack": "'Brush Script Classic', 'Curlz MT', 'Comic Sans MS', fantasy"
+},
+{
+"name": "Palatino Classic",
+"query": "Palatino",
+"stack": "'Palatino Classic', 'Harrington', 'Garamond', serif"
+},
+{
+"name": "Garamond Classic",
+"query": "Garamond",
+"stack": "'Garamond Classic', 'Wide Latin', 'Arial Black', serif"
+},
+{
+"name": "Georgia",
+"query": "Georgia",
+"stack": "Georgia, 'Times New Roman', serif"
+},
+{
+"name": "Impact",
+"query": "Impact",
+"stack": "Impact, 'Arial Black', sans-serif"
+},
+{
+"name": "Consolas",
+"query": "Consolas",
+"stack": "Consolas, 'Courier New', monospace"
+},
+{
+"name": "Segoe Print",
+"query": "Segoe+Print",
+"stack": "'Segoe Print', 'Comic Sans MS', cursive"
+},
+{
+"name": "Segoe Script",
+"query": "Segoe+Script",
+"stack": "'Segoe Script', 'Brush Script MT', cursive"
+},
+{
+"name": "Brush Script MT",
+"query": "Brush+Script+MT",
+"stack": "'Brush Script MT', 'Segoe Script', cursive"
+},
+{
+"name": "Palatino Linotype",
+"query": "Palatino+Linotype",
+"stack": "'Palatino Linotype', 'Book Antiqua', serif"
+},
+{
+"name": "Lucida Console",
+"query": "Lucida+Console",
+"stack": "'Lucida Console', Monaco, monospace"
+},
+{
+"name": "Lucida Handwriting",
+"query": "Lucida+Handwriting",
+"stack": "'Lucida Handwriting', 'Apple Chancery', cursive"
+},
+{
+"name": "Lucida Calligraphy",
+"query": "Lucida+Calligraphy",
+"stack": "'Lucida Calligraphy', Georgia, cursive"
+},
+{
+"name": "Garamond",
+"query": "Garamond",
+"stack": "Garamond, Baskerville, serif"
+},
+{
+"name": "Century Gothic",
+"query": "Century+Gothic",
+"stack": "'Century Gothic', Futura, sans-serif"
+},
+{
+"name": "Franklin Gothic Medium",
+"query": "Franklin+Gothic+Medium",
+"stack": "'Franklin Gothic Medium', 'Arial Narrow', sans-serif"
+},
+{
+"name": "Rockwell",
+"query": "Rockwell",
+"stack": "Rockwell, 'Slab Serif', serif"
+},
+{
+"name": "Copperplate Gothic Bold",
+"query": "Copperplate+Gothic+Bold",
+"stack": "'Copperplate Gothic Bold', Copperplate, serif"
+},
+{
+"name": "Bahnschrift",
+"query": "Bahnschrift",
+"stack": "Bahnschrift, 'DIN Alternate', sans-serif"
+},
+{
+"name": "Cambria",
+"query": "Cambria",
+"stack": "Cambria, Georgia, serif"
+},
+{
+"name": "Candara",
+"query": "Candara",
+"stack": "Candara, Optima, sans-serif"
+},
+{
+"name": "Corbel",
+"query": "Corbel",
+"stack": "Corbel, 'Gill Sans', sans-serif"
+},
+{
+"name": "Constantia",
+"query": "Constantia",
+"stack": "Constantia, Palatino, serif"
+},
+{
+"name": "Bookman Old Style",
+"query": "Bookman+Old+Style",
+"stack": "'Bookman Old Style', Bookman, serif"
+},
+{
+"name": "Gabriola",
+"query": "Gabriola",
+"stack": "Gabriola, 'Segoe Print', cursive"
+},
+{
+"name": "Ink Free",
+"query": "Ink+Free",
+"stack": "'Ink Free', 'Bradley Hand', cursive"
+},
+{
+"name": "Sylfaen",
+"query": "Sylfaen",
+"stack": "Sylfaen, 'Palatino Linotype', serif"
+},
+{
+"name": "Perpetua",
+"query": "Perpetua",
+"stack": "Perpetua, Baskerville, serif"
+},
+{
+"name": "Papyrus",
+"query": "Papyrus",
+"stack": "Papyrus, Herculanum, fantasy"
+},
+{
+"name": "Stencil",
+"query": "Stencil",
+"stack": "Stencil, Impact, fantasy"
+},
+{
+"name": "Algerian",
+"query": "Algerian",
+"stack": "Algerian, Copperplate, fantasy"
+},
+{
+"name": "Bauhaus 93",
+"query": "Bauhaus+93",
+"stack": "'Bauhaus 93', 'Century Gothic', fantasy"
+},
+{
+"name": "Jokerman",
+"query": "Jokerman",
+"stack": "Jokerman, Papyrus, fantasy"
+},
+{
+"name": "Chiller",
+"query": "Chiller",
+"stack": "Chiller, 'Segoe Print', fantasy"
+},
+{
+"name": "Ravie",
+"query": "Ravie",
+"stack": "Ravie, Impact, fantasy"
+},
+{
+"name": "Magneto",
+"query": "Magneto",
+"stack": "Magneto, 'Arial Black', fantasy"
+},
+{
+"name": "Showcard Gothic",
+"query": "Showcard+Gothic",
+"stack": "'Showcard Gothic', Impact, fantasy"
+},
+{
+"name": "Kristen ITC",
+"query": "Kristen+ITC",
+"stack": "'Kristen ITC', 'Comic Sans MS', cursive"
+},
+{
+"name": "Mistral",
+"query": "Mistral",
+"stack": "Mistral, 'Brush Script MT', cursive"
+},
+{
+"name": "Vivaldi",
+"query": "Vivaldi",
+"stack": "Vivaldi, 'Edwardian Script ITC', cursive"
+},
+{
+"name": "Pristina",
+"query": "Pristina",
+"stack": "Pristina, 'Segoe Script', cursive"
+},
+{
+"name": "Rage Italic",
+"query": "Rage+Italic",
+"stack": "'Rage Italic', 'Brush Script MT', cursive"
+},
+{
+"name": "Tempus Sans ITC",
+"query": "Tempus+Sans+ITC",
+"stack": "'Tempus Sans ITC', 'Segoe Print', sans-serif"
+},
+{
+"name": "Curlz MT",
+"query": "Curlz+MT",
+"stack": "'Curlz MT', 'Comic Sans MS', fantasy"
+},
+{
+"name": "Harrington",
+"query": "Harrington",
+"stack": "Harrington, Garamond, serif"
+},
+{
+"name": "Wide Latin",
+"query": "Wide+Latin",
+"stack": "'Wide Latin', 'Arial Black', serif"
+},
+{
+"name": "Old English Text MT",
+"query": "Old+English+Text+MT",
+"stack": "'Old English Text MT', 'Times New Roman', serif"
+},
+{
+"name": "Edwardian Script ITC",
+"query": "Edwardian+Script+ITC",
+"stack": "'Edwardian Script ITC', Vivaldi, cursive"
+},
+{
+"name": "French Script MT",
+"query": "French+Script+MT",
+"stack": "'French Script MT', 'Brush Script MT', cursive"
+},
+{
+"name": "Freestyle Script",
+"query": "Freestyle+Script",
+"stack": "'Freestyle Script', 'Segoe Script', cursive"
+},
+{
+"name": "Blackadder ITC",
+"query": "Blackadder+ITC",
+"stack": "'Blackadder ITC', 'Old English Text MT', cursive"
+},
+{
+"name": "Bradley Hand ITC",
+"query": "Bradley+Hand+ITC",
+"stack": "'Bradley Hand ITC', 'Segoe Print', cursive"
+},
+{
+"name": "Juice ITC",
+"query": "Juice+ITC",
+"stack": "'Juice ITC', 'Trebuchet MS', sans-serif"
+},
+{
+"name": "Snap ITC",
+"query": "Snap+ITC",
+"stack": "'Snap ITC', Impact, fantasy"
+},
+{
+"name": "Matura MT Script Capitals",
+"query": "Matura+MT+Script+Capitals",
+"stack": "'Matura MT Script Capitals', 'Brush Script MT', cursive"
+},
+{
+"name": "Gigi",
+"query": "Gigi",
+"stack": "Gigi, 'Comic Sans MS', fantasy"
+},
+{
+"name": "Informal Roman",
+"query": "Informal+Roman",
+"stack": "'Informal Roman', 'Segoe Print', cursive"
+},
+{
+"name": "Kunstler Script",
+"query": "Kunstler+Script",
+"stack": "'Kunstler Script', Vivaldi, cursive"
+},
+{
+"name": "Script MT Bold",
+"query": "Script+MT+Bold",
+"stack": "'Script MT Bold', 'Brush Script MT', cursive"
+},
+{
+"name": "Colonna MT",
+"query": "Colonna+MT",
+"stack": "'Colonna MT', Georgia, serif"
+},
+{
+"name": "Cooper Black",
+"query": "Cooper+Black",
+"stack": "'Cooper Black', Impact, serif"
+},
+{
+"name": "Forte",
+"query": "Forte",
+"stack": "Forte, 'Brush Script MT', cursive"
+},
+{
+"name": "Harlow Solid Italic",
+"query": "Harlow+Solid+Italic",
+"stack": "'Harlow Solid Italic', 'Brush Script MT', cursive"
+},
+{
+"name": "Imprint MT Shadow",
+"query": "Imprint+MT+Shadow",
+"stack": "'Imprint MT Shadow', Georgia, serif"
+},
+{
+"name": "Kino MT",
+"query": "Kino+MT",
+"stack": "'Kino MT', Impact, sans-serif"
+},
+{
+"name": "Modern No. 20",
+"query": "Modern+No.+20",
+"stack": "'Modern No. 20', 'Times New Roman', serif"
+},
+{
+"name": "Niagara Engraved",
+"query": "Niagara+Engraved",
+"stack": "'Niagara Engraved', Impact, serif"
+},
+{
+"name": "Niagara Solid",
+"query": "Niagara+Solid",
+"stack": "'Niagara Solid', Impact, serif"
+},
+{
+"name": "Onyx",
+"query": "Onyx",
+"stack": "Onyx, Impact, serif"
+},
+{
+"name": "Parchment",
+"query": "Parchment",
+"stack": "Parchment, 'Old English Text MT', cursive"
+},
+{
+"name": "Playbill",
+"query": "Playbill",
+"stack": "Playbill, Impact, serif"
+},
+{
+"name": "Poor Richard",
+"query": "Poor+Richard",
+"stack": "'Poor Richard', Georgia, serif"
+},
+{
+"name": "Showcard",
+"query": "Showcard",
+"stack": "'Showcard Gothic', 'Arial Black', fantasy"
+},
+{
+"name": "Trebuchet MS",
+"query": "Trebuchet+MS",
+"stack": "'Trebuchet MS', Verdana, sans-serif"
+},
+{
+"name": "Verdana",
+"query": "Verdana",
+"stack": "Verdana, Geneva, sans-serif"
+},
+{
+"name": "Tahoma",
+"query": "Tahoma",
+"stack": "Tahoma, Helvetica, sans-serif"
+},
+{
+"name": "Arial Black",
+"query": "Arial+Black",
+"stack": "'Arial Black', Impact, sans-serif"
+},
+{
+"name": "Book Antiqua",
+"query": "Book+Antiqua",
+"stack": "'Book Antiqua', Palatino, serif"
+},
+{
+"name": "Calisto MT",
+"query": "Calisto+MT",
+"stack": "'Calisto MT', Georgia, serif"
+},
+{
+"name": "Castellar",
+"query": "Castellar",
+"stack": "Castellar, Copperplate, serif"
+},
+{
+"name": "Centaur",
+"query": "Centaur",
+"stack": "Centaur, Garamond, serif"
+},
+{
+"name": "Century Schoolbook",
+"query": "Century+Schoolbook",
+"stack": "'Century Schoolbook', Georgia, serif"
+},
+{
+"name": "Elephant",
+"query": "Elephant",
+"stack": "Elephant, Georgia, serif"
+},
+{
+"name": "Engravers MT",
+"query": "Engravers+MT",
+"stack": "'Engravers MT', Copperplate, serif"
+},
+{
+"name": "Felix Titling",
+"query": "Felix+Titling",
+"stack": "'Felix Titling', 'Times New Roman', serif"
+},
+{
+"name": "Footlight MT Light",
+"query": "Footlight+MT+Light",
+"stack": "'Footlight MT Light', Georgia, serif"
+},
+{
+"name": "Gloucester MT Extra Condensed",
+"query": "Gloucester+MT+Extra+Condensed",
+"stack": "'Gloucester MT Extra Condensed', Impact, serif"
+},
+{
+"name": "Goudy Old Style",
+"query": "Goudy+Old+Style",
+"stack": "'Goudy Old Style', Garamond, serif"
+},
+{
+"name": "Goudy Stout",
+"query": "Goudy+Stout",
+"stack": "'Goudy Stout', 'Arial Black', serif"
+},
+{
+"name": "Haettenschweiler",
+"query": "Haettenschweiler",
+"stack": "Haettenschweiler, Impact, sans-serif"
+},
+{
+"name": "High Tower Text",
+"query": "High+Tower+Text",
+"stack": "'High Tower Text', 'Palatino Linotype', serif"
+},
+{
+"name": "Lucida Bright",
+"query": "Lucida+Bright",
+"stack": "'Lucida Bright', Georgia, serif"
+},
+{
+"name": "Lucida Fax",
+"query": "Lucida+Fax",
+"stack": "'Lucida Fax', Georgia, serif"
+},
+{
+"name": "Maiandra GD",
+"query": "Maiandra+GD",
+"stack": "'Maiandra GD', 'Trebuchet MS', sans-serif"
+},
+{
+"name": "MV Boli",
+"query": "MV+Boli",
+"stack": "'MV Boli', 'Segoe Print', cursive"
+},
+{
+"name": "OCR A Extended",
+"query": "OCR+A+Extended",
+"stack": "'OCR A Extended', 'Lucida Console', monospace"
+},
+{
+"name": "Palace Script MT",
+"query": "Palace+Script+MT",
+"stack": "'Palace Script MT', Vivaldi, cursive"
+},
+{
+"name": "Perpetua Titling MT",
+"query": "Perpetua+Titling+MT",
+"stack": "'Perpetua Titling MT', Perpetua, serif"
+},
+{
+"name": "Tw Cen MT",
+"query": "Tw+Cen+MT",
+"stack": "'Tw Cen MT', 'Century Gothic', sans-serif"
+}
+],
+"colors": [
+"#D41111",
+"#10DA4B",
+"#890FE0",
+"#E6CB0E",
+"#0DC6EC",
+"#F20C88",
+"#49F310",
+"#1D13F5",
+"#F66217",
+"#1BF7A5",
+"#E71FF9",
+"#CDFA23",
+"#2691FB",
+"#FC2A56",
+"#2EFD40",
+"#7F32FF",
+"#F0B847",
+"#4AF1EA",
+"#F24EC9",
+"#9CF352",
+"#5670F5",
+"#DA250B",
+"#0AE064",
+"#A609E6",
+"#EBEC08",
+"#07ADF2",
+"#F8066A",
+"#27FA0A",
+"#360DFB",
+"#FC7E11",
+"#15FDC4",
+"#FF19F4",
+"#ADEE2F",
+"#3378EF",
+"#F13645",
+"#3AF261",
+"#993EF3",
+"#F5D042",
+"#45E6F6",
+"#F749B5",
+"#85F84D",
+"#5157F9",
+"#DF3D05",
+"#04E57F",
+"#C603EC",
+"#D2F202",
+"#0190F8",
+"#FF0048",
+"#17EC19",
+"#5A1BED",
+"#EF991E",
+"#22F0D8",
+"#F226CE",
+"#95F329",
+"#2D5EF5",
+"#F63B31",
+"#35F777",
+"#B239F8",
+"#FAEB3D",
+"#41D2FB",
+"#FC459F",
+"#6DFD49",
+"#5D4DFE",
+"#E55700",
+"#11D998",
+"#D810DE",
+"#ADE40F",
+"#0E71EA",
+"#F00E31",
+"#11F22F",
+"#7415F3",
+"#F5B718",
+"#1CF4F6",
+"#F820B7",
+"#7AF924",
+"#2840FA",
+"#FB502C",
+"#2FFC90",
+"#CD34FD",
+"#F4FE38",
+"#4BB7F0",
+"#F14F8A",
+"#5EF353",
+"#7957F4",
+"#D8750C",
+"#0BDEB5",
+"#E40AD0",
+"#93EB09",
+"#0853F1",
+"#F7070E",
+"#0BF849",
+"#910FFA",
+"#FBD712",
+"#16DDFC",
+"#FD1A9C",
+"#5DFF1E",
+"#3634EE",
+"#F06F37",
+"#3BF1A7",
+"#DE3FF2",
+"#D4F443",
+"#46A3F5",
+"#F64A73",
+"#4EF758",
+"#8C52F8",
+"#DE9006",
+"#05E4D5",
+"#EA04B7",
+"#76F103",
+"#0231F7",
+"#FD1A01",
+"#05FF66",
+"#AA1CEC",
+"#EEE820",
+"#23B9EF",
+"#F12780",
+"#49F22A",
+"#4A2EF4",
+"#F58632",
+"#36F6C1",
+"#F73AF4",
+"#BFF93E",
+"#428BFA",
+"#FB4659",
+"#4AFC6A",
+"#A14EFD",
+"#E4AF01",
+"#00DCEA",
+"#DD1196",
+"#5CE311",
+"#101EE9",
+"#EF410F",
+"#12F185",
+"#C816F2",
+"#DEF41A",
+"#1DA0F5",
+"#F62164",
+"#2AF825",
+"#6129F9",
+"#FAA02D",
+"#31FBDD",
+"#FC35E0",
+"#A8FE39",
+"#3D72FF",
+"#F05350",
+"#54F285",
+"#B558F3",
+"#D7C20D",
+"#0CB6DD",
+"#E30B7C",
+"#3EE90B",
+"#1809EF",
+"#F65C08",
+"#0CF7A4",
+"#EA10F8",
+"#C5FA14",
+"#1784FB",
+"#FC1B45",
+"#1FFD36",
+"#7A23FE",
+"#EEB638",
+"#3CF0EC",
+"#F140C1",
+"#90F344",
+"#4760F4",
+"#F5644B",
+"#4FF698",
+"#CB53F7",
+"#D8DD08",
+"#079EE3",
+"#E9055F",
+"#1CEF04",
+"#3103F6",
+"#FC7A02",
+"#06FDC5",
+"#FF0AEF",
+"#A4ED21",
+"#246BEE",
+"#F02834",
+"#2CF159",
+"#962FF2",
+"#F4D033",
+"#37E1F5",
+"#F63BAB",
+"#78F83F",
+"#4346F9",
+"#FA7847",
+"#4BFBAE",
+"#E34FFC",
+"#C1E302",
+"#0182E9",
+"#EF003F",
+"#12E217",
+"#5511E8",
+"#EE9710",
+"#14F0DA",
+"#F117C7",
+"#8AF31B",
+"#1E4EF4",
+"#F53122",
+"#E21C1C",
+"#1151ED",
+"#93F707",
+"#E637D0",
+"#2EEFCF",
+"#F89725",
+"#7852E9",
+"#51F14A",
+"#F9437F",
+"#1C98E2",
+"#DBED11",
+"#C507F7",
+"#37E68E",
+"#EF562E",
+"#2537F8",
+"#8BE952",
+"#F14ABA",
+"#43F1F9",
+"#E2B01C",
+"#7511ED",
+"#07F72E",
+"#E6374D",
+"#2E7FEF",
+"#BBF825",
+"#E952E9",
+"#4AF1C0",
+"#F98E43",
+"#341CE2",
+"#37ED11",
+"#F70776",
+"#37BBE6",
+"#EFE62E",
+"#B125F8",
+"#52E98A",
+"#F1574A",
+"#4369F9",
+"#80E21C",
+"#ED11C0",
+"#07F7E2",
+"#E6A337",
+"#6D2EEF",
+"#25F82D",
+"#E95279",
+"#4AA5F1",
+"#DBF943",
+"#C81CE2",
+"#11ED90",
+"#F74C07",
+"#3738E6",
+"#67EF2E",
+"#F825A1",
+"#52D7E9",
+"#F1D44A",
+"#A443F9",
+"#1CE24C",
+"#ED111C",
+"#0759F7",
+"#A5E637",
+"#EF2EE0",
+"#25F8CA",
+"#E99C52",
+"#6C4AF1",
+"#53F943",
+"#E21C68",
+"#11A5ED",
+"#EFF707",
+"#B937E6",
+"#2EEF85",
+"#F84625",
+"#5266E9",
+"#91F14A",
+"#F943C5",
+"#1CE2E1",
+"#EDAB11",
+"#6907F7",
+"#37E64B",
+"#EF2E50",
+"#2588F8",
+"#C5E952",
+"#E84AF1",
+"#43F9BA",
+"#E2641C",
+"#2111ED",
+"#3CF707",
+"#E63790",
+"#2EC9EF",
+"#F8E425",
+"#AF52E9",
+"#4AF180",
+"#F94843",
+"#1C50E2",
+"#8BED11",
+"#F707D2",
+"#37E6CE",
+"#EF9C2E",
+"#6025F8",
+"#54E952",
+"#F14A7D",
+"#43AFF9",
+"#CCE21C"
+]
 }
