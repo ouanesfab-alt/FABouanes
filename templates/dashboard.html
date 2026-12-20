@@ -878,29 +878,39 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 5px;
-		padding: 5px 14px;
+		padding: 6px 15px;
 		border-radius: 20px;
-		border: 1px solid var(--line);
-		background: var(--bg-secondary);
+		border: 1px solid var(--vf-border-outer, var(--line));
+		background: var(--vf-bg-subtle, var(--bg-secondary));
+		backdrop-filter: var(--vf-blur-input, blur(12px));
+		-webkit-backdrop-filter: var(--vf-blur-input, blur(12px));
 		color: var(--muted);
 		font-size: 0.82rem;
 		font-weight: 600;
 		cursor: pointer;
 		transition: all 0.18s ease;
-		box-shadow: var(--shadow-sm);
+		box-shadow: var(--vf-highlight, none);
 	}
 
 	.kpi-period-btn:hover {
-		border-color: var(--accent);
-		color: var(--accent);
-		background: rgba(0,122,255,0.06);
+		border-color: var(--vf-border, var(--line));
+		color: var(--text);
+		background: var(--vf-bg, rgba(255,255,255,0.14));
 	}
 
 	.kpi-period-btn.active {
-		background: var(--accent);
-		color: #fff;
-		border-color: var(--accent);
-		box-shadow: 0 2px 8px rgba(0,122,255,0.25);
+		background: rgba(255, 255, 255, 0.78);
+		color: #1D1D1F;
+		border-color: rgba(15, 23, 42, 0.12);
+		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 10px rgba(15, 23, 42, 0.08);
+	}
+
+	[data-theme="dark"] .kpi-period-btn.active,
+	[data-theme="windows-dark"] .kpi-period-btn.active {
+		background: rgba(255, 255, 255, 0.16);
+		color: #FFFFFF;
+		border-color: rgba(255, 255, 255, 0.24);
+		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 14px rgba(0, 0, 0, 0.22);
 	}
 
 	/* ─── KPI DURATION BAR (courbe) ─── */
@@ -1031,7 +1041,7 @@
 				<button id="fabAttachBtn" style="display:none;" type="button"></button>
 				<input type="file" id="fabFileInput" accept="image/*,application/pdf,.xlsx,.xlsm" style="display:none;">
 
-				<textarea id="fabChatInput" placeholder="Posez une question à Sabrina..." rows="1"></textarea>
+				<textarea id="fabChatInput" placeholder="Posez une question à l'assistant IA..." rows="1"></textarea>
 
 				<!-- Clear chat (trash) -->
 				<button type="button" class="fab-bar-btn" id="fabClearChatBtn" title="Effacer la discussion">
@@ -1041,7 +1051,7 @@
 				<!-- Settings link -->
 				<a href="/admin?focus=sabrina"
 					class="fab-bar-btn d-inline-flex align-items-center justify-content-center text-decoration-none"
-					id="fabSettingsToggle" title="Paramètres de Sabrina">
+					id="fabSettingsToggle" title="Paramètres de l'assistant IA">
 					<i class="bi bi-sliders"></i>
 				</a>
 
@@ -1056,7 +1066,7 @@
 			</div>
 		</div>
 
-		<!-- Sabrina Proactive Quick Suggestion Chips -->
+		<!-- AI Assistant Proactive Quick Suggestion Chips -->
 		<div class="fab-quick-chips" id="fabQuickChips">
 			<button type="button" class="fab-chip-btn" data-prompt="Donne-moi le bilan financier d'aujourd'hui (ventes, achats, versements, dépenses)"><i class="bi bi-lightning-charge text-warning"></i> Bilan du jour</button>
 			<button type="button" class="fab-chip-btn" data-prompt="Quels sont les produits ou matières premières sous le seuil d'alerte de stock ?"><i class="bi bi-exclamation-triangle text-danger"></i> Alertes stocks</button>
@@ -1445,7 +1455,7 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}" nonce="{{ csp_nonce }}"></script>
-<script type="module" src="{{ url_for('static', filename='js/modules/dashboard.js') }}" nonce="{{ csp_nonce }}"></script>
+<script type="module" src="{{ url_for('static', filename='js/modules/dashboard.js', v='20261220-ai-label-v1') }}" nonce="{{ csp_nonce }}"></script>
 <script nonce="{{ csp_nonce }}">
 	let kpiChartInstance = null;
 	let currentChartDays = 30;

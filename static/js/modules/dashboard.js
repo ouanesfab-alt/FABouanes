@@ -346,7 +346,7 @@ if (typeof document !== 'undefined') {
 					<span></span>
 					<span></span>
 				</div>
-				<span class="fab-status-text small" style="font-size: 0.82rem; color: var(--text-secondary); font-weight: 600; line-height: 1;">Sabrina réfléchit...</span>
+				<span class="fab-status-text small" style="font-size: 0.82rem; color: var(--text-secondary); font-weight: 600; line-height: 1;">L'assistant réfléchit...</span>
 			`;
 			chatArea.appendChild(el);
 			scrollToBottom();
@@ -843,7 +843,7 @@ if (typeof document !== 'undefined') {
 			if (input) {
 				input.disabled = false;
 				input.placeholder = msg;
-				setTimeout(() => { input.placeholder = 'Posez une question à Sabrina...'; }, 5000);
+				setTimeout(() => { input.placeholder = "Posez une question à l'assistant IA..."; }, 5000);
 			}
 			isRecording = false;
 			clearInterval(recordTimer);
