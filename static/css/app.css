@@ -13,17 +13,15 @@ html.font-changing, html.font-changing body, html.font-changing *, html.font-cha
   left: 0;
   width: 100vw;
   height: 100vh;
-  z-index: -2;
+  z-index: -1;
   pointer-events: none;
-  background: #ECEEF2;
-  background-image: radial-gradient(at 15% 15%, rgba(0, 122, 255, 0.20) 0px, transparent 55%),
-    radial-gradient(at 85% 12%, rgba(255, 149, 0, 0.18) 0px, transparent 50%),
-    radial-gradient(at 50% 50%, rgba(175, 82, 222, 0.14) 0px, transparent 52%),
-    radial-gradient(at 12% 85%, rgba(52, 199, 89, 0.16) 0px, transparent 50%),
-    radial-gradient(at 88% 82%, rgba(255, 45, 85, 0.16) 0px, transparent 55%),
-    radial-gradient(rgba(0, 122, 255, 0.04) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 32px 32px;
-  background-position: 0 0;
+  background-color: #dbe7fb;
+  background-image:
+    radial-gradient(ellipse 60% 55% at 10% 8%, rgba(56, 152, 255, 0.48) 0%, transparent 65%),
+    radial-gradient(ellipse 55% 50% at 90% 10%, rgba(168, 120, 255, 0.40) 0%, transparent 65%),
+    radial-gradient(ellipse 50% 45% at 82% 85%, rgba(255, 130, 172, 0.36) 0%, transparent 65%),
+    radial-gradient(ellipse 55% 50% at 18% 88%, rgba(52, 211, 153, 0.32) 0%, transparent 65%),
+    linear-gradient(135deg, #dce9ff 0%, #ede4ff 48%, #ffe9ef 100%);
   overflow: hidden;
 }
 
@@ -4151,16 +4149,32 @@ a, button, input, select, textarea, .btn, .nav-link, .drawer-link, .fab-switch-b
 }
 
 body:not(.print-route) {
-  background-image: radial-gradient(at 12% 8%, rgba(0, 122, 255, 0.10) 0px, transparent 48%),
-    radial-gradient(at 88% 12%, rgba(88, 86, 214, 0.09) 0px, transparent 45%),
-    radial-gradient(at 50% 92%, rgba(52, 199, 89, 0.07) 0px, transparent 50%);
-  background-attachment: fixed;
+  background: transparent !important;
+  background-image: none !important;
 }
 
 [data-theme="dark"] body:not(.print-route), [data-theme="windows-dark"] body:not(.print-route) {
-  background-image: radial-gradient(at 12% 8%, rgba(0, 122, 255, 0.16) 0px, transparent 48%),
-    radial-gradient(at 88% 14%, rgba(175, 82, 222, 0.13) 0px, transparent 45%),
-    radial-gradient(at 50% 92%, rgba(52, 199, 89, 0.09) 0px, transparent 50%);
+  background: transparent !important;
+  background-image: none !important;
+}
+
+/* Verre souple macOS / iOS : élimine les boîtes blanches opaques Bootstrap */
+body:not(.print-route) .app-content,
+body:not(.print-route) .card-body,
+body:not(.print-route) .modal-body,
+body:not(.print-route) .table > :not(caption) > * > * {
+  background-color: transparent !important;
+}
+
+body:not(.print-route) .bg-white,
+body:not(.print-route) .bg-light,
+body:not(.print-route) .bg-body,
+body:not(.print-route) .bg-body-tertiary {
+  background-color: var(--vf-bg) !important;
+  backdrop-filter: var(--vf-blur) !important;
+  -webkit-backdrop-filter: var(--vf-blur) !important;
+  border-color: var(--vf-border-outer) !important;
+  box-shadow: var(--vf-highlight);
 }
 
 body:not(.print-route) .card, body:not(.print-route) .glass-card, body:not(.print-route) .kpi-card, body:not(.print-route) .rpt-kpi, body:not(.print-route) .rpt-chart-card, body:not(.print-route) .rpt-top-card, body:not(.print-route) .stat-card, body:not(.print-route) .table-shell, body:not(.print-route) .accordion-item, body:not(.print-route) .login-card, body:not(.print-route) .fab-chat-bubble:not(.user) {
@@ -4168,7 +4182,17 @@ body:not(.print-route) .card, body:not(.print-route) .glass-card, body:not(.prin
   backdrop-filter: var(--vf-blur) !important;
   -webkit-backdrop-filter: var(--vf-blur) !important;
   border: 1px solid var(--vf-border-outer) !important;
+  border-radius: 20px;
   box-shadow: var(--vf-highlight), var(--vf-shadow) !important;
+}
+
+body:not(.print-route) .modal-content,
+body:not(.print-route) .dropdown-menu,
+body:not(.print-route) .nav-drawer,
+body:not(.print-route) .mobile-sheet,
+body:not(.print-route) .kpi-sheet,
+body:not(.print-route) .search-panel {
+  border-radius: 22px !important;
 }
 
 body:not(.print-route) .kpi-card:hover, body:not(.print-route) .rpt-kpi:hover, body:not(.print-route) .stat-card:hover {
@@ -4711,10 +4735,12 @@ body:not(.print-route) .alert {
   @keyframes mac-page-enter-mobile {
     from {
       opacity: 0;
+      transform: translateY(6px);
     }
     to {
       opacity: 1;
-    transform: translateY(0);
+      transform: translateY(0);
+    }
   }
 
   .app-content > * {
