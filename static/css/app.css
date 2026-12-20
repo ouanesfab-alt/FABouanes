@@ -573,9 +573,10 @@ html[data-theme="dark"] .ripple-wave, html[data-theme="windows-dark"] .ripple-wa
 }
 
 .drawer-link.active, .nav-links a.active {
-  background: var(--system-blue) !important;
-  color: white !important;
-  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.3) !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+  color: #1D1D1F !important;
+  border: 1px solid rgba(15, 23, 42, 0.10) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 8px rgba(15, 23, 42, 0.08) !important;
 }
 
 .kpi-card {
@@ -2065,9 +2066,11 @@ html {
 }
 
 .app-navbar .nav-links a.active, .app-navbar .nav-link-menu.active {
-  background: #007AFF !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.35) !important;
+  background: rgba(255, 255, 255, 0.78) !important;
+  color: #1D1D1F !important;
+  border: 1px solid rgba(15, 23, 42, 0.10) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 10px rgba(15, 23, 42, 0.08) !important;
+  font-weight: 600 !important;
 }
 
 [data-theme="dark"] .app-navbar .nav-links a, [data-theme="dark"] .app-navbar .nav-link-menu, [data-theme="windows-dark"] .app-navbar .nav-links a, [data-theme="windows-dark"] .app-navbar .nav-link-menu {
@@ -2079,10 +2082,13 @@ html {
   color: #FFFFFF !important;
 }
 
-[data-theme="dark"] .app-navbar .nav-links a.active, [data-theme="dark"] .app-navbar .nav-link-menu.active, [data-theme="windows-dark"] .app-navbar .nav-links a.active, [data-theme="windows-dark"] .app-navbar .nav-link-menu.active {
-  background: #0A84FF !important;
+[data-theme="dark"] .app-navbar .nav-links a.active, [data-theme="dark"] .app-navbar .nav-link-menu.active, [data-theme="windows-dark"] .app-navbar .nav-links a.active, [data-theme="windows-dark"] .app-navbar .nav-link-menu.active,
+[data-theme="dark"] .drawer-link.active, [data-theme="windows-dark"] .drawer-link.active {
+  background: rgba(255, 255, 255, 0.16) !important;
   color: #FFFFFF !important;
-  box-shadow: 0 4px 12px rgba(10, 132, 255, 0.4) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 14px rgba(0, 0, 0, 0.22) !important;
+  font-weight: 600 !important;
 }
 
 .app-navbar .nav-btn {
@@ -2108,9 +2114,17 @@ html {
 }
 
 .app-navbar .nav-btn.active {
-  background: #007AFF !important;
+  background: rgba(255, 255, 255, 0.78) !important;
+  color: #1D1D1F !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 10px rgba(15, 23, 42, 0.08) !important;
+}
+
+[data-theme="dark"] .app-navbar .nav-btn.active, [data-theme="windows-dark"] .app-navbar .nav-btn.active {
+  background: rgba(255, 255, 255, 0.18) !important;
   color: #FFFFFF !important;
-  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.35) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 14px rgba(0, 0, 0, 0.22) !important;
 }
 
 [data-theme="dark"] .app-navbar .nav-btn, [data-theme="windows-dark"] .app-navbar .nav-btn {
@@ -3433,9 +3447,10 @@ img, svg, canvas, video, iframe {
 }
 
 .nav-links>a.active, .nav-links>.dropdown>.nav-link-menu.active {
-  color: #FFFFFF !important;
-  background: #007AFF !important;
-  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.35) !important;
+  color: #1D1D1F !important;
+  background: rgba(255, 255, 255, 0.78) !important;
+  border: 1px solid rgba(15, 23, 42, 0.10) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 10px rgba(15, 23, 42, 0.08) !important;
 }
 
 .nav-links>a::after, .nav-links>.dropdown>.nav-link-menu::after {
@@ -3513,13 +3528,18 @@ img, svg, canvas, video, iframe {
 }
 
 .nav-links .dropdown-item.active {
-  background: rgba(0, 122, 255, 0.08) !important;
-  color: #007AFF !important;
-  font-weight: 700 !important;
+  background: rgba(15, 23, 42, 0.07) !important;
+  color: #1D1D1F !important;
+  font-weight: 600 !important;
 }
 
 .nav-links .dropdown-item.active i {
-  color: #007AFF !important;
+  color: inherit !important;
+}
+
+[data-theme="dark"] .nav-links .dropdown-item.active, [data-theme="windows-dark"] .nav-links .dropdown-item.active {
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #FFFFFF !important;
 }
 
 .nav-btn {
