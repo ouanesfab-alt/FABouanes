@@ -34,8 +34,9 @@ async def assistant_briefing(request: Request):
 
         result = await generate_briefing_async()
         return JSONResponse(result)
-    except Exception as e:
-        return JSONResponse({"has_briefing": False, "error": str(e)})
+    except Exception:
+        _logger.exception("Morning briefing generation failed")
+        return JSONResponse({"has_briefing": False, "error": "Impossible de générer le briefing."})
 
 
 def _resolve_api_key(req_api_key: str, allow_persist: bool = False) -> str:
@@ -141,8 +142,9 @@ def _create_chat_stream(
                 messages_to_send, api_key or "", confirmed_query, user_role=user_role
             ):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-        except Exception as e:
-            yield f"data: {json.dumps({'type': 'error', 'error': str(e)}, ensure_ascii=False)}\n\n"
+        except Exception:
+            _logger.exception("Assistant streaming error")
+            yield f"data: {json.dumps({'type': 'error', 'error': 'Une erreur interne est survenue.'}, ensure_ascii=False)}\n\n"
         finally:
             from app.core.request_state import get_request_state
 
@@ -330,5 +332,6 @@ async def save_assistant_thread(request: Request):
 
         ok = await async_persist_thread(thread_id, title, history)
         return JSONResponse({"success": ok})
-    except Exception as exc:
-        return JSONResponse({"success": False, "error": str(exc)}, status_code=500)
+    except Exception:
+        _logger.exception("Failed to save assistant thread")
+        return JSONResponse({"success": False, "error": "Erreur serveur interne."}, status_code=500)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import logging
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
@@ -39,6 +40,7 @@ from app.web.deps import (
     templates,
 )
 
+logger = logging.getLogger("fabouanes.clients.web")
 router = APIRouter(tags=["contacts"])
 
 CLIENTS_FILTER_URL = "/contacts?type=client"
@@ -533,8 +535,9 @@ async def import_preview_single_row(request: Request, db: AsyncSession = Depends
 
         status_type = "create" if result["created"] > 0 else "update"
         return JSONResponse({"success": True, "client_name": row["name"], "status": status_type})
-    except Exception as e:
-        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+    except Exception:
+        logger.exception("Failed importing client preview row")
+        return JSONResponse({"success": False, "error": "Erreur interne lors de l'import."}, status_code=500)
 
 
 @router.post("/contacts/clients/import/clear-preview")
@@ -572,8 +575,9 @@ async def preview_single_client_file(request: Request, db: AsyncSession = Depend
             return JSONResponse({"success": False, "error": "Fichier vide ou invalide"})
 
         return JSONResponse({"success": True, "row": result["rows"][0]})
-    except Exception as e:
-        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+    except Exception:
+        logger.exception("Failed previewing single client file")
+        return JSONResponse({"success": False, "error": "Erreur interne lors de la prévisualisation."}, status_code=500)
 
 
 @router.post("/contacts/clients/import/save-preview-token")

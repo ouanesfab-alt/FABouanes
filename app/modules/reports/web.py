@@ -360,8 +360,9 @@ async def notes_api_create(request: Request):
 
         note = create_user_note(title, content, color)
         return JSONResponse({"success": True, "note": note})
-    except Exception as e:
-        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+    except Exception:
+        logger.exception("Failed creating user note")
+        return JSONResponse({"success": False, "error": "Erreur interne lors de la création de la note."}, status_code=500)
 
 
 @router.post("/notes/api/save", name="notes_api_save")
@@ -383,8 +384,9 @@ async def notes_api_save(request: Request):
 
         note = save_user_note(note_id, title, content, color, pinned)
         return JSONResponse({"success": True, "note": note})
-    except Exception as e:
-        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+    except Exception:
+        logger.exception("Failed saving user note")
+        return JSONResponse({"success": False, "error": "Erreur interne lors de l'enregistrement de la note."}, status_code=500)
 
 
 @router.post("/notes/api/delete", name="notes_api_delete")
@@ -401,8 +403,9 @@ async def notes_api_delete(request: Request):
 
         success = delete_user_note(note_id)
         return JSONResponse({"success": success})
-    except Exception as e:
-        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+    except Exception:
+        logger.exception("Failed deleting user note")
+        return JSONResponse({"success": False, "error": "Erreur interne lors de la suppression de la note."}, status_code=500)
 
 
 @router.get("/sw.js", name="service_worker")

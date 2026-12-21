@@ -106,8 +106,8 @@ class CompatCursor:
     def close(self):
         try:
             self.cursor.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("CompatCursor.close ignored error: %s", exc)
 
     def __enter__(self):
         return self
@@ -168,8 +168,8 @@ class CompatConnection:
                 # Never roll back or silently retry 25p02 — preserve parent transaction atomicity.
                 try:
                     cur.close()
-                except Exception:
-                    pass
+                except Exception as close_exc:
+                    logger.debug("CompatConnection cursor close error: %s", close_exc)
                 exc_msg = str(exc).lower()
                 in_tx = int(getattr(get_request_state(), "db_tx_depth", 0) or 0) > 0
                 if not retried and self._reconnect is not None and not in_tx:
@@ -210,8 +210,8 @@ class CompatConnection:
             raise RuntimeError("Connexion PostgreSQL perdue et reconnexion indisponible.")
         try:
             self.conn.close()
-        except Exception:
-            pass
+        except Exception as close_exc:
+            logger.debug("CompatConnection.close before reconnect error: %s", close_exc)
         self.conn = self._reconnect()
 
 
@@ -356,8 +356,8 @@ class DatabaseManager:
                     cursor.execute("PRAGMA synchronous=NORMAL")
                 else:
                     cursor.execute("SET TIME ZONE 'UTC'")
-            except Exception:
-                pass
+            except Exception as tz_exc:
+                logger.debug("Could not set DB session timezone: %s", tz_exc)
             finally:
                 cursor.close()
 
@@ -365,8 +365,8 @@ class DatabaseManager:
             from app.core.observability import instrument_sqlalchemy
 
             instrument_sqlalchemy(engine)
-        except Exception:
-            pass
+        except Exception as otel_exc:
+            logger.debug("SQLAlchemy instrumentation skipped: %s", otel_exc)
         return engine
 
     def get_database_engine(self, database_url: str) -> Engine:
@@ -427,8 +427,8 @@ class DatabaseManager:
                                         stderr=subprocess.DEVNULL,
                                         check=False,
                                     )
-                            except Exception:
-                                pass
+                            except Exception as svc_exc:
+                                logger.debug("PostgreSQL auto-start probe failed: %s", svc_exc)
                             continue
                     raise conn_exc
             except Exception as e:
@@ -489,8 +489,8 @@ class DatabaseManager:
             if callable(method):
                 try:
                     status[key] = int(method())
-                except Exception:
-                    pass
+                except Exception as pool_exc:
+                    logger.debug("Pool metric %s unavailable: %s", key, pool_exc)
         return status
 
     def get_db(self) -> CompatConnection:
@@ -633,8 +633,8 @@ class DatabaseManager:
                     if state is not None and getattr(state, "read_db", None) is not None:
                         try:
                             state.read_db.close()
-                        except Exception:
-                            pass
+                        except Exception as close_exc:
+                            logger.debug("read_db close error: %s", close_exc)
                         state.read_db = None
                     continue
                 raise
@@ -675,8 +675,8 @@ class DatabaseManager:
                     if state is not None and getattr(state, "db", None) is not None:
                         try:
                             state.db.close()
-                        except Exception:
-                            pass
+                        except Exception as close_exc:
+                            logger.debug("write_db close error: %s", close_exc)
                         state.db = None
                     continue
                 raise
@@ -805,8 +805,8 @@ class DatabaseManager:
                 if age > 900:
                     try:
                         self._perf_conn.close()
-                    except Exception:
-                        pass
+                    except Exception as close_exc:
+                        logger.debug("perf_conn close error: %s", close_exc)
                     self._perf_conn = None
             if self._perf_conn is None:
                 self._perf_conn = self.connect_database(settings.database_url)
@@ -861,8 +861,8 @@ class DatabaseManager:
             if self._perf_conn is not None:
                 try:
                     self._perf_conn.close()
-                except Exception:
-                    pass
+                except Exception as close_exc:
+                    logger.debug("perf_conn close error: %s", close_exc)
                 self._perf_conn = None
 
     def pending_performance_event_count(self) -> int:
@@ -1074,8 +1074,8 @@ def initial_admin_password() -> str:
                     value = line.split("=", 1)[1].strip()
                     if value:
                         return value
-        except Exception:
-            pass
+        except Exception as pin_exc:
+            logger.debug("Could not read mobile_access_pin setting: %s", pin_exc)
     # Keep 4-digit PIN policy as requested, generated cryptographically (never hardcoded "7508")
     pin = f"{_secrets.randbelow(9000) + 1000:04d}"
     ensure_runtime_dirs()

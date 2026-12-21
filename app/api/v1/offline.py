@@ -107,9 +107,9 @@ async def sync_operation(request: Request, db: AsyncSession = Depends(get_async_
         code = getattr(exc, "code", "validation_error")
         message = getattr(exc, "message", str(exc))
         api_error(code, message, 422)
-    except Exception as exc:
+    except Exception:
         logger.exception("Offline sync operation failed")
-        api_error("internal_error", "Erreur serveur", 500, details=str(exc))
+        api_error("internal_error", "Erreur serveur interne.", 500)
 
 
 @router.post("/sync/bulk")
@@ -189,14 +189,15 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                         "response": {"status": "staged"},
                     }
                 )
-            except Exception as exc:
+            except Exception:
+                logger.exception("Offline staging insert failed on mutation %s", mutation_id)
                 results.append(
                     {
                         "mutation_id": mutation_id,
                         "idempotency_key": mutation_id,
                         "status": "failed",
                         "status_code": 500,
-                        "response": {"error": str(exc)},
+                        "response": {"error": "Erreur serveur interne."},
                     }
                 )
 
@@ -340,7 +341,7 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                     "response": {"status": "conflict", "reason": err_msg},
                 }
             )
-        except Exception as exc:
+        except Exception:
             logger.exception("Bulk sync operation failed due to internal error on mutation %s", mutation_id)
             results.append(
                 {
@@ -348,8 +349,8 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                     "idempotency_key": mutation_id,
                     "status": "failed",
                     "status_code": 500,
-                    "error": str(exc),
-                    "response": {"status": "failed", "error": "Erreur serveur", "details": str(exc)},
+                    "error": "Erreur serveur interne.",
+                    "response": {"status": "failed", "error": "Erreur serveur interne."},
                 }
             )
 
