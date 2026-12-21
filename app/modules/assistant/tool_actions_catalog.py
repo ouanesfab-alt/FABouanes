@@ -6,6 +6,7 @@ import os
 from typing import Any, Dict
 
 from app.core.config import BASE_DIR
+from app.core.uow import unit_of_work
 from app.modules.assistant.tool_actions import _assert_workspace_path, sanitize_numeric
 
 logger = logging.getLogger("fabouanes.assistant")
@@ -27,7 +28,7 @@ async def handle_catalog(
         from app.modules.catalog.schemas import FinishedProductCreateSchema, RawMaterialCreateSchema
         from app.modules.catalog.service import CatalogService
 
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = CatalogService(session)
             if is_finished:
                 product = await service.create_finished_product(
@@ -51,7 +52,6 @@ async def handle_catalog(
                     )
                 )
             prod_id = product.id
-            await session.commit()
         return {"success": True, "message": f"Produit {name} ajouté.", "product_id": prod_id}
 
     elif func_name == "modify_product":
@@ -77,7 +77,7 @@ async def handle_catalog(
         from app.modules.catalog.schemas import FinishedProductUpdateSchema, RawMaterialUpdateSchema
         from app.modules.catalog.service import CatalogService
 
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = CatalogService(session)
             if is_finished:
                 existing = await service.get_product(product_id)
@@ -108,7 +108,6 @@ async def handle_catalog(
                         alert_threshold=alert_threshold if alert_threshold is not None else existing.alert_threshold,
                     ),
                 )
-            await session.commit()
         if not updated:
             return {"error": f"Produit {product_id} introuvable ou non modifie."}
         return {"success": True, "message": f"Produit {product_id} modifié."}
@@ -119,14 +118,13 @@ async def handle_catalog(
         is_finished = category.lower() in ("finished", "produit final", "produit")
         from app.modules.catalog.service import CatalogService
 
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = CatalogService(session)
             success = await (
                 service.delete_finished_product(product_id) if is_finished else service.delete_raw_material(product_id)
             )
             if not success:
                 return {"error": f"Produit {product_id} introuvable ou lie a des operations."}
-            await session.commit()
         return {"success": True, "message": f"Produit {product_id} supprimé."}
 
     elif func_name == "search_products":
@@ -204,7 +202,7 @@ async def handle_catalog(
         from app.modules.catalog.service import CatalogService
 
         imported_count = 0
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = CatalogService(session)
             for p_data in parsed_products:
                 try:
@@ -230,7 +228,6 @@ async def handle_catalog(
                     imported_count += 1
                 except Exception as e:
                     logger.warning("Échec d'importation du produit bulk %s : %s", p_data.get("name"), e)
-            await session.commit()
 
         label = "matières premières" if is_raw else "produits finis"
         return {

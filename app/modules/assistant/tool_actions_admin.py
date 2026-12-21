@@ -5,6 +5,7 @@ import logging
 from typing import Any, Dict
 
 from app.core.database import db_manager
+from app.core.uow import unit_of_work
 
 logger = logging.getLogger("fabouanes.assistant")
 
@@ -79,9 +80,8 @@ async def handle_admin(
         user = await get_user_by_username(username)
         if not user:
             return {"error": f"Utilisateur {username} introuvable."}
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             await update_password(user["id"], generate_password_hash(new_password), 0, db=session)
-            await session.commit()
         return {"success": True, "message": f"Mot de passe de {username} modifié."}
 
     elif func_name == "delete_app_user":
@@ -91,11 +91,10 @@ async def handle_admin(
         user = await get_user_by_username(username)
         if not user:
             return {"error": f"Utilisateur {username} introuvable."}
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             from app.modules.users.repository import delete_user
 
             await delete_user(user["id"], db=session)
-            await session.commit()
         return {"success": True, "message": f"Utilisateur {username} supprimé."}
 
     elif func_name == "update_app_user":

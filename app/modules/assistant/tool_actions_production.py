@@ -16,6 +16,7 @@ from app.core.models_pkg.production import (
     SavedRecipe,
     SavedRecipeItem,
 )
+from app.core.uow import unit_of_work
 from app.modules.assistant.tool_actions import sanitize_numeric
 from app.modules.catalog import stock_service
 from app.modules.production import service as production_service
@@ -33,7 +34,7 @@ async def handle_production(
         quantity = sanitize_numeric(func_args.get("quantity"))
         notes = str(func_args.get("notes", "")).strip()
 
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             # 1. Fetch finished product
             prod_res = await session.execute(select(FinishedProduct).where(FinishedProduct.id == finished_product_id))
             db_product = prod_res.scalar_one_or_none()
@@ -135,16 +136,13 @@ async def handle_production(
                 db=session,
             )
 
-            await session.commit()
-
         return {"success": True, "batch_id": batch_id}
 
     elif func_name == "delete_production":
         batch_id = int(func_args.get("batch_id"))
 
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             await production_service.delete_production_by_id(batch_id, db=session)
-            await session.commit()
         return {"success": True, "message": f"Production {batch_id} supprimée."}
 
     elif func_name == "list_recipes":
@@ -160,7 +158,7 @@ async def handle_production(
         recipe_lines = []
         for it in items:
             raw_id = int(it.get("raw_material_id") or 0)
-            qty = float(it.get("quantity") or 0.0)
+            qty = Decimal(str(it.get("quantity") or 0))
             recipe_lines.append({"material": {"id": raw_id}, "qty": qty})
 
         recipe_id = await recipe_service.save_recipe_definition(

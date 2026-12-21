@@ -11,6 +11,7 @@ from sqlmodel import select, text
 from app.core.config import BASE_DIR
 from app.core.exceptions import ValidationError
 from app.core.models import Purchase, PurchaseDocument
+from app.core.uow import unit_of_work
 from app.infra.perf_cache import async_cached_result
 from app.modules.purchases.schemas import SupplierValidationSchema
 from app.modules.assistant.tool_actions import _assert_workspace_path, sanitize_numeric
@@ -34,10 +35,9 @@ async def handle_contacts(
         opening_credit = sanitize_numeric(func_args.get("opening_credit"))
 
         schema = ClientCreateSchema(name=name, phone=phone, address=address, notes=notes, opening_credit=opening_credit)
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = client_service_pkg.ClientService(session)
             client = await service.create_client(schema)
-            await session.commit()
         return {"success": True, "client_id": client.id}
 
     elif func_name == "modify_client":
@@ -56,7 +56,7 @@ async def handle_contacts(
             notes = str(notes).strip()
 
         success = False
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = client_service_pkg.ClientService(session)
             if not name:
                 existing = await service.get_client(client_id)
@@ -66,7 +66,6 @@ async def handle_contacts(
             updated = await service.update_client(client_id, schema)
             if updated:
                 success = True
-                await session.commit()
         if not success:
             return {"error": f"Client {client_id} introuvable."}
         return {"success": True, "message": f"Client {client_id} modifié."}
@@ -75,11 +74,9 @@ async def handle_contacts(
         client_id = int(func_args.get("client_id"))
         success = False
         try:
-            async with session_maker() as session:
+            async with unit_of_work(session_factory=lambda: session_maker) as session:
                 service = client_service_pkg.ClientService(session)
                 success = await service.delete_client(client_id)
-                if success:
-                    await session.commit()
         except ValidationError as e:
             return {"error": str(e)}
         if not success:
@@ -93,14 +90,13 @@ async def handle_contacts(
         notes = str(func_args.get("notes", "")).strip()
 
         schema = SupplierValidationSchema(name=name, phone=phone, address=address, notes=notes)
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             supplier_id = await contact_service.create_supplier_from_form(schema.model_dump(), db=session)
-            await session.commit()
         return {"success": True, "supplier_id": supplier_id}
 
     elif func_name == "modify_supplier":
         supplier_id = int(func_args.get("supplier_id"))
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             existing = await contact_service.get_supplier(supplier_id, db=session)
             if not existing:
                 return {"error": f"Fournisseur {supplier_id} introuvable."}
@@ -112,12 +108,11 @@ async def handle_contacts(
             }
             schema = SupplierValidationSchema(**data)
             await contact_service.update_supplier_from_form(supplier_id, schema.model_dump(), db=session)
-            await session.commit()
         return {"success": True, "message": f"Fournisseur {supplier_id} modifie."}
 
     elif func_name == "delete_supplier":
         supplier_id = int(func_args.get("supplier_id"))
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             existing = await contact_service.get_supplier(supplier_id, db=session)
             if not existing:
                 return {"error": f"Fournisseur {supplier_id} introuvable."}
@@ -136,7 +131,6 @@ async def handle_contacts(
             if purchases_count or docs_count:
                 return {"error": f"Fournisseur {supplier_id} lie a des achats; suppression refusee."}
             await contact_service.delete_supplier_by_id(supplier_id, db=session)
-            await session.commit()
         return {"success": True, "message": f"Fournisseur {supplier_id} supprime."}
 
     elif func_name == "search_clients":
@@ -180,10 +174,9 @@ async def handle_contacts(
             notes=data["notes"],
             opening_credit=data["opening_credit"],
         )
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = client_service_pkg.ClientService(session)
             client = await service.create_client(schema)
-            await session.commit()
         return {
             "success": True,
             "client_id": client.id,
@@ -202,17 +195,16 @@ async def handle_contacts(
         except ValueError as e:
             return {"error": str(e)}
 
-        async with session_maker() as session:
-            service = client_service_pkg.ClientService(session)
-            try:
+        try:
+            async with unit_of_work(session_factory=lambda: session_maker) as session:
+                service = client_service_pkg.ClientService(session)
                 res = await service.import_client_history_from_excel(abs_path, client_id=client_id, force_reimport=True)
-                await session.commit()
-                return {
-                    "success": True,
-                    "message": f"Historique Excel importé avec succès pour le client '{res.get('client_name')}' (Nombre de lignes : {res.get('nb_lignes')}, solde final : {res.get('solde_final')} DA).",
-                }
-            except Exception as e:
-                return {"error": f"Erreur lors de l'import de l'historique : {str(e)}"}
+            return {
+                "success": True,
+                "message": f"Historique Excel importé avec succès pour le client '{res.get('client_name')}' (Nombre de lignes : {res.get('nb_lignes')}, solde final : {res.get('solde_final')} DA).",
+            }
+        except Exception as e:
+            return {"error": f"Erreur lors de l'import de l'historique : {str(e)}"}
 
     elif func_name == "import_bulk_clients_excel":
         filepath = func_args.get("filepath", "")
@@ -229,7 +221,7 @@ async def handle_contacts(
             return {"error": f"Erreur de lecture du fichier Excel : {str(e)}"}
 
         imported_count = 0
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = client_service_pkg.ClientService(session)
             for c_data in parsed_clients:
                 try:
@@ -244,7 +236,6 @@ async def handle_contacts(
                     imported_count += 1
                 except Exception as e:
                     logger.warning("Échec d'importation du client bulk %s : %s", c_data.get("name"), e)
-            await session.commit()
 
         return {
             "success": True,

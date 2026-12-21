@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict
 
+from app.core.uow import unit_of_work
 from app.modules.assistant.tool_actions import _ALLOWED_EXPENSE_CATEGORIES, EXPENSE_CATEGORY_MAP, sanitize_numeric
 
 logger = logging.getLogger("fabouanes.assistant")
@@ -32,7 +33,7 @@ async def handle_operations(
 
         line = SaleLineSchema(item_key=f"{item_kind}:{item_id}", quantity=quantity, unit=unit, unit_price=unit_price)
         schema = SaleFormSchema(client_id=client_id, notes=notes, lines=[line])
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = SalesService(session)
             res = await service.create_sale_from_form(schema)
             if amount_paid > 0 and client_id:
@@ -47,7 +48,6 @@ async def handle_operations(
                     notes=f"Paiement partiel vente {res.get('sale_id') or res.get('document_id')}",
                 )
                 await pay_service.create_payment_from_form(pay_schema)
-            await session.commit()
         return {"success": True, "sale_id": res.get("sale_id") or res.get("document_id") or res.get("print_item_id")}
 
     elif func_name == "add_purchase":
@@ -70,10 +70,9 @@ async def handle_operations(
             raw_material_id=f"{item_kind}:{item_id}", quantity=quantity, unit=unit, unit_price=unit_price
         )
         schema = PurchaseFormSchema(supplier_id=supplier_id, notes=notes, lines=[line])
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = PurchaseService(session)
             res = await service.create_purchase_from_form(schema)
-            await session.commit()
         return {"success": True, "purchase_id": res.get("purchase_id") or res.get("document_id")}
 
     elif func_name == "add_payment":
@@ -88,17 +87,16 @@ async def handle_operations(
         from app.modules.payments.service import PaymentsService
 
         schema = PaymentFormSchema(client_id=client_id, amount=amount, payment_type=payment_type, notes=notes)
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = PaymentsService(session)
             res = await service.create_payment_from_form(schema)
-            await session.commit()
         return {"success": True, "payment_id": res[0]}
 
     elif func_name == "delete_operation":
         tx_kind = func_args.get("tx_kind")
         tx_id = int(func_args.get("tx_id"))
         success = False
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             if tx_kind in ("sale_finished", "sale_raw", "sale"):
                 from app.modules.sales.service import SalesService
 
@@ -123,8 +121,6 @@ async def handle_operations(
 
                 service = PaymentsService(session)
                 success = await service.delete_payment_by_id(tx_id)
-            if success:
-                await session.commit()
         if not success:
             return {"error": f"Opération {tx_kind} {tx_id} introuvable."}
         return {"success": True, "message": f"Opération {tx_kind} {tx_id} supprimée."}
@@ -170,7 +166,7 @@ async def handle_operations(
         )
         from app.modules.expenses.service import add_expense
 
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             expense_id = await add_expense(
                 db=session,
                 date=schema.date.isoformat(),
@@ -179,7 +175,6 @@ async def handle_operations(
                 amount=schema.amount,
                 method=schema.payment_method,
             )
-            await session.commit()
         return {"success": True, "message": "Dépense enregistrée.", "expense_id": expense_id}
 
     elif func_name == "modify_expense":
@@ -195,13 +190,13 @@ async def handle_operations(
             description = str(description).strip()
         from app.modules.expenses.service import get_expense, modify_expense
 
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             db_exp = await get_expense(session, expense_id)
             if not db_exp:
                 return {"error": f"Dépense ID {expense_id} introuvable."}
             new_date = db_exp.date
             new_category = category if category is not None else db_exp.category
-            new_amount = amount if amount is not None else float(db_exp.amount)
+            new_amount = amount if amount is not None else db_exp.amount
             new_description = description if description is not None else db_exp.description
             new_method = db_exp.payment_method
             await modify_expense(
@@ -213,7 +208,6 @@ async def handle_operations(
                 amount=new_amount,
                 method=new_method,
             )
-            await session.commit()
         return {"success": True, "message": f"Dépense {expense_id} modifiée."}
 
     elif func_name == "delete_expense":
@@ -221,10 +215,8 @@ async def handle_operations(
         from app.modules.expenses.service import remove_expense
 
         success = False
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             success = await remove_expense(db=session, expense_id=expense_id)
-            if success:
-                await session.commit()
         if not success:
             return {"error": f"Dépense {expense_id} introuvable."}
         return {"success": True, "message": f"Dépense {expense_id} supprimée."}
@@ -243,8 +235,8 @@ async def handle_operations(
         if amount <= 0:
             return {"error": "Le montant du versement doit être supérieur à 0."}
 
-        async with session_maker() as session:
-            try:
+        try:
+            async with unit_of_work(session_factory=lambda: session_maker) as session:
                 payment_id = await create_supplier_payment(
                     supplier_id=supplier_id,
                     amount=amount,
@@ -253,9 +245,8 @@ async def handle_operations(
                     purchase_id=purchase_id,
                     db=session,
                 )
-                await session.commit()
-            except Exception as exc:
-                return {"error": str(exc)}
+        except Exception as exc:
+            return {"error": str(exc)}
 
         return {
             "success": True,
@@ -382,10 +373,9 @@ async def handle_operations(
         schema = SaleFormSchema(client_id=client_id, notes=notes, lines=lines, sale_date=sale_date)
         from app.modules.sales.service import SalesService
 
-        async with session_maker() as session:
+        async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = SalesService(session)
             res = await service.create_sale_from_form(schema)
-            await session.commit()
 
         doc_id = res.get("document_id") or res.get("first_line_id")
         doc_type = res.get("print_doc_type") or "sale_document"

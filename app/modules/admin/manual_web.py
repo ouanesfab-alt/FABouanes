@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
+
+from app.web.deps import get_current_user
 
 # Dict mapping chapter IDs to HTML content
 MANUAL_CHAPTERS: dict[str, str] = {}
@@ -1039,11 +1041,13 @@ def enrich_chapter_content(chapter_id: str, original_html: str) -> str:
 
 
 @router.get("/manual/chapter/{chapter_id}", response_class=HTMLResponse)
-async def get_manual_chapter(chapter_id: str):
-    """Serve a bilingual user manual chapter as HTML.
+async def get_manual_chapter(request: Request, chapter_id: str):
+    """Serve a bilingual user manual chapter as HTML (authenticated users only).
 
     Used for lazy-loading the 54 chapters to keep the initial page size low.
     """
+    if not get_current_user(request):
+        raise HTTPException(status_code=401, detail="Authentification requise.")
     clean_id = chapter_id.strip()
     original_html = MANUAL_CHAPTERS.get(clean_id, "")
     if not original_html and clean_id not in SPECIFIC_CHAPTER_DATA:
