@@ -428,7 +428,7 @@ class SalesCommands:
             item_kind = parts[0]
             item_id = int(parts[1])
 
-            paid_amount = line.quantity * line.unit_price if sale_type == "cash" else 0.0
+            paid_amount = Decimal(str(line.quantity)) * Decimal(str(line.unit_price)) if sale_type == "cash" else Decimal("0")
 
             created_kind, created_sale_id = await self.create_sale_record(
                 client_id,
@@ -482,7 +482,7 @@ class SalesCommands:
             item_kind = parts[0]
             item_id = int(parts[1])
 
-            paid_amount = line.quantity * line.unit_price if sale_type == "cash" else 0.0
+            paid_amount = Decimal(str(line.quantity)) * Decimal(str(line.unit_price)) if sale_type == "cash" else Decimal("0")
             created_lines.append(
                 await self.create_sale_record(
                     client_id,
@@ -594,7 +594,7 @@ class SalesCommands:
             item_kind = parts[0]
             item_id = int(parts[1])
 
-            paid_amount = line.quantity * line.unit_price if sale_type == "cash" else 0.0
+            paid_amount = Decimal(str(line.quantity)) * Decimal(str(line.unit_price)) if sale_type == "cash" else Decimal("0")
 
             created_lines.append(
                 await self.create_sale_record(
@@ -701,7 +701,7 @@ class SalesCommands:
                 item_kind = parts[0]
                 item_id = int(parts[1])
 
-                paid_amount = line.quantity * line.unit_price if sale_type == "cash" else 0.0
+                paid_amount = Decimal(str(line.quantity)) * Decimal(str(line.unit_price)) if sale_type == "cash" else Decimal("0")
 
                 created_lines.append(
                     await self.create_sale_record(

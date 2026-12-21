@@ -177,7 +177,7 @@ class ClientService:
 
         ck = ClientKey(client_id=created.id, encryption_key=b64_key)
         self.repo.session.add(ck)
-        await self.repo.session.commit()
+        await self.repo.session.flush()
 
         normalized_phone = normalize_phone_number(schema.phone)
         created.phone = encrypt_val(normalized_phone, key)
@@ -214,7 +214,7 @@ class ClientService:
             b64_key = base64.b64encode(key).decode("utf-8")
             ck = ClientKey(client_id=client.id, encryption_key=b64_key)
             self.repo.session.add(ck)
-            await self.repo.session.commit()
+            await self.repo.session.flush()
 
         decrypted_before = Client(
             id=client.id,
@@ -681,6 +681,7 @@ class ClientService:
                     self.repo.session.add_all(history_objs)
             await self.repo.session.commit()
         except Exception as exc:
+            await self.repo.session.rollback()
             errors.append(f"Import annule: {exc}")
             created = 0
             updated = 0
