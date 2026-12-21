@@ -172,17 +172,17 @@ def discover_modules(modules_dir: Path) -> None:
         if module_name.startswith("_"):
             continue
 
+        # Skip disabled modules BEFORE importing them (no side effects / faster boot)
+        if module_name.lower() in disabled_names:
+            mod = _modules.get(module_name)
+            if mod:
+                mod.enabled = False
+            logger.info("Module skipped (disabled via FAB_MODULES_DISABLED): %s", module_name)
+            continue
+
         try:
             importlib.import_module(f"app.modules.{module_name}")
             logger.info("Discovered module: %s", module_name)
-
-            # Appliquer les feature flags
-            if module_name.lower() in disabled_names:
-                mod = _modules.get(module_name)
-                if mod:
-                    mod.enabled = False
-                    logger.info("Module disabled via env: %s", module_name)
-
         except Exception:
             logger.exception("Failed to load module: %s", module_name)
 

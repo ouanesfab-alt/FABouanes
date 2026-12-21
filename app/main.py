@@ -113,13 +113,10 @@ _CORS_ORIGINS: list[str] = [o.strip() for o in os.environ.get("FAB_CORS_ORIGINS"
 ]
 if "*" in _CORS_ORIGINS:
     logger.warning("[SECURITY] CORS origins contain '*' wildcard! Avoid wildcard origins in production environments.")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_CORS_ORIGINS,
-    allow_credentials=bool(os.environ.get("FAB_CORS_ORIGINS", "").strip()) and "*" not in _CORS_ORIGINS,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-CSRF-Token", "X-CSRFToken", "X-API-Key"],
-)
+# Starlette executes middlewares in LIFO order (last added = outermost):
+# CORSMiddleware -> SessionMiddleware -> RequestContextMiddleware -> GZipMiddleware -> RequestTimeoutMiddleware -> Route
+app.add_middleware(RequestTimeoutMiddleware)
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(RequestContextMiddleware)
 app.add_middleware(
     SessionMiddleware,
@@ -129,8 +126,13 @@ app.add_middleware(
     https_only=settings.session_cookie_secure,
     max_age=settings.session_max_age,
 )
-app.add_middleware(GZipMiddleware, minimum_size=500)
-app.add_middleware(RequestTimeoutMiddleware)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_CORS_ORIGINS,
+    allow_credentials=bool(os.environ.get("FAB_CORS_ORIGINS", "").strip()) and "*" not in _CORS_ORIGINS,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-CSRF-Token", "X-CSRFToken", "X-API-Key"],
+)
 
 register_exception_handlers(app)
 

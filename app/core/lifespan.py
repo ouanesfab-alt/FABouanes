@@ -9,19 +9,18 @@ from fastapi import FastAPI
 from app.core.async_db import close_async_engine
 from app.core.audit import start_audit_worker, stop_audit_worker
 from app.core.config import settings, validate_security_runtime, validate_single_worker_runtime
-from app.core.database import bootstrap_and_migrate
-from app.core.database import db_manager, execute_db  # noqa: F401
+from app.core.database import bootstrap_and_migrate, db_manager
 from app.core.events import shutdown as events_shutdown, startup as events_startup
 from app.core.logging import configure_logging
 from app.core.middleware import preload_static_files
-from app.core.observability import instrument_app, setup_observability
-from app.infra.perf_cache import warm_cache
+from app.core.observability import instrument_app, setup_observability, shutdown_observability
 from app.core.registry import get_enabled_modules
 from app.core.runtime_paths import ensure_runtime_dirs, paths
+from app.infra.perf_cache import warm_cache
 from app.infra.websockets import shutdown as ws_shutdown, startup as ws_startup
 from app.infra.worker import start_worker, stop_worker
-from app.modules.assistant.service import close_http_clients
 from app.modules.admin.backup_service import shutdown_background_services, start_background_services
+from app.modules.assistant.service import close_http_clients
 from app.web.deps import preload_templates
 
 logger = logging.getLogger("fabouanes")
@@ -33,7 +32,6 @@ async def lifespan(app: FastAPI):
     validate_security_runtime()
     ensure_runtime_dirs()
     configure_logging()
-    start_audit_worker()
 
     # Initialize Observability (OpenTelemetry & structlog)
     try:
@@ -42,7 +40,9 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("Failed to initialize observability: %s", exc)
 
+    # Ensure database schema and migrations are ready BEFORE starting background/audit workers
     await asyncio.to_thread(bootstrap_and_migrate)
+    start_audit_worker()
 
     logger.info("Modules loaded: %s", [m.name for m in get_enabled_modules()])
 
@@ -51,7 +51,6 @@ async def lifespan(app: FastAPI):
 
     bg_disabled = _os.environ.get("FAB_DISABLE_BACKGROUND_JOBS", "0").strip().lower() in ("1", "true", "yes", "on")
     if not bg_disabled:
-        # Start background worker now that all DB tables and staging schemas are fully ready
         try:
             start_worker()
         except Exception as e:
@@ -70,7 +69,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Erreur au démarrage du service WebSockets: %s", e)
 
-    # Pre-load entire application into RAM (Static Assets, Jinja2 Templates, and Data Caches)
     try:
         static_count = preload_static_files(paths.static_dir)
         logger.info("RAM Static Cache: %d assets loaded into memory.", static_count)
@@ -83,9 +81,19 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Erreur pré-compilation des templates HTML en RAM: %s", e)
 
-    # Pre-load critical dashboard data asynchronously in background
+    # Track startup background tasks so they are never GC'd and are cancelled cleanly on shutdown
+    startup_tasks: set[asyncio.Task] = set()
+    app.state.startup_tasks = startup_tasks
     try:
-        asyncio.create_task(warm_cache())
+        warm_task = asyncio.create_task(warm_cache())
+        startup_tasks.add(warm_task)
+
+        def _on_warm_done(task: asyncio.Task) -> None:
+            startup_tasks.discard(task)
+            if not task.cancelled() and task.exception() is not None:
+                logger.warning("Cache warming failed: %s", task.exception())
+
+        warm_task.add_done_callback(_on_warm_done)
     except Exception:
         logger.warning("Cache warming skipped", exc_info=True)
 
@@ -102,10 +110,10 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         logger.info("Arrêt en cours, arrêt des services...")
-        try:
-            await stop_audit_worker()
-        except Exception as e:
-            logger.warning("Erreur à l'arrêt du worker d'audit: %s", e)
+        for task in list(startup_tasks):
+            task.cancel()
+        if startup_tasks:
+            await asyncio.gather(*startup_tasks, return_exceptions=True)
 
         try:
             stop_worker()
@@ -130,7 +138,18 @@ async def lifespan(app: FastAPI):
         try:
             await close_http_clients()
         except Exception as e:
-            logger.warning("Erreur lors de la fermeture des clients HTTP Sabrina: %s", e)
+            logger.warning("Erreur lors de la fermeture des clients HTTP assistant IA: %s", e)
+
+        # Drain and stop audit worker AFTER all producers have stopped
+        try:
+            await stop_audit_worker()
+        except Exception as e:
+            logger.warning("Erreur à l'arrêt du worker d'audit: %s", e)
+
+        try:
+            shutdown_observability()
+        except Exception as e:
+            logger.warning("Erreur lors du flush OpenTelemetry: %s", e)
 
         try:
             db_manager.shutdown()

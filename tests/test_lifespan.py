@@ -18,7 +18,6 @@ async def test_lifespan_startup_and_shutdown():
          patch("app.core.lifespan.start_audit_worker"), \
          patch("app.core.lifespan.stop_audit_worker", new_callable=AsyncMock), \
          patch("app.core.lifespan.bootstrap_and_migrate"), \
-         patch("app.core.lifespan.execute_db"), \
          patch("app.core.lifespan.get_enabled_modules", return_value=[]), \
          patch("app.modules.admin.backup_service.start_background_services"), \
          patch("app.modules.admin.backup_service.shutdown_background_services"):
@@ -39,7 +38,6 @@ async def test_lifespan_error_resilience():
          patch("app.core.lifespan.start_audit_worker"), \
          patch("app.core.lifespan.stop_audit_worker", side_effect=RuntimeError("stop fail")), \
          patch("app.core.lifespan.bootstrap_and_migrate"), \
-         patch("app.core.lifespan.execute_db"), \
          patch("app.core.lifespan.get_enabled_modules", return_value=[]), \
          patch("app.modules.admin.backup_service.start_background_services"), \
          patch("app.modules.admin.backup_service.shutdown_background_services", side_effect=RuntimeError("shutdown fail")):

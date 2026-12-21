@@ -69,22 +69,22 @@ class JSONFormatter(logging.Formatter):
             if key not in standard_attrs and not key.startswith("_"):
                 log_data[key] = value
 
-        return json.dumps(log_data, ensure_ascii=False)
+        return json.dumps(log_data, ensure_ascii=False, default=str)
 
 
 def configure_logging() -> logging.Logger:
+    from app.core.config import settings
+
     ensure_runtime_dirs()
     logger = logging.getLogger("fabouanes")
     logger.propagate = False
-    logger.setLevel(logging.INFO)
+    level_name = os.environ.get("LOG_LEVEL", "INFO").strip().upper()
+    logger.setLevel(getattr(logging, level_name, logging.INFO))
     if logger.handlers:
         return logger
 
     # Check if structured JSON logging is enabled via environment variable or production env
-    if (
-        os.environ.get("FAB_LOG_JSON", "0").strip() == "1"
-        or os.environ.get("FASTAPI_ENV", "development").lower() == "production"
-    ):
+    if os.environ.get("FAB_LOG_JSON", "0").strip() == "1" or settings.env == "production":
         formatter = JSONFormatter()
     else:
         formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s - %(message)s")

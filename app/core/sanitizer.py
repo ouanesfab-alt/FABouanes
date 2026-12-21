@@ -4,32 +4,37 @@ import html
 import os
 from typing import Any
 
-MAX_INPUT_LENGTH = int(os.environ.get("FAB_MAX_INPUT_LENGTH", "65536") or "65536")
+try:
+    MAX_INPUT_LENGTH = max(1, int(os.environ.get("FAB_MAX_INPUT_LENGTH", "65536") or "65536"))
+except ValueError:
+    MAX_INPUT_LENGTH = 65536
+
+MAX_SANITIZE_DEPTH = 16
 
 
 def sanitize_string(val: str) -> str:
     """
-    Sanitizes a single string to prevent HTML/XSS injection.
-    Strips leading/trailing whitespace and escapes HTML characters.
-    Truncates the string if it exceeds MAX_INPUT_LENGTH to prevent memory exhaustion.
+    Sanitizes a single string: strips null bytes (PostgreSQL safety),
+    trims whitespace, enforces max length, and escapes HTML characters.
     """
     if not isinstance(val, str):
         return val
-    cleaned = val.strip()
+    cleaned = val.replace("\x00", "").strip()
     if len(cleaned) > MAX_INPUT_LENGTH:
         cleaned = cleaned[:MAX_INPUT_LENGTH] + "... [TRUNCATED]"
     return html.escape(cleaned, quote=True)
 
 
-def sanitize_input(data: Any) -> Any:
+def sanitize_input(data: Any, *, _depth: int = 0) -> Any:
     """
-    Recursively sanitizes input data (str, dict, list, tuple) to clean all string inputs.
-    Useful for sanitizing request JSON payloads or form data.
+    Recursively sanitizes input data (str, dict, list, tuple) with bounded recursion depth.
     """
+    if _depth > MAX_SANITIZE_DEPTH:
+        raise ValueError(f"Profondeur de données imbriquées excessive (max {MAX_SANITIZE_DEPTH}).")
     if isinstance(data, str):
         return sanitize_string(data)
     elif isinstance(data, dict):
-        return {k: sanitize_input(v) for k, v in data.items()}
+        return {k: sanitize_input(v, _depth=_depth + 1) for k, v in data.items()}
     elif isinstance(data, (list, tuple)):
-        return [sanitize_input(i) for i in data]
+        return [sanitize_input(i, _depth=_depth + 1) for i in data]
     return data

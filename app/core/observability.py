@@ -9,7 +9,7 @@ import structlog
 from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter, SimpleSpanProcessor
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter
 
 # Eventual OTLP exporter support
 try:
@@ -18,6 +18,21 @@ except ImportError:
     OTLPSpanExporter = None
 
 _TRACER_INITIALIZED = False
+_TRACER_PROVIDER: TracerProvider | None = None
+
+
+def inject_request_id(logger: Any, method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+    """Structlog processor to correlate logs with the active request_id."""
+    if "request_id" not in event_dict:
+        try:
+            from app.core.request_state import get_state_value
+
+            req_id = get_state_value("request_id")
+            if req_id:
+                event_dict["request_id"] = req_id
+        except Exception:
+            pass
+    return event_dict
 
 
 def inject_otel_context(logger: Any, method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
@@ -32,9 +47,11 @@ def inject_otel_context(logger: Any, method_name: str, event_dict: dict[str, Any
 
 def setup_observability(service_name: str = "fabouanes") -> None:
     """Initialize OpenTelemetry tracer provider and configure structured logging."""
-    global _TRACER_INITIALIZED
+    global _TRACER_INITIALIZED, _TRACER_PROVIDER
     if _TRACER_INITIALIZED:
         return
+
+    from app.core.config import settings
 
     # 1. Setup Resource
     resource = Resource.create({"service.name": service_name})
@@ -42,7 +59,7 @@ def setup_observability(service_name: str = "fabouanes") -> None:
 
     # 2. Add Exporter
     otlp_endpoint = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
-    is_production = os.environ.get("FASTAPI_ENV", "development").lower() == "production"
+    is_production = settings.env == "production"
     is_test = "pytest" in sys.modules
 
     if otlp_endpoint and OTLPSpanExporter:  # pragma: no cover
@@ -52,11 +69,11 @@ def setup_observability(service_name: str = "fabouanes") -> None:
         except Exception:
             logging.getLogger("observability").warning("Failed to initialize OTLP Span Exporter.")
     elif not is_test:
-        # En production sans OTLP, ou en dev avec OTEL_EXPORT_CONSOLE=true : console exporter
         if os.environ.get("OTEL_EXPORT_CONSOLE", "").strip().lower() in ("true", "1"):
-            provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter()))
+            provider.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter()))
 
     trace.set_tracer_provider(provider)
+    _TRACER_PROVIDER = provider
     _TRACER_INITIALIZED = True
 
     # 3. Setup Structlog configuration
@@ -64,18 +81,15 @@ def setup_observability(service_name: str = "fabouanes") -> None:
         structlog.processors.TimeStamper(fmt="iso"),
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,
+        inject_request_id,
         inject_otel_context,
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
     ]
 
-    is_production = os.environ.get("FASTAPI_ENV", "development").lower() == "production"
-
     if is_production:  # pragma: no cover
-        # JSON formatting for production log processors
         processors.append(structlog.processors.JSONRenderer())
     else:
-        # User-friendly console logs for development
         from structlog.dev import ConsoleRenderer
 
         processors.append(ConsoleRenderer(colors=True))
@@ -86,6 +100,18 @@ def setup_observability(service_name: str = "fabouanes") -> None:
         wrapper_class=structlog.stdlib.BoundLogger,
         cache_logger_on_first_use=True,
     )
+
+
+def shutdown_observability() -> None:
+    """Flush pending OpenTelemetry spans and shut down the tracer provider cleanly."""
+    global _TRACER_PROVIDER
+    if _TRACER_PROVIDER is not None:
+        try:
+            _TRACER_PROVIDER.force_flush()
+            _TRACER_PROVIDER.shutdown()
+        except Exception as exc:
+            logging.getLogger("observability").warning("Failed to shut down TracerProvider: %s", exc)
+        _TRACER_PROVIDER = None
 
 
 def instrument_app(app: Any) -> None:
