@@ -1,5 +1,5 @@
 """
-Sabrina Morning Briefing — Résumé proactif au login.
+Assistant IA Morning Briefing — Résumé proactif au login.
 
 Génère un briefing matinal automatique avec les KPIs clés de l'entreprise :
 alertes stock, ventes de la veille, versements reçus, clients endettés.

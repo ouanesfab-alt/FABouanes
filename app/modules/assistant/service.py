@@ -77,7 +77,7 @@ async def compress_history_if_needed(
             content = " ".join(p.get("text", "") for p in parts if "text" in p)
         else:
             content = msg.get("content", "")
-        conversation_text += f"{'Utilisateur' if role == 'user' else 'Sabrina'}: {content}\n"
+        conversation_text += f"{'Utilisateur' if role == 'user' else 'Assistant IA'}: {content}\n"
 
     if is_local:
         payload = {
@@ -846,7 +846,7 @@ async def run_assistant_agent_generator(
     messages: List[Dict[str, Any]], api_key: str, confirmed_query: str | None = None, user_role: str = "operator"
 ):
     """Orchestre la boucle d'agent sous forme de générateur asynchrone d'événements."""
-    yield {"type": "status", "message": "Sabrina analyse votre demande..."}
+    yield {"type": "status", "message": "L'assistant IA analyse votre demande..."}
 
     # Clean unconfirmed tool calls from history to avoid dangling calls / API errors
     messages = clean_unconfirmed_tool_calls(messages)

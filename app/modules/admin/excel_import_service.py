@@ -155,8 +155,10 @@ def parse_client_history_excel(file_path: str) -> dict:
     finally:
         try:
             wb.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            import logging
+
+            logging.getLogger("fabouanes.excel_import").debug("Workbook close failed: %s", exc)
 
 
 def _to_float(val) -> float:

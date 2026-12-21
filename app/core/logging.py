@@ -33,8 +33,9 @@ class JSONFormatter(logging.Formatter):
                 from app.core.request_state import get_state_value
 
                 request_id = get_state_value("request_id")
-            except Exception:
-                pass
+            except (ImportError, LookupError, RuntimeError):
+                # Avoid logging inside the formatter to prevent recursion.
+                request_id = None
         if request_id:
             log_data["request_id"] = request_id
         if record.exc_info:

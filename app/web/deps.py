@@ -282,14 +282,14 @@ async def verify_csrf_token(request: Request):
             try:
                 form = await request.form()
                 supplied = form.get("_csrf_token") or form.get("csrf_token")
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("CSRF form token extraction skipped: %s", exc)
         elif "application/json" in content_type:
             try:
                 payload = await request.json()
                 supplied = payload.get("_csrf_token") or payload.get("csrf_token")
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("CSRF JSON token extraction skipped: %s", exc)
 
     if supplied and hmac.compare_digest(str(supplied), str(expected)):
         return
@@ -392,8 +392,8 @@ def load_user_from_session(request: Request):
             if auth_time is None or float(auth_time) < (last_change_ts - 5):
                 request.session.clear()
                 return None
-        except (ValueError, TypeError, OSError):
-            pass
+        except (ValueError, TypeError, OSError) as exc:
+            logger.warning("Failed to parse password_changed_at in load_user_from_session: %s", exc)
 
     return user
 
@@ -450,8 +450,8 @@ async def load_user_from_session_async(request: Request, db: AsyncSession) -> di
             if auth_time is None or float(auth_time) < (last_change_ts - 5):
                 request.session.clear()
                 return None
-        except (ValueError, TypeError, OSError):
-            pass
+        except (ValueError, TypeError, OSError) as exc:
+            logger.warning("Failed to parse password_changed_at in load_user_from_session_async: %s", exc)
 
     return user
 

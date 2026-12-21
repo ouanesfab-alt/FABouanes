@@ -19,13 +19,13 @@ router = APIRouter(dependencies=[Depends(verify_csrf_token)])
 
 @router.get("/assistant", name="assistant_chat_page")
 async def assistant_page(request: Request):
-    """Redirect to dashboard — Sabrina is now integrated directly there."""
+    """Redirect to dashboard — the AI assistant is now integrated directly there."""
     return RedirectResponse("/dashboard", status_code=303)
 
 
 @router.get("/assistant/briefing")
 async def assistant_briefing(request: Request):
-    """Endpoint pour le Morning Briefing proactif de Sabrina."""
+    """Endpoint pour le Morning Briefing proactif de l'assistant IA."""
     denied = require_permission(request, "assistant.read")
     if denied:
         return JSONResponse({"has_briefing": False}, status_code=403)

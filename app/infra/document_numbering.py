@@ -1,4 +1,8 @@
+import logging
+
 from app.core.database import db_manager, db_task
+
+logger = logging.getLogger("fabouanes.document_numbering")
 
 
 @db_task
@@ -16,8 +20,8 @@ def next_doc_number(doc_type: str, year: int) -> str:
     with db_manager.db_transaction() as db:
         try:
             db.execute("SELECT pg_advisory_xact_lock(%s)", (lock_id,))
-        except Exception:
-            pass  # Fallback for SQLite during tests
+        except Exception as exc:
+            logger.debug("pg_advisory_xact_lock unavailable (fallback): %s", exc)
 
         # 1. Self-healing : Déterminer la séquence maximale existant réellement dans les tables de documents
         max_seq = 0
@@ -30,8 +34,8 @@ def next_doc_number(doc_type: str, year: int) -> str:
                     seq_num = int(r["doc_number"].split("-")[-1])
                     if seq_num > max_seq:
                         max_seq = seq_num
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped malformed doc_number %r: %s", r.get("doc_number"), exc)
         elif doc_type == "BV":
             cur = db.execute("SELECT doc_number FROM sale_documents WHERE doc_number LIKE %s", (f"BV-{year}-%",))
             rows = cur.fetchall()
@@ -41,8 +45,8 @@ def next_doc_number(doc_type: str, year: int) -> str:
                     seq_num = int(r["doc_number"].split("-")[-1])
                     if seq_num > max_seq:
                         max_seq = seq_num
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped malformed doc_number %r: %s", r.get("doc_number"), exc)
 
         # 2. Si un document avec une séquence plus grande existe, on met à jour la séquence dans app_settings
         if max_seq > 0:

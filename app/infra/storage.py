@@ -4,6 +4,7 @@ import asyncio
 import gzip
 import hashlib
 import json
+import logging
 import math
 import os
 import shutil
@@ -19,6 +20,8 @@ from app.modules.admin.activity_service import write_text_log
 from app.core.config import APP_DATA_DIR, DATABASE_URL, settings
 from app.core.database import execute_db, get_setting
 from app.core.request_state import get_state_value
+
+_logger = logging.getLogger("fabouanes.storage")
 
 BACKUP_DIR = APP_DATA_DIR / "backups"
 LOCAL_BACKUP_DIR = BACKUP_DIR / "local"
@@ -107,8 +110,8 @@ def mark_backup_needed(reason: str = "event") -> None:
         from app.infra.websockets import manager
 
         manager.broadcast_sync("refresh_operations")
-    except Exception:
-        pass
+    except Exception as exc:
+        _logger.debug("WS refresh_operations broadcast skipped: %s", exc)
 
 
 def get_pending_backup_marker() -> dict:
@@ -513,14 +516,14 @@ def restore_database_from(path_str: str) -> None:
         """
         try:
             conn.execute(fix_sequences_sql)
-        except Exception:
-            pass
+        except Exception as exc:
+            _logger.warning("Sequence resync after restore failed: %s", exc)
         conn.execute("COMMIT")
     except Exception as exc:
         try:
             conn.execute("ROLLBACK")
-        except Exception:
-            pass
+        except Exception as rb_exc:
+            _logger.debug("Rollback after failed restore raised: %s", rb_exc)
         raise RuntimeError(f"Restauration annulée (ROLLBACK effectué) : {exc}") from exc
     finally:
         conn.close()
@@ -533,8 +536,8 @@ def _get_stored_sha256(backup_path: Path) -> str | None:
         if row:
             ctx = json.loads(row.get("context_json") or "{}")
             return ctx.get("sha256") or None
-    except Exception:
-        pass
+    except Exception as exc:
+        _logger.debug("Could not read stored backup SHA-256: %s", exc)
     return None
 
 

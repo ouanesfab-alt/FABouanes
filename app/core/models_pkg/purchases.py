@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Column, Index, Numeric, text
 from sqlalchemy.orm import relationship
@@ -23,11 +23,11 @@ class Supplier(SQLModel, table=True):
         Index("idx_suppliers_name_lower", text("lower(name)")),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     name: str = Field(index=True)
-    phone: Optional[str] = Field(default=None, index=True)
-    address: Optional[str] = Field(default=None)
-    notes: Optional[str] = Field(default=None)
+    phone: str | None = Field(default=None, index=True)
+    address: str | None = Field(default=None)
+    notes: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)
 
@@ -36,7 +36,7 @@ class Supplier(SQLModel, table=True):
     purchase_documents: list[PurchaseDocument] = Relationship(
         sa_relationship=relationship("PurchaseDocument", back_populates="supplier")
     )
-    supplier_payments: list["SupplierPayment"] = Relationship(
+    supplier_payments: list[SupplierPayment] = Relationship(
         sa_relationship=relationship("SupplierPayment", back_populates="supplier")
     )
 
@@ -49,27 +49,27 @@ class Purchase(SQLModel, table=True):
         Index("idx_purchases_purchase_date", "purchase_date"),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
-    supplier_id: Optional[int] = Field(default=None, foreign_key="suppliers.id")
-    document_id: Optional[int] = Field(default=None)
-    raw_material_id: Optional[int] = Field(default=None, foreign_key="raw_materials.id")
-    finished_product_id: Optional[int] = Field(default=None, foreign_key="finished_products.id")
+    id: int | None = Field(default=None, primary_key=True)
+    supplier_id: int | None = Field(default=None, foreign_key="suppliers.id")
+    document_id: int | None = Field(default=None)
+    raw_material_id: int | None = Field(default=None, foreign_key="raw_materials.id")
+    finished_product_id: int | None = Field(default=None, foreign_key="finished_products.id")
     quantity: Decimal = Field(sa_column=Column(Numeric(15, 2)))
     unit: str = Field(default="kg")
     unit_price: Decimal = Field(sa_column=Column(Numeric(15, 2)))
     total: Decimal = Field(sa_column=Column(Numeric(15, 2)))
     purchase_date: date
-    notes: Optional[str] = Field(default=None)
-    custom_item_name: Optional[str] = Field(default=None)
+    notes: str | None = Field(default=None)
+    custom_item_name: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)
 
     # Relationships
-    supplier: Optional["Supplier"] = Relationship(sa_relationship=relationship("Supplier", back_populates="purchases"))
-    raw_material: Optional["RawMaterial"] = Relationship(
+    supplier: Supplier | None = Relationship(sa_relationship=relationship("Supplier", back_populates="purchases"))
+    raw_material: RawMaterial | None = Relationship(
         sa_relationship=relationship("RawMaterial", back_populates="purchases")
     )
-    finished_product: Optional["FinishedProduct"] = Relationship(
+    finished_product: FinishedProduct | None = Relationship(
         sa_relationship=relationship("FinishedProduct", back_populates="purchases")
     )
 
@@ -82,17 +82,17 @@ class PurchaseDocument(SQLModel, table=True):
         Index("idx_purchase_documents_doc_number", "doc_number"),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
-    supplier_id: Optional[int] = Field(default=None, foreign_key="suppliers.id")
+    id: int | None = Field(default=None, primary_key=True)
+    supplier_id: int | None = Field(default=None, foreign_key="suppliers.id")
     doc_number: str = Field(unique=True)
     total: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     purchase_date: date
-    notes: Optional[str] = Field(default=None)
+    notes: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)
 
     # Relationships
-    supplier: Optional[Supplier] = Relationship(
+    supplier: Supplier | None = Relationship(
         sa_relationship=relationship("Supplier", back_populates="purchase_documents")
     )
 
@@ -104,17 +104,17 @@ class SupplierPayment(SQLModel, table=True):
         Index("idx_supplier_payments_date", "payment_date"),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     supplier_id: int = Field(foreign_key="suppliers.id")
-    purchase_id: Optional[int] = Field(default=None, foreign_key="purchases.id")
-    purchase_document_id: Optional[int] = Field(default=None, foreign_key="purchase_documents.id")
+    purchase_id: int | None = Field(default=None, foreign_key="purchases.id")
+    purchase_document_id: int | None = Field(default=None, foreign_key="purchase_documents.id")
     payment_type: str = Field(default="versement")
     amount: Decimal = Field(sa_column=Column(Numeric(15, 2)))
     payment_date: date
-    notes: Optional[str] = Field(default=None)
+    notes: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=_now)
 
-    supplier: Optional[Supplier] = Relationship(
+    supplier: Supplier | None = Relationship(
         sa_relationship=relationship("Supplier", back_populates="supplier_payments")
     )
 

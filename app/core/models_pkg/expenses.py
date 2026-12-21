@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import field_validator
 from sqlalchemy import BigInteger, Column, Index, Numeric
@@ -20,10 +20,10 @@ class Expense(SQLModel, table=True):
         Index("idx_expenses_category", "category"),
     )
 
-    id: Optional[int] = Field(default=None, sa_column=Column(BigInteger, primary_key=True))
+    id: int | None = Field(default=None, sa_column=Column(BigInteger, primary_key=True))
     date: date
     category: str = Field(default="general")
-    description: Optional[str] = Field(default=None)
+    description: str | None = Field(default=None)
     amount: Decimal = Field(
         default=Decimal("0.00"), sa_column=Column(Numeric(15, 2))
     )  # Migré float→Decimal (migration 0035)

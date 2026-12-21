@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 from pydantic import field_validator
 from sqlalchemy import Column, Index, Numeric, String, text
@@ -35,9 +35,9 @@ class Sale(SQLModel, table=True):
         Index("idx_sales_sale_date", "sale_date"),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
-    client_id: Optional[int] = Field(default=None, foreign_key="clients.id")
-    document_id: Optional[int] = Field(default=None)
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int | None = Field(default=None, foreign_key="clients.id")
+    document_id: int | None = Field(default=None)
     finished_product_id: int = Field(foreign_key="finished_products.id")
     quantity: Decimal = Field(sa_column=Column(Numeric(15, 2)))
     unit: str
@@ -49,20 +49,20 @@ class Sale(SQLModel, table=True):
     cost_price_snapshot: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     profit_amount: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     sale_date: date
-    notes: Optional[str] = Field(default=None)
+    notes: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)
 
     # Relationships
-    client: Optional["Client"] = Relationship(sa_relationship=relationship("Client", back_populates="sales"))
-    finished_product: Optional["FinishedProduct"] = Relationship(
+    client: Client | None = Relationship(sa_relationship=relationship("Client", back_populates="sales"))
+    finished_product: FinishedProduct | None = Relationship(
         sa_relationship=relationship("FinishedProduct", back_populates="sales")
     )
-    payments: list["Payment"] = Relationship(sa_relationship=relationship("Payment", back_populates="sale"))
+    payments: list[Payment] = Relationship(sa_relationship=relationship("Payment", back_populates="sale"))
 
     @field_validator("sale_type", mode="before")
     @classmethod
-    def _coerce_sale_type(cls, v: Any) -> "SaleType":
+    def _coerce_sale_type(cls, v: Any) -> SaleType:
         """Coerce les valeurs str retourées par PostgreSQL vers l'enum SaleType."""
         if isinstance(v, str):
             return SaleType(v)
@@ -75,9 +75,9 @@ class RawSale(SQLModel, table=True):
         Index("idx_raw_sales_credit_client", "client_id", "total", postgresql_where=text("sale_type = 'credit'")),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
-    client_id: Optional[int] = Field(default=None, foreign_key="clients.id")
-    document_id: Optional[int] = Field(default=None)
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int | None = Field(default=None, foreign_key="clients.id")
+    document_id: int | None = Field(default=None)
     raw_material_id: int = Field(foreign_key="raw_materials.id")
     quantity: Decimal = Field(sa_column=Column(Numeric(15, 2)))
     unit: str
@@ -89,21 +89,21 @@ class RawSale(SQLModel, table=True):
     cost_price_snapshot: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     profit_amount: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     sale_date: date
-    notes: Optional[str] = Field(default=None)
-    custom_item_name: Optional[str] = Field(default=None)
+    notes: str | None = Field(default=None)
+    custom_item_name: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)
 
     # Relationships
-    client: Optional["Client"] = Relationship(sa_relationship=relationship("Client", back_populates="raw_sales"))
-    raw_material: Optional["RawMaterial"] = Relationship(
+    client: Client | None = Relationship(sa_relationship=relationship("Client", back_populates="raw_sales"))
+    raw_material: RawMaterial | None = Relationship(
         sa_relationship=relationship("RawMaterial", back_populates="raw_sales")
     )
-    payments: list["Payment"] = Relationship(sa_relationship=relationship("Payment", back_populates="raw_sale"))
+    payments: list[Payment] = Relationship(sa_relationship=relationship("Payment", back_populates="raw_sale"))
 
     @field_validator("sale_type", mode="before")
     @classmethod
-    def _coerce_sale_type(cls, v: Any) -> "SaleType":
+    def _coerce_sale_type(cls, v: Any) -> SaleType:
         """Coerce les valeurs str retourées par PostgreSQL vers l'enum SaleType."""
         if isinstance(v, str):
             return SaleType(v)
@@ -118,24 +118,24 @@ class SaleDocument(SQLModel, table=True):
         Index("idx_sale_documents_doc_number", "doc_number"),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
-    client_id: Optional[int] = Field(default=None, foreign_key="clients.id")
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int | None = Field(default=None, foreign_key="clients.id")
     doc_number: str = Field(unique=True)
     sale_type: SaleType = Field(sa_column=Column(String, nullable=False))
     total: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     amount_paid: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     balance_due: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     sale_date: date
-    notes: Optional[str] = Field(default=None)
+    notes: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)
 
     # Relationships
-    client: Optional["Client"] = Relationship(sa_relationship=relationship("Client", back_populates="sale_documents"))
+    client: Client | None = Relationship(sa_relationship=relationship("Client", back_populates="sale_documents"))
 
     @field_validator("sale_type", mode="before")
     @classmethod
-    def _coerce_sale_type(cls, v: Any) -> "SaleType":
+    def _coerce_sale_type(cls, v: Any) -> SaleType:
         """Coerce les valeurs str retourées par PostgreSQL vers l'enum SaleType."""
         if isinstance(v, str):
             return SaleType(v)

@@ -335,7 +335,7 @@ def test_get_context_memories_formatted(mock_query):
         {"category": "unknown_cat", "content": "Souvenir divers"}
     ]
     ctx = get_context_memories()
-    assert "MÉMOIRE PERSISTANTE DE SABRINA" in ctx
+    assert "MÉMOIRE PERSISTANTE DE L'ASSISTANT IA" in ctx
     assert "⭐ [preference] Ranger par date" in ctx
     assert "📌 [rule] Toujours exiger acompte" in ctx
     assert "⚠️ [correction] Pas de TVA sur aliments" in ctx

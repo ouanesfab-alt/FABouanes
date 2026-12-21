@@ -286,5 +286,5 @@ def get_tool_confirmation_message(name: str, args: dict) -> str:
     elif name == "update_app_user":
         return f"Mettre à jour l'utilisateur ID `{args.get('user_id')}` (rôle: `{args.get('role', '-')}`) ?"
     elif name == "forget":
-        return f"Supprimer définitivement le souvenir ID #{args.get('memory_id')} de la mémoire de Sabrina ?"
+        return f"Supprimer définitivement le souvenir ID #{args.get('memory_id')} de la mémoire de l'assistant IA ?"
     return f"Confirmer l'opération '{name}' avec les paramètres : {args}"

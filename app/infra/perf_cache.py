@@ -217,8 +217,8 @@ class RedisCache(CacheBackend):
             if fingerprint and fingerprint.startswith("v:"):
                 try:
                     v_param = int(fingerprint.split(":")[1])
-                except ValueError:
-                    pass
+                except ValueError as exc:
+                    logger.debug("RedisCache invalid fingerprint %r: %s", fingerprint, exc)
             if v_param is not None and v_param != vg:
                 target_fingerprint = fingerprint
             else:
@@ -226,15 +226,15 @@ class RedisCache(CacheBackend):
                 target_fingerprint = f"v:{gen}"
             entry = {"fingerprint": target_fingerprint, "value": value}
             self.client.setex(r_key, max(1, int(ttl)), json.dumps(entry))
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("RedisCache.set failed: %s", exc)
 
     def invalidate_domains(self, *domains: str) -> int:
         try:
             for domain in domains:
                 self.client.hincrby(self.domain_hash_key, domain, 1)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("RedisCache.invalidate_domains failed: %s", exc)
         return len(domains)
 
     def clear(self) -> None:
@@ -244,8 +244,8 @@ class RedisCache(CacheBackend):
                 self.client.delete(*keys)
             self.client.delete(self.gen_key)
             self.client.delete(self.domain_hash_key)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("RedisCache.clear failed: %s", exc)
 
     def entry_count(self) -> int:
         try:
@@ -287,8 +287,8 @@ class HybridCache(CacheBackend):
                 version = self.l2._get_domain_version(domain)
                 self.l1.set(key, val, ttl=30.0, fingerprint=f"v:{version}")
                 return val
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("HybridCache.get L2 fallback failed: %s", exc)
         return None
 
     def set(
@@ -302,15 +302,15 @@ class HybridCache(CacheBackend):
         self.l1.set(key, value, ttl, fingerprint, tags=tags)
         try:
             self.l2.set(key, value, ttl, fingerprint)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("HybridCache.set L2 failed: %s", exc)
 
     def invalidate_domains(self, *domains: str) -> int:
         removed = self.l1.invalidate_domains(*domains)
         try:
             self.l2.invalidate_domains(*domains)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("HybridCache.invalidate_domains L2 failed: %s", exc)
         return removed
 
     def entry_count(self) -> int:
@@ -320,8 +320,8 @@ class HybridCache(CacheBackend):
         self.l1.clear()
         try:
             self.l2.clear()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("HybridCache.clear L2 failed: %s", exc)
 
 
 def _mask_redis_url(raw_url: str) -> str:
@@ -359,8 +359,8 @@ def bump_cache_generation() -> int:
         from app.core.events import DomainEvent, emit
 
         emit(DomainEvent("invalidate", "all_cache", source="cache"))
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Failed to emit all_cache invalidation event: %s", exc)
     return gen
 
 
@@ -428,8 +428,8 @@ def invalidate_cache_domain(domain: str) -> int:
         from app.core.events import DomainEvent, emit
 
         emit(DomainEvent("invalidate", "cache", extra={"domains": [domain]}, source="cache"))
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Failed to emit cache invalidation event for %s: %s", domain, exc)
     return removed
 
 
@@ -439,8 +439,8 @@ def invalidate_cache_domains(*domains: str) -> int:
         from app.core.events import DomainEvent, emit
 
         emit(DomainEvent("invalidate", "cache", extra={"domains": list(domains)}, source="cache"))
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Failed to emit cache invalidation event for %s: %s", domains, exc)
     return removed
 
 
@@ -521,8 +521,8 @@ def invalidate_client_cache(client_id: int) -> None:
         try:
             if hasattr(_BACKEND, "l2") and hasattr(_BACKEND.l2, "clear"):
                 _BACKEND.l2.clear()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Failed clearing L2 cache for client %s: %s", client_id, exc)
     elif hasattr(_BACKEND, "_lock") and hasattr(_BACKEND, "_cache"):
         with _BACKEND._lock:
             for key in keys_to_delete:
@@ -530,15 +530,15 @@ def invalidate_client_cache(client_id: int) -> None:
     else:
         try:
             _BACKEND.clear()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Failed clearing cache backend for client %s: %s", client_id, exc)
 
     try:
         from app.core.events import DomainEvent, emit
 
         emit(DomainEvent("invalidate", "client_cache", extra={"client_id": client_id}, source="cache"))
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Failed emitting client_cache invalidation event: %s", exc)
 
 
 def cache_remember(domain: str, key_str: str, builder: Callable[[], Any], ttl: float = 30.0) -> Any:

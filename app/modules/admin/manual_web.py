@@ -130,10 +130,10 @@ SPECIFIC_CHAPTER_DATA = {
         "ar_example": "مقارنة حجم مبيعات شهر جوان بشهر ماي لتعديل كميات الشراء.",
     },
     "2-3": {
-        "fr_title": "💬 Sabrina (IA) et validation d'opérations",
+        "fr_title": "💬 Assistant IA et validation d'opérations",
         "ar_title": "💬 سابرينا المساعد الذكي وتأكيد العمليات",
         "fr_usage": [
-            "Posez une question à Sabrina par écrit.",
+            "Posez une question à l'assistant IA par écrit.",
             "L'IA analyse et prépare l'action.",
             'Cliquez sur "Confirmer" pour enregistrer.',
         ],
@@ -674,7 +674,7 @@ SPECIFIC_CHAPTER_DATA = {
         "ar_example": "إدراج الختم والتوقيع تلقائيًا أسفل فواتير البيع المصدرة كـ PDF.",
     },
     "8-1": {
-        "fr_title": "⚙️ Configuration de la clé d'API Gemini (Sabrina)",
+        "fr_title": "⚙️ Configuration de la clé d'API Gemini (Assistant IA)",
         "ar_title": "⚙️ ضبط إعدادات مفتاح الذكاء الاصطناعي",
         "fr_usage": [
             "Allez dans Admin > IA.",
@@ -686,7 +686,7 @@ SPECIFIC_CHAPTER_DATA = {
             "أدخل مفتاح API الخاص بجوجل جيميناي.",
             "اختر نموذج الذكاء الاصطناعي المناسب.",
         ],
-        "fr_example": "Enregistrer la clé API générée gratuitement sur Google AI Studio pour activer Sabrina.",
+        "fr_example": "Enregistrer la clé API générée gratuitement sur Google AI Studio pour activer l'assistant IA.",
         "ar_example": "حفظ مفتاح الـ API المجاني من موقع Google AI Studio لتفعيل المساعدة سابرينا.",
     },
     "8-2": {
@@ -791,7 +791,7 @@ SPECIFIC_CHAPTER_DATA = {
         "fr_usage": [
             "Consultez les questions des autres utilisateurs.",
             "Trouvez des conseils d'utilisation avancés.",
-            "Apprenez à mieux utiliser Sabrina.",
+            "Apprenez à mieux utiliser l'assistant IA.",
         ],
         "ar_usage": [
             "راجع أسئلة المستخدمين الآخرين وإجاباتها.",

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 import secrets
 from types import SimpleNamespace
 
@@ -21,6 +23,15 @@ from starlette.responses import Response
 
 _RAM_STATIC_CACHE: dict[str, tuple[bytes, str]] = {}
 _MAX_RAM_FILE_SIZE = 10 * 1024 * 1024  # 10 MB per static file limit
+_logger = logging.getLogger("fabouanes.middleware")
+
+
+def _cache_static_file(full_path: str | None, rel_path: str, media_type: str | None) -> None:
+    if not full_path:
+        return
+    if os.path.isfile(full_path) and os.path.getsize(full_path) <= _MAX_RAM_FILE_SIZE:
+        with open(full_path, "rb") as f:
+            _RAM_STATIC_CACHE[rel_path] = (f.read(), media_type or "application/octet-stream")
 
 
 def preload_static_files(directory: str | Path) -> int:
@@ -37,8 +48,8 @@ def preload_static_files(directory: str | Path) -> int:
                 media_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
                 _RAM_STATIC_CACHE[rel_path] = (content, media_type)
                 count += 1
-            except Exception:
-                pass
+            except Exception as exc:
+                _logger.debug("Skipped preloading static file %s: %s", file_path, exc)
     return count
 
 
@@ -59,11 +70,9 @@ class CachedStaticFiles(StaticFiles):
             response.headers["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
             try:
                 full_path = self.get_path(path)
-                if full_path and os.path.isfile(full_path) and os.path.getsize(full_path) <= _MAX_RAM_FILE_SIZE:
-                    with open(full_path, "rb") as f:
-                        _RAM_STATIC_CACHE[path] = (f.read(), response.media_type or "application/octet-stream")
-            except Exception:
-                pass
+                await asyncio.to_thread(_cache_static_file, full_path, path, response.media_type)
+            except Exception as exc:
+                _logger.debug("Failed to cache static file %s: %s", path, exc)
         return response
 
 
@@ -122,15 +131,15 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                     if write_db is not None:
                         try:
                             write_db.close()
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            _logger.debug("Error closing write DB session: %s", exc)
                     read_db = getattr(state, "read_db", None)
                     if read_db is not None:
                         try:
                             read_db.close()
-                        except Exception:
-                            pass
-            except Exception:
-                pass
+                        except Exception as exc:
+                            _logger.debug("Error closing read DB session: %s", exc)
+            except Exception as exc:
+                _logger.debug("Error during request state cleanup: %s", exc)
             reset_request_state(token)
         return security_headers(response)

@@ -202,8 +202,8 @@ def emit(event: DomainEvent) -> None:
             # Notifier les autres workers via PostgreSQL LISTEN/NOTIFY
             try:
                 execute_db("NOTIFY fabouanes_events")
-            except Exception:
-                pass  # NOTIFY est un best-effort
+            except Exception as notify_exc:
+                logger.debug("NOTIFY fabouanes_events best-effort skipped: %s", notify_exc)
         except Exception as e:
             logger.debug("Failed to publish domain event to DB pubsub: %s", e)
 
@@ -489,8 +489,8 @@ def _db_event_listener_loop():
     if listen_conn:
         try:
             listen_conn.close()
-        except Exception:
-            pass
+        except Exception as close_exc:
+            logger.debug("LISTEN connection close error: %s", close_exc)
 
 
 def startup():

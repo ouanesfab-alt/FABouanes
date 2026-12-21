@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import field_validator
 from sqlalchemy import Index, text
@@ -18,17 +18,17 @@ class User(SQLModel, table=True):
         Index("idx_users_username_lower", text("lower(username)")),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     username: str = Field(unique=True, index=True)
     password_hash: str
     role: str = Field(default="operator")
     must_change_password: bool = Field(default=False)
     is_active: bool = Field(default=True)
     custom_permissions_json: str = Field(default="[]")
-    last_login_at: Optional[datetime] = Field(default=None)
-    last_password_change_at: Optional[datetime] = Field(default=None)
+    last_login_at: datetime | None = Field(default=None)
+    last_password_change_at: datetime | None = Field(default=None)
     failed_login_count: int = Field(default=0)
-    locked_until: Optional[datetime] = Field(default=None)
+    locked_until: datetime | None = Field(default=None)
     token_version: int = Field(default=1)
     created_at: datetime = Field(default_factory=_now)
     xp: int = Field(default=0)
@@ -55,7 +55,7 @@ class User(SQLModel, table=True):
 class UserBadge(SQLModel, table=True):
     __tablename__ = "user_badges"
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="users.id", index=True)
     badge_name: str = Field(index=True)
     badge_title: str

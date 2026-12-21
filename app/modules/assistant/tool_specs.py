@@ -735,7 +735,7 @@ def get_gemini_tools() -> List[Dict[str, Any]]:
                 },
                 {
                     "name": "remember",
-                    "description": "Mémorise une information importante dans la mémoire persistante de Sabrina (préférences client, règles métier, corrections). Utilise cet outil quand l'utilisateur exprime une préférence, te corrige, ou te demande de retenir quelque chose.",
+                    "description": "Mémorise une information importante dans la mémoire persistante de l'assistant IA (préférences client, règles métier, corrections). Utilise cet outil quand l'utilisateur exprime une préférence, te corrige, ou te demande de retenir quelque chose.",
                     "parameters": {
                         "type": "OBJECT",
                         "properties": {
@@ -753,7 +753,7 @@ def get_gemini_tools() -> List[Dict[str, Any]]:
                 },
                 {
                     "name": "recall",
-                    "description": "Recherche dans la mémoire persistante de Sabrina pour retrouver des informations mémorisées précédemment (préférences, règles, corrections).",
+                    "description": "Recherche dans la mémoire persistante de l'assistant IA pour retrouver des informations mémorisées précédemment (préférences, règles, corrections).",
                     "parameters": {
                         "type": "OBJECT",
                         "properties": {
@@ -767,7 +767,7 @@ def get_gemini_tools() -> List[Dict[str, Any]]:
                 },
                 {
                     "name": "forget",
-                    "description": "Supprime un souvenir spécifique de la mémoire persistante de Sabrina.",
+                    "description": "Supprime un souvenir spécifique de la mémoire persistante de l'assistant IA.",
                     "parameters": {
                         "type": "OBJECT",
                         "properties": {

@@ -1,5 +1,5 @@
 """
-parsing.py — Utilitaires de raisonnement et de parsing en langage naturel pour Sabrina.
+parsing.py — Utilitaires de raisonnement et de parsing en langage naturel pour l'assistant IA.
 
 Fournit des fonctions déterministes pour :
 - Parser des dates en français ("aujourd'hui", "hier", "5 juillet"...)

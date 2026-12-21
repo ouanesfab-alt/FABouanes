@@ -119,11 +119,14 @@ def _fmt_money_pdf(value) -> str:
 
 
 def _logo_cell(logo_path: Path, width_cm: float, height_cm: float):
+    import logging
+
+    _logger = logging.getLogger("fabouanes.printing")
     if logo_path.exists():
         try:
             return RLImage(str(logo_path), width=width_cm * cm, height=height_cm * cm)
-        except Exception:
-            pass
+        except Exception as exc:
+            _logger.debug("Could not load logo %s: %s", logo_path, exc)
 
     # Fallback to .webp if the requested .png doesn't exist
     if logo_path.suffix.lower() == ".png":
@@ -131,7 +134,7 @@ def _logo_cell(logo_path: Path, width_cm: float, height_cm: float):
         if webp_path.exists():
             try:
                 return RLImage(str(webp_path), width=width_cm * cm, height=height_cm * cm)
-            except Exception:
-                pass
+            except Exception as exc:
+                _logger.debug("Could not load fallback logo %s: %s", webp_path, exc)
 
     return Spacer(width_cm * cm, height_cm * cm)

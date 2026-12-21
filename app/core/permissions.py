@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 from functools import wraps
@@ -7,6 +8,8 @@ from functools import wraps
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.core.request_state import get_state_value
+
+_logger = logging.getLogger("fabouanes.permissions")
 
 ROLE_ADMIN = "admin"
 ROLE_MANAGER = "manager"
@@ -199,8 +202,8 @@ def _get_dynamic_permissions(role: str) -> set[str]:
                         if norm_role not in cache:
                             cache[norm_role] = set()
                         cache[norm_role].update(perms)
-        except Exception:
-            pass
+        except Exception as exc:
+            _logger.debug("Failed loading dynamic module permissions: %s", exc)
         _dynamic_permissions_cache = cache
         return _dynamic_permissions_cache.get(role, set())
 
@@ -220,8 +223,8 @@ def has_permission(user, permission: str | None) -> bool:
                 import json
 
                 custom_perms = json.loads(user["custom_permissions_json"] or "[]")
-            except Exception:
-                pass
+            except Exception as exc:
+                _logger.debug("Invalid custom_permissions_json on user dict: %s", exc)
     else:
         custom_perms = getattr(user, "custom_permissions_list", [])
         if not custom_perms:
@@ -230,8 +233,8 @@ def has_permission(user, permission: str | None) -> bool:
                 import json
 
                 custom_perms = json.loads(custom_json or "[]")
-            except Exception:
-                pass
+            except Exception as exc:
+                _logger.debug("Invalid custom_permissions_json on user model: %s", exc)
 
     if permission in custom_perms:
         return True
@@ -299,8 +302,8 @@ def _audit_permission_denied(permission: str | None) -> None:
                 "permission": permission,
             },
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        _logger.debug("Failed to emit permission audit event: %s", exc)
 
 
 def permission_denied_response(permission: str | None, login_endpoint: str = "login"):

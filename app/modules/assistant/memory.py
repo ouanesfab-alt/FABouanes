@@ -29,7 +29,7 @@ def _run_async(coro: Any) -> Any:
 
 
 def remember(content: str, category: str = "general", source: str = "user_explicit") -> Dict[str, Any]:
-    """Stocke un nouveau souvenir dans la mémoire persistante de Sabrina."""
+    """Stocke un nouveau souvenir dans la mémoire persistante de l'assistant IA."""
     if _is_mocked(db_manager) or _is_mocked(getattr(db_manager, "query_db", None)):
         try:
             content = content.strip()
@@ -86,7 +86,7 @@ async def async_remember(
             )
             res_ins = await session.execute(ins_stmt, {"content": content, "category": category, "source": source})
             mem_id = res_ins.scalar()
-            logger.info("Sabrina memory created: id=%s category=%s source=%s", mem_id, category, source)
+            logger.info("Assistant memory created: id=%s category=%s source=%s", mem_id, category, source)
             return {
                 "success": True,
                 "memory_id": mem_id,
@@ -98,7 +98,7 @@ async def async_remember(
 
 
 def recall(query: str, limit: int = 10) -> Dict[str, Any]:
-    """Recherche dans la mémoire de Sabrina par full-text search ou LIKE."""
+    """Recherche dans la mémoire de l'assistant IA par full-text search ou LIKE."""
     if _is_mocked(db_manager) or _is_mocked(getattr(db_manager, "query_db", None)):
         try:
             query = query.strip()
@@ -208,7 +208,7 @@ async def async_recall(query: str, limit: int = 10, db: AsyncSession | None = No
 
 
 def forget(memory_id: int) -> Dict[str, Any]:
-    """Supprime un souvenir spécifique de la mémoire de Sabrina."""
+    """Supprime un souvenir spécifique de la mémoire de l'assistant IA."""
     if _is_mocked(db_manager) or _is_mocked(getattr(db_manager, "execute_db", None)):
         try:
             deleted_id = db_manager.execute_db("DELETE FROM sabrina_memory WHERE id = %s RETURNING id", (memory_id,))
@@ -231,7 +231,7 @@ async def async_forget(memory_id: int, db: AsyncSession | None = None) -> Dict[s
             res = await session.execute(stmt, {"id": int(memory_id)})
             deleted_id = res.scalar_one_or_none()
             if deleted_id:
-                logger.info("Sabrina memory deleted: id=%s", memory_id)
+                logger.info("Assistant memory deleted: id=%s", memory_id)
                 return {"success": True, "message": f"Souvenir #{memory_id} supprimé."}
             return {"error": f"Souvenir #{memory_id} introuvable."}
     except Exception as e:
@@ -264,7 +264,7 @@ def get_context_memories(limit: int = 10) -> str:
                 )
                 lines.append(f"  {icon} [{cat}] {content}")
 
-            return "\n🧠 MÉMOIRE PERSISTANTE DE SABRINA (souvenirs importants) :\n" + "\n".join(lines) + "\n"
+            return "\n🧠 MÉMOIRE PERSISTANTE DE L'ASSISTANT IA (souvenirs importants) :\n" + "\n".join(lines) + "\n"
         except Exception:
             return ""
 
@@ -296,7 +296,7 @@ async def async_get_context_memories(limit: int = 10, db: AsyncSession | None = 
                 )
                 lines.append(f"  {icon} [{cat}] {content}")
 
-            return "\n🧠 MÉMOIRE PERSISTANTE DE SABRINA (souvenirs importants) :\n" + "\n".join(lines) + "\n"
+            return "\n🧠 MÉMOIRE PERSISTANTE DE L'ASSISTANT IA (souvenirs importants) :\n" + "\n".join(lines) + "\n"
     except Exception as e:
         logger.error("Error loading context memories: %s", e, exc_info=True)
         return ""

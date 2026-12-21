@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 from pydantic import field_validator
 from sqlalchemy import Column, Index, Numeric
@@ -25,7 +25,7 @@ class ProductionBatch(SQLModel, table=True):
         Index("idx_production_batches_product_id", "finished_product_id"),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     finished_product_id: int = Field(foreign_key="finished_products.id")
     output_quantity: Decimal = Field(sa_column=Column(Numeric(15, 2)))
     production_cost: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
@@ -34,11 +34,11 @@ class ProductionBatch(SQLModel, table=True):
     waste_quantity: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2), nullable=True))
     yield_rate: Decimal = Field(default=Decimal("100.00"), sa_column=Column(Numeric(6, 2), nullable=True))
     production_date: date
-    notes: Optional[str] = Field(default=None)
+    notes: str | None = Field(default=None)
 
     # Relationships
-    finished_product: Optional["FinishedProduct"] = Relationship(sa_relationship=relationship("FinishedProduct"))
-    items: list["ProductionBatchItem"] = Relationship(
+    finished_product: FinishedProduct | None = Relationship(sa_relationship=relationship("FinishedProduct"))
+    items: list[ProductionBatchItem] = Relationship(
         sa_relationship=relationship("ProductionBatchItem", back_populates="batch")
     )
 
@@ -62,7 +62,7 @@ class ProductionBatch(SQLModel, table=True):
 
     @field_validator("total_raw_quantity", "waste_quantity", "yield_rate", mode="before")
     @classmethod
-    def _coerce_optional_decimals(cls, v: Any) -> Optional[Decimal]:
+    def _coerce_optional_decimals(cls, v: Any) -> Decimal | None:
         """Préserve None sur les colonnes nullables de rendement/freinte."""
         if v is None:
             return None
@@ -77,7 +77,7 @@ class ProductionBatchItem(SQLModel, table=True):
         Index("idx_prod_items_material_id", "raw_material_id"),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     batch_id: int = Field(foreign_key="production_batches.id")
     raw_material_id: int = Field(foreign_key="raw_materials.id")
     quantity: Decimal = Field(sa_column=Column(Numeric(15, 2)))
@@ -85,10 +85,10 @@ class ProductionBatchItem(SQLModel, table=True):
     line_cost: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
 
     # Relationships
-    batch: Optional["ProductionBatch"] = Relationship(
+    batch: ProductionBatch | None = Relationship(
         sa_relationship=relationship("ProductionBatch", back_populates="items")
     )
-    raw_material: Optional["RawMaterial"] = Relationship(sa_relationship=relationship("RawMaterial"))
+    raw_material: RawMaterial | None = Relationship(sa_relationship=relationship("RawMaterial"))
 
     @field_validator("quantity", "unit_cost_snapshot", "line_cost", mode="before")
     @classmethod
@@ -104,17 +104,17 @@ class ProductionBatchItem(SQLModel, table=True):
 class SavedRecipe(SQLModel, table=True):
     __tablename__ = "saved_recipes"
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     finished_product_id: int = Field(foreign_key="finished_products.id")
     name: str
-    notes: Optional[str] = Field(default=None)
-    created_by_user_id: Optional[int] = Field(default=None, foreign_key="users.id")
+    notes: str | None = Field(default=None)
+    created_by_user_id: int | None = Field(default=None, foreign_key="users.id")
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)
 
     # Relationships
-    finished_product: Optional["FinishedProduct"] = Relationship(sa_relationship=relationship("FinishedProduct"))
-    items: list["SavedRecipeItem"] = Relationship(
+    finished_product: FinishedProduct | None = Relationship(sa_relationship=relationship("FinishedProduct"))
+    items: list[SavedRecipeItem] = Relationship(
         sa_relationship=relationship("SavedRecipeItem", back_populates="recipe")
     )
 
@@ -125,15 +125,15 @@ class SavedRecipeItem(SQLModel, table=True):
         Index("idx_saved_recipe_items_material_id", "raw_material_id"),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     recipe_id: int = Field(foreign_key="saved_recipes.id")
     raw_material_id: int = Field(foreign_key="raw_materials.id")
     quantity: Decimal = Field(sa_column=Column(Numeric(15, 2)))
     position: int = Field(default=0)
 
     # Relationships
-    recipe: Optional["SavedRecipe"] = Relationship(sa_relationship=relationship("SavedRecipe", back_populates="items"))
-    raw_material: Optional["RawMaterial"] = Relationship(sa_relationship=relationship("RawMaterial"))
+    recipe: SavedRecipe | None = Relationship(sa_relationship=relationship("SavedRecipe", back_populates="items"))
+    raw_material: RawMaterial | None = Relationship(sa_relationship=relationship("RawMaterial"))
 
     @field_validator("quantity", mode="before")
     @classmethod

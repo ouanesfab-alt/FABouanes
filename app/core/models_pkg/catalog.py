@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Column, Index, Numeric
 from sqlalchemy.orm import relationship
@@ -20,7 +20,7 @@ from app.core.model_utils import _now
 class RawMaterial(SQLModel, table=True):
     __tablename__ = "raw_materials"
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     name: str = Field(unique=True, index=True)
     unit: str = Field(default="kg")
     stock_qty: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
@@ -31,14 +31,14 @@ class RawMaterial(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=_now)
 
     # Relationships
-    raw_sales: list["RawSale"] = Relationship(sa_relationship=relationship("RawSale", back_populates="raw_material"))
-    purchases: list["Purchase"] = Relationship(sa_relationship=relationship("Purchase", back_populates="raw_material"))
+    raw_sales: list[RawSale] = Relationship(sa_relationship=relationship("RawSale", back_populates="raw_material"))
+    purchases: list[Purchase] = Relationship(sa_relationship=relationship("Purchase", back_populates="raw_material"))
 
 
 class FinishedProduct(SQLModel, table=True):
     __tablename__ = "finished_products"
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     name: str = Field(unique=True, index=True)
     default_unit: str = Field(default="kg")
     stock_qty: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
@@ -48,8 +48,8 @@ class FinishedProduct(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=_now)
 
     # Relationships
-    sales: list["Sale"] = Relationship(sa_relationship=relationship("Sale", back_populates="finished_product"))
-    purchases: list["Purchase"] = Relationship(
+    sales: list[Sale] = Relationship(sa_relationship=relationship("Sale", back_populates="finished_product"))
+    purchases: list[Purchase] = Relationship(
         sa_relationship=relationship("Purchase", back_populates="finished_product")
     )
 
@@ -60,18 +60,18 @@ class StockMovement(SQLModel, table=True):
         Index("idx_stock_movements_item", "item_kind", "item_id"),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     item_kind: str
     item_id: int
     direction: str
     quantity: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
-    unit: Optional[str] = Field(default=None)
+    unit: str | None = Field(default=None)
     stock_before: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     stock_after: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
-    reason: Optional[str] = Field(default=None)
-    reference_type: Optional[str] = Field(default=None)
-    reference_id: Optional[int] = Field(default=None)
-    created_by_username: Optional[str] = Field(default=None)
+    reason: str | None = Field(default=None)
+    reference_type: str | None = Field(default=None)
+    reference_id: int | None = Field(default=None)
+    created_by_username: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=_now)
 
 
@@ -82,11 +82,11 @@ class StockAlert(SQLModel, table=True):
         Index("idx_stock_alerts_triggered_at", "triggered_at"),
     )
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     product_type: str
     product_id: int
     product_name: str
     current_qty: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     threshold_qty: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     triggered_at: datetime = Field(default_factory=_now)
-    acknowledged_at: Optional[datetime] = Field(default=None)
+    acknowledged_at: datetime | None = Field(default=None)

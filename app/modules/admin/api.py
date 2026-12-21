@@ -319,7 +319,7 @@ async def api_save_sabrina_settings(request: Request):
             encrypted_key = encrypt_val(api_key, get_encryption_key())
             db_manager.set_setting("gemini_api_key", encrypted_key)
 
-    return {"ok": True, "message": "Paramètres de Sabrina enregistrés avec succès."}
+    return {"ok": True, "message": "Paramètres de l'assistant IA enregistrés avec succès."}
 
 
 # ==========================================

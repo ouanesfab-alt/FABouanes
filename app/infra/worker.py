@@ -620,8 +620,8 @@ def cleanup_background_jobs():
         )
         try:
             execute_db("DELETE FROM idempotent_requests WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '7 days'")
-        except Exception:
-            pass
+        except Exception as cleanup_err:
+            logger.debug("Idempotent requests cleanup skipped: %s", cleanup_err)
         try:
             from app.core.rate_limit_store import get_rate_limit_store
 

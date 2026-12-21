@@ -93,7 +93,7 @@ class ModuleDescriptor:
         self._api_router = value
 
     @classmethod
-    def from_module(cls, module: "ModuleBase") -> ModuleDescriptor:
+    def from_module(cls, module: ModuleBase) -> ModuleDescriptor:
         return cls(
             name=module.name,
             label=module.label,
@@ -110,7 +110,7 @@ class ModuleDescriptor:
 _modules: dict[str, ModuleDescriptor] = {}
 
 
-def register(module: ModuleDescriptor | "ModuleBase") -> None:
+def register(module: ModuleDescriptor | ModuleBase) -> None:
     """Enregistre un module dans le registre global."""
     from app.modules.base import ModuleBase
 
@@ -187,7 +187,7 @@ def discover_modules(modules_dir: Path) -> None:
             logger.exception("Failed to load module: %s", module_name)
 
 
-def mount_web_routes(parent_router: "APIRouter") -> int:
+def mount_web_routes(parent_router: APIRouter) -> int:
     """Monte les web_router de tous les modules activés. Retourne le nombre monté."""
     from fastapi import Depends
 
@@ -202,7 +202,7 @@ def mount_web_routes(parent_router: "APIRouter") -> int:
     return count
 
 
-def mount_api_routes(parent_router: "APIRouter") -> int:
+def mount_api_routes(parent_router: APIRouter) -> int:
     """Monte les api_router de tous les modules activés. Retourne le nombre monté."""
     count = 0
     for module in get_enabled_modules():

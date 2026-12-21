@@ -30,8 +30,9 @@ def inject_request_id(logger: Any, method_name: str, event_dict: dict[str, Any])
             req_id = get_state_value("request_id")
             if req_id:
                 event_dict["request_id"] = req_id
-        except Exception:
-            pass
+        except (ImportError, LookupError, RuntimeError):
+            # Avoid logging inside a structlog processor to prevent recursion.
+            return event_dict
     return event_dict
 
 

@@ -1,5 +1,5 @@
 """
-intent.py — Intent classification and model routing logic for Sabrina.
+intent.py — Intent classification and model routing logic for the AI assistant.
 """
 
 from __future__ import annotations

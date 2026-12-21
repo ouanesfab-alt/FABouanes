@@ -219,15 +219,15 @@ def row_to_dict(row: Any) -> Any:
     if hasattr(row, "_mapping"):
         try:
             return {key: row_to_dict(value) for key, value in row._mapping.items()}
-        except Exception:
-            pass
+        except (TypeError, AttributeError, KeyError) as exc:
+            _logger.debug("row_to_dict _mapping fallback: %s", exc)
     if hasattr(row, "keys") and callable(getattr(row, "keys", None)):
         try:
             keys = row.keys()
             if not inspect.iscoroutine(keys) and hasattr(keys, "__iter__"):
                 return {key: row_to_dict(row[key]) for key in keys}
-        except Exception:
-            pass
+        except (TypeError, AttributeError, KeyError) as exc:
+            _logger.debug("row_to_dict keys() fallback: %s", exc)
     if isinstance(row, (list, tuple)):
         return [row_to_dict(item) for item in row]
     if isinstance(row, datetime):
@@ -254,15 +254,15 @@ def sanitize_payload(value: Any) -> Any:
     if hasattr(value, "_mapping"):
         try:
             return {str(key): _sanitize_key(str(key), item) for key, item in value._mapping.items()}
-        except Exception:
-            pass
+        except (TypeError, AttributeError, KeyError) as exc:
+            _logger.debug("sanitize_payload _mapping fallback: %s", exc)
     if hasattr(value, "keys") and callable(getattr(value, "keys", None)):
         try:
             keys = value.keys()
             if not inspect.iscoroutine(keys) and hasattr(keys, "__iter__"):
                 return {str(key): _sanitize_key(str(key), value[key]) for key in keys}
-        except Exception:
-            pass
+        except (TypeError, AttributeError, KeyError) as exc:
+            _logger.debug("sanitize_payload keys() fallback: %s", exc)
     if isinstance(value, list):
         return [sanitize_payload(item) for item in value]
     if isinstance(value, tuple):

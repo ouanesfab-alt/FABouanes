@@ -1,5 +1,5 @@
 """
-sql_tools.py — Outils SQL de Sabrina (IA).
+sql_tools.py — Outils SQL en lecture seule pour l'assistant IA.
 
 CONFORMITÉ RÈGLE 3 (GEMINI.md) :
 Ce module est STRICTEMENT RÉSERVÉ au SELECT en lecture seule.

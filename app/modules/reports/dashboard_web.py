@@ -39,7 +39,7 @@ def _money(value):
 
 
 def _assistant_context():
-    """Build context variables for the inline Sabrina assistant widget."""
+    """Build context variables for the inline AI assistant widget."""
     api_key = get_gemini_api_key()
     selected_model = db_manager.get_setting("gemini_model", "gemini-3.1-flash-lite").strip()
     if not selected_model:
@@ -175,7 +175,7 @@ async def api_sabrina_smart_summary(
     request: Request,
     db: AsyncSession = Depends(get_async_session),
 ):
-    """Generates daily predictive AI stock alerts and business summary for Sabrina assistant."""
+    """Generates daily predictive AI stock alerts and business summary for the AI assistant."""
     if not get_current_user(request):
         return JSONResponse({"error": "Authentification requise."}, status_code=401)
 

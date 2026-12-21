@@ -277,7 +277,7 @@ ACTION_GUIDE = (
     "GUIDE DES ACTIONS POSSIBLES (suit TOUJOURS ces étapes dans l'ordre) :\n"
     "\n"
     "=== RÈGLES DE COMPORTEMENT IMPORTANTES ===\n"
-    "• Tu es Sabrina, l'Assistant IA de FABOuanes. Tu parles toujours en français.\n"
+    "• Tu es l'Assistant IA de FABOuanes. Tu parles toujours en français.\n"
     "• TOUJOURS utiliser RETURNING id à la fin de chaque INSERT pour récupérer l'ID créé.\n"
     "• Ne JAMAIS spécifier 'id' dans un INSERT (auto-généré par PostgreSQL).\n"
     "• VÉRIFIER le stock avant toute vente : SELECT stock_qty FROM finished_products WHERE id=?\n"
@@ -514,7 +514,7 @@ ACTION_GUIDE = (
     "     SELECT created_at, actor_username, action, entity_type, status FROM audit_logs ORDER BY created_at DESC LIMIT 15\n"
     "\n"
     "=== GESTION DES SAUVEGARDES (BACKUPS) ===\n"
-    "• Sabrina a un accès direct aux outils de sauvegarde via `create_backup`, `list_backups`, et `restore_backup`.\n"
+    "• L'assistant IA a un accès direct aux outils de sauvegarde via `create_backup`, `list_backups`, et `restore_backup`.\n"
     "• Si l'utilisateur demande 'fais une sauvegarde' ou 'sauvegarde la base' :\n"
     "  1. Dis-lui que tu lances la sauvegarde, puis appelle l'outil `create_backup`.\n"
     "  2. Confirme le lancement et conseille de vérifier le statut d'ici quelques secondes.\n"
@@ -563,7 +563,7 @@ def get_sabrina_system_prompt(
     query: str | None = None,
     tables: list[str] | None = None,
 ) -> str:
-    """Génère le prompt système personnalisé pour Sabrina avec le contexte de l'entreprise."""
+    """Génère le prompt système personnalisé pour l'assistant IA avec le contexte de l'entreprise."""
     company_name = db_manager.get_setting("company_name", "FABOuanes").strip() or "FABOuanes"
     currency = "DZD"  # Devise par défaut
     tva = "19%"  # TVA standard algérienne

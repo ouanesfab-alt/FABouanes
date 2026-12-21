@@ -23,10 +23,8 @@ def _authenticate_websocket(websocket: WebSocket) -> int | None:
         session = websocket.scope.get("session")
         if isinstance(session, dict) and session.get("user_id"):
             return int(session["user_id"])
-    except Exception:
-        pass
-
-    # 2. Signed fallback auth cookie (with fingerprint binding)
+    except Exception as exc:
+        logger.debug("WebSocket session auth failed: %s", exc)
     cookie_val = websocket.cookies.get(AUTH_COOKIE_NAME)
     if cookie_val:
         try:
@@ -36,8 +34,8 @@ def _authenticate_websocket(websocket: WebSocket) -> int | None:
             uid = read_auth_cookie_value(cookie_val, current_fingerprint=fp)
             if uid:
                 return int(uid)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("WebSocket auth cookie validation failed: %s", exc)
 
     # 3. Authorization Bearer header or ?token= query param
     token = ""
@@ -51,8 +49,8 @@ def _authenticate_websocket(websocket: WebSocket) -> int | None:
             payload = decode_token(token)
             if payload.get("type") == "access" and payload.get("sub"):
                 return int(payload["sub"])
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("WebSocket JWT auth failed: %s", exc)
 
     return None
 
