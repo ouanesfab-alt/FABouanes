@@ -7,6 +7,7 @@ import csv
 import io
 import logging
 from datetime import date
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
@@ -258,8 +259,8 @@ async def export_livre_journal(
         tx_date = str(row.get("tx_date", "") or "")
         tx_ref = str(row.get("tx_ref", "") or "")
         label = str(row.get("label", "") or "")
-        debit_val = float(row.get("debit") or 0.0)
-        credit_val = float(row.get("credit") or 0.0)
+        debit_val = Decimal(str(row.get("debit") or 0))
+        credit_val = Decimal(str(row.get("credit") or 0))
         writer.writerow([tx_date, tx_ref, label, f"{debit_val:.2f}", f"{credit_val:.2f}"])
 
     output.seek(0)
@@ -299,12 +300,12 @@ async def export_marge_brute(
     rows = await service.get_marge_brute_data()
 
     for r in rows:
-        qty = float(r["total_qty"])
-        rev = float(r["total_revenue"])
-        unit_cost = float(r["avg_cost"] or 0)
+        qty = Decimal(str(r["total_qty"] or 0))
+        rev = Decimal(str(r["total_revenue"] or 0))
+        unit_cost = Decimal(str(r["avg_cost"] or 0))
         cogs = qty * unit_cost
         margin = rev - cogs
-        margin_pct = (margin / rev * 100.0) if rev > 0 else 0.0
+        margin_pct = (margin / rev * Decimal("100")) if rev > Decimal("0") else Decimal("0")
 
         writer.writerow(
             [

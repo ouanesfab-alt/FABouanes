@@ -47,7 +47,8 @@ async def handle_production(
             db_recipe = recipe_res.scalar_one_or_none()
 
             recipe_lines = []
-            total_cost = 0.0
+            quantity_dec = Decimal(str(quantity))
+            total_cost = Decimal("0")
 
             if db_recipe:
                 # Fetch recipe ingredients
@@ -56,9 +57,9 @@ async def handle_production(
                 )
                 recipe_items = items_res.scalars().all()
 
-                needed_stock = defaultdict(float)
+                needed_stock: dict[int, Decimal] = defaultdict(lambda: Decimal("0"))
                 for item in recipe_items:
-                    needed_stock[item.raw_material_id] += float(item.quantity) * quantity
+                    needed_stock[item.raw_material_id] += Decimal(str(item.quantity or 0)) * quantity_dec
 
                 materials_cache = {}
                 for raw_id, total_needed in needed_stock.items():
@@ -67,25 +68,26 @@ async def handle_production(
                     if not material:
                         return {"error": f"Matière première ID {raw_id} introuvable dans la recette."}
                     current_stock = getattr(material, "stock_qty", None)
-                    if current_stock is not None and float(current_stock) < total_needed:
+                    if current_stock is not None and Decimal(str(current_stock)) < total_needed:
                         return {
                             "error": (
                                 f"Stock insuffisant pour {material.name} : "
-                                f"{float(current_stock):.2f} kg disponibles, "
-                                f"{total_needed:.2f} kg requis pour produire {quantity} unités."
+                                f"{Decimal(str(current_stock)):.2f} kg disponibles, "
+                                f"{total_needed:.2f} kg requis pour produire {quantity_dec} unités."
                             )
                         }
                     materials_cache[raw_id] = material
 
                 for item in recipe_items:
                     material = materials_cache[item.raw_material_id]
-                    req_qty = float(item.quantity) * quantity
-                    line_cost = req_qty * float(material.avg_cost)
+                    req_qty = Decimal(str(item.quantity or 0)) * quantity_dec
+                    unit_cost_dec = Decimal(str(material.avg_cost or 0))
+                    line_cost = req_qty * unit_cost_dec
                     recipe_lines.append(
                         {
                             "material": material,
                             "qty": req_qty,
-                            "unit_cost": float(material.avg_cost),
+                            "unit_cost": unit_cost_dec,
                             "line_cost": line_cost,
                         }
                     )
@@ -94,9 +96,9 @@ async def handle_production(
             # 3. Create the batch
             batch = ProductionBatch(
                 finished_product_id=finished_product_id,
-                output_quantity=Decimal(str(quantity)),
-                production_cost=Decimal(str(total_cost)),
-                unit_cost=Decimal(str(total_cost / quantity if quantity > 0 else 0.0)),
+                output_quantity=quantity_dec,
+                production_cost=total_cost,
+                unit_cost=(total_cost / quantity_dec) if quantity_dec > Decimal("0") else Decimal("0"),
                 production_date=datetime.date.today(),
                 notes=notes,
             )
@@ -109,9 +111,9 @@ async def handle_production(
                 item = ProductionBatchItem(
                     batch_id=batch_id,
                     raw_material_id=line["material"].id,
-                    quantity=Decimal(str(line["qty"])),
-                    unit_cost_snapshot=Decimal(str(line["unit_cost"])),
-                    line_cost=Decimal(str(line["line_cost"])),
+                    quantity=line["qty"],
+                    unit_cost_snapshot=line["unit_cost"],
+                    line_cost=line["line_cost"],
                 )
                 session.add(item)
                 # Deduct from raw material stock and record movement
@@ -127,7 +129,7 @@ async def handle_production(
             # 5. Add finished product to stock and record movement
             await stock_service.apply_finished_production(
                 product={"id": finished_product_id},
-                output_qty=quantity,
+                output_qty=quantity_dec,
                 total_cost=total_cost,
                 reference_id=batch_id,
                 db=session,

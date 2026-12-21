@@ -131,9 +131,9 @@ class CatalogService:
             v = raw_velocities.get(rm.id, 0.0)
             item["days_left"] = int(round(float(rm.stock_qty) / v)) if v > 0.001 else None
 
-            # Proactive alerts
-            threshold = float(rm.threshold_qty or rm.alert_threshold or 0)
-            is_below_threshold = float(rm.stock_qty) <= threshold
+            # Proactive alerts (Decimal comparison for exact stock threshold checks)
+            threshold_dec = Decimal(str(rm.threshold_qty or rm.alert_threshold or 0))
+            is_below_threshold = Decimal(str(rm.stock_qty or 0)) <= threshold_dec
 
             item["is_low"] = is_below_threshold or (item["days_left"] is not None and item["days_left"] <= 7)
             if item["is_low"]:

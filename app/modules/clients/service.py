@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from decimal import Decimal
 import json
 import math
 import os
@@ -311,7 +312,8 @@ class ClientService:
                 else str(client.created_at or "")
             )
 
-            if float(client.opening_credit) > 0:
+            opening_dec = Decimal(str(client.opening_credit or 0))
+            if opening_dec > Decimal("0"):
                 timeline.append(
                     {
                         "row_id": None,
@@ -319,7 +321,7 @@ class ClientService:
                         "sort_sequence": 0,
                         "event_date": created_at_str[:10],
                         "designation": "Credit initial (reprise Excel)",
-                        "purchase_amount": float(client.opening_credit),
+                        "purchase_amount": float(opening_dec),
                         "payment_amount": 0.0,
                         "event_type": "opening",
                     }
@@ -352,33 +354,53 @@ class ClientService:
                 )
             )
 
-            running = 0.0
+            running_dec = Decimal("0")
             for item in timeline:
-                running += float(item.get("purchase_amount", 0) or 0)
-                running -= float(item.get("payment_amount", 0) or 0)
-                item["running_balance"] = running
+                running_dec += Decimal(str(item.get("purchase_amount", 0) or 0))
+                running_dec -= Decimal(str(item.get("payment_amount", 0) or 0))
+                item["running_balance"] = float(running_dec)
 
-            total_sales = sum(
-                float(item["purchase_amount"])
-                for item in timeline
-                if item["event_type"] in ("sale_finished", "sale_raw")
+            total_sales_dec = sum(
+                (
+                    Decimal(str(item["purchase_amount"] or 0))
+                    for item in timeline
+                    if item["event_type"] in ("sale_finished", "sale_raw")
+                ),
+                Decimal("0"),
             )
-            total_credit_sales = sum(
-                float(item["purchase_amount"])
-                for item in timeline
-                if item["event_type"] in ("sale_finished", "sale_raw")
-                and str(item.get("sale_type") or "").lower() == "credit"
+            total_credit_sales_dec = sum(
+                (
+                    Decimal(str(item["purchase_amount"] or 0))
+                    for item in timeline
+                    if item["event_type"] in ("sale_finished", "sale_raw")
+                    and str(item.get("sale_type") or "").lower() == "credit"
+                ),
+                Decimal("0"),
             )
-            total_advance = sum(float(item["purchase_amount"]) for item in timeline if item["event_type"] == "advance")
-            total_paid = sum(float(item["payment_amount"]) for item in timeline if item["event_type"] == "payment")
+            total_advance_dec = sum(
+                (
+                    Decimal(str(item["purchase_amount"] or 0))
+                    for item in timeline
+                    if item["event_type"] == "advance"
+                ),
+                Decimal("0"),
+            )
+            total_paid_dec = sum(
+                (
+                    Decimal(str(item["payment_amount"] or 0))
+                    for item in timeline
+                    if item["event_type"] == "payment"
+                ),
+                Decimal("0"),
+            )
 
             stats = {
-                "opening_credit": float(client.opening_credit),
-                "total_sales": total_sales,
-                "credit_sales_total": float(client.opening_credit) + total_credit_sales,
-                "total_paid": total_paid,
-                "total_advance": total_advance,
-                "current_balance": running,
+                "opening_credit": float(opening_dec),
+                "total_sales": float(total_sales_dec),
+                "credit_sales_total": float(opening_dec + total_credit_sales_dec),
+                "total_paid": float(total_paid_dec),
+                "total_advance": float(total_advance_dec),
+                "current_balance": float(running_dec),
             }
 
             # Convert client to dict for template compatibility
@@ -397,7 +419,7 @@ class ClientService:
                 "client": client_dict,
                 "timeline": timeline,
                 "stats": stats,
-                "client_balance": running,
+                "client_balance": float(running_dec),
             }
 
         return await async_cached_result(("client_detail", int(client_id)), _load, ttl_seconds=30.0)
