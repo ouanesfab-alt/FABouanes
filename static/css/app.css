@@ -935,7 +935,6 @@ textarea:focus {
 .table-responsive {
   overflow: auto !important;
   position: relative !important;
-  overscroll-behavior: contain !important;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -4660,14 +4659,12 @@ html[data-nav="vertical"] body.desktop-app .app-content {
   box-sizing: border-box !important;
 }
 
-html[data-nav="vertical"] body.desktop-app .app-content .table-responsive:not([style*="max-height"]),
+html[data-nav="vertical"] body.desktop-app .app-content .table-responsive,
 html[data-nav="vertical"] body.desktop-app .contacts-table-wrap,
 html[data-nav="vertical"] body.desktop-app .transactions-table-wrap,
 html[data-nav="vertical"] body.desktop-app .catalog-table-wrap,
 html[data-nav="vertical"] body.desktop-app .production-table-wrap {
-  max-height: max(320px, calc(100vh - 270px)) !important;
-  overflow-y: auto !important;
-  overscroll-behavior: contain !important;
+  max-height: none !important;
 }
 
 .pwa-banner.show {
@@ -4846,7 +4843,7 @@ textarea,
 .modal-body,
 .chat-area {
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
 }
 
 .rpt-chart-card,
