@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
+from decimal import Decimal
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.async_db import get_async_sessionmaker
+from app.core.model_utils import _now
 from app.core.models import FinishedProduct, RawMaterial, StockAlert
+from app.core.uow import unit_of_work
 from app.infra.websockets import manager
 
 logger = logging.getLogger("fabouanes.alerts")
@@ -58,12 +61,8 @@ async def broadcast_overdue_alerts(db: AsyncSession | None = None) -> int:
     Retourne le nombre de clients en retard détectés.
     Appelé quotidiennement par le scheduler.
     """
-    if db is None:
-        async with get_async_sessionmaker()() as session:
-            res = await _broadcast_overdue_alerts_impl(session)
-            await session.commit()
-            return res
-    return await _broadcast_overdue_alerts_impl(db)
+    async with unit_of_work(db) as session:
+        return await _broadcast_overdue_alerts_impl(session)
 
 
 async def _broadcast_overdue_alerts_impl(db: AsyncSession) -> int:
@@ -99,12 +98,8 @@ async def _broadcast_overdue_alerts_impl(db: AsyncSession) -> int:
 
 async def check_stock_alerts(db: AsyncSession | None = None) -> None:
     """Vérifie le stock de matières premières et de produits finis par rapport au seuil."""
-    if db is None:
-        async with get_async_sessionmaker()() as session:
-            await _check_stock_alerts_impl(session)
-            await session.commit()
-            return
-    await _check_stock_alerts_impl(db)
+    async with unit_of_work(db) as session:
+        await _check_stock_alerts_impl(session)
 
 
 async def _check_stock_alerts_impl(db: AsyncSession) -> None:
@@ -144,8 +139,8 @@ async def _trigger_alert(
     product_type: str,
     product_id: int,
     name: str,
-    current_qty: float,
-    threshold_qty: float,
+    current_qty: Decimal | float,
+    threshold_qty: Decimal | float,
     active_alerts: set[tuple[str, int]] | None = None,
     *,
     db: AsyncSession,
@@ -176,7 +171,7 @@ async def _trigger_alert(
         product_name=name,
         current_qty=current_qty,
         threshold_qty=threshold_qty,
-        triggered_at=datetime.now(),
+        triggered_at=_now(),
     )
     db.add(new_alert)
     # Update the cache so subsequent calls in the same batch won't re-trigger

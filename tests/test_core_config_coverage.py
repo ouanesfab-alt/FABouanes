@@ -32,16 +32,6 @@ def test_default_data_dir_posix_xdg(tmp_path):
         assert d is not None
 
 
-
-
-
-
-
-
-
-
-
-
 def test_ensure_env_file_exists_copy_example(tmp_path):
     base_dir = tmp_path / "app_base"
     base_dir.mkdir()
@@ -86,9 +76,10 @@ def test_settings_missing_secret_key_raises_runtime_error(tmp_path):
     app_data.mkdir()
 
     with mock.patch.dict(os.environ, {"PYTEST_CURRENT_TEST": "", "FAB_TESTING": "0"}), \
-         mock.patch("pathlib.Path.write_text", side_effect=OSError("Permission denied")):
-        with pytest.raises(RuntimeError, match="SECRET_KEY est obligatoire"):
-            Settings(app_data_dir=app_data, secret_key="")
+         mock.patch("pathlib.Path.write_text", side_effect=OSError("Permission denied")), \
+         pytest.warns(UserWarning, match="Permission denied"), \
+         pytest.raises(RuntimeError, match="SECRET_KEY est obligatoire"):
+        Settings(app_data_dir=app_data, secret_key="")
 
 
 def test_settings_invalid_admin_password_raises(tmp_path):

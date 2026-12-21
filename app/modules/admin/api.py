@@ -89,7 +89,6 @@ async def api_create_user(request: Request, db: AsyncSession = Depends(get_async
 
     result = await create_user_account(username, password, role, db=db)
     if result.get("ok"):
-        await db.commit()
         return APIResponse.success(message="Utilisateur créé avec succès.")
     return APIResponse.error(message=result.get("message", "Erreur lors de la création."))
 
@@ -107,10 +106,7 @@ async def api_update_user(request: Request, user_id: int, db: AsyncSession = Dep
     is_active = bool(data.get("is_active", True))
     new_password = data.get("new_password", "").strip()
 
-    result = await update_user_account(user_id, role, is_active, new_password, db=db)
-    if result.get("ok"):
-        await db.commit()
-    return result
+    return await update_user_account(user_id, role, is_active, new_password, db=db)
 
 
 @router.delete("/users/{user_id}")
@@ -121,10 +117,7 @@ async def api_delete_user(request: Request, user_id: int, db: AsyncSession = Dep
     if current_user.get("id") == user_id:
         return {"ok": False, "message": "Vous ne pouvez pas supprimer votre propre compte en cours d'utilisation."}
 
-    result = await delete_user_account(user_id, db=db)
-    if result.get("ok"):
-        await db.commit()
-    return result
+    return await delete_user_account(user_id, db=db)
 
 
 @router.post("/users/{user_id}/unlock")
@@ -230,10 +223,7 @@ async def api_upload_and_restore_backup(request: Request, file: UploadFile = Fil
 @router.post("/backups")
 async def api_trigger_backup(request: Request, db: AsyncSession = Depends(get_async_session)):
     enforce_permission(request, PERMISSION_SETTINGS_MANAGE)
-    result = await create_manual_backup(db=db)
-    if result.get("ok"):
-        await db.commit()
-    return result
+    return await create_manual_backup(db=db)
 
 
 @router.put("/backups/restore")
@@ -262,10 +252,7 @@ async def api_save_backup_settings(request: Request, db: AsyncSession = Depends(
         logger.warning("api_save_backup_settings invalid JSON: %s", exc)
         raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.")
 
-    result = await save_backup_settings_from_form(data, db=db)
-    if result.get("ok"):
-        await db.commit()
-    return result
+    return await save_backup_settings_from_form(data, db=db)
 
 
 # ==========================================
