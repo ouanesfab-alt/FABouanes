@@ -82,7 +82,7 @@ async def test_run_assistant_agent_no_tool_call():
     }
 
     with patch("app.modules.assistant.service.call_gemini_api", new_callable=AsyncMock) as mock_call:
-        with patch("app.core.db_helpers.db_manager.get_setting", return_value="gemini-3.1-flash-lite"):
+        with patch("app.core.database.db_manager.get_setting", return_value="gemini-3.1-flash-lite"):
             mock_call.return_value = mock_response
             result = await run_assistant_agent([], "fake_api_key")
             assert result == "Bonjour ! Comment puis-je vous aider ?"
@@ -95,7 +95,7 @@ def test_dry_run_sql_preview():
 
 
 def test_dry_run_sql_uses_write_guard():
-    with patch("app.core.db_helpers.db_manager.db_transaction") as mock_tx:
+    with patch("app.core.database.db_manager.db_transaction") as mock_tx:
         res = dry_run_sql("DROP TABLE clients")
         assert "refus" in res.lower()
         mock_tx.assert_not_called()

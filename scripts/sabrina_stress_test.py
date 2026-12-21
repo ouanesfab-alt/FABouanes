@@ -25,7 +25,7 @@ sys.path.insert(0, PROJECT_ROOT)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("sabrina.stresstest_advanced")
 
-from app.core.db_helpers import db_manager
+from app.core.database import db_manager
 from app.modules.assistant.service import (
     run_assistant_agent_generator,
     get_gemini_api_key,

@@ -13,7 +13,7 @@ from app.api.deps import validate_refresh_token
 from app.core.rate_limit_store import _RedisRateLimitStore
 
 
-@patch("app.core.db_helpers.execute_db")
+@patch("app.core.database.execute_db")
 def test_create_refresh_token_stores_in_db(mock_execute):
     token = create_refresh_token(user_id=123)
     assert isinstance(token, str)
@@ -24,8 +24,8 @@ def test_create_refresh_token_stores_in_db(mock_execute):
     assert args[1][2] == token[-8:]  # token_hint
 
 
-@patch("app.core.db_helpers.execute_db")
-@patch("app.core.db_helpers.query_db")
+@patch("app.core.database.execute_db")
+@patch("app.core.database.query_db")
 def test_validate_mobile_refresh_token_success(mock_query, mock_execute):
     token = create_refresh_token(user_id=123)
     
@@ -43,8 +43,8 @@ def test_validate_mobile_refresh_token_success(mock_query, mock_execute):
     )
 
 
-@patch("app.core.db_helpers.execute_db")
-@patch("app.core.db_helpers.query_db")
+@patch("app.core.database.execute_db")
+@patch("app.core.database.query_db")
 def test_validate_mobile_refresh_token_replay_attack(mock_query, mock_execute):
     token = create_refresh_token(user_id=123)
     

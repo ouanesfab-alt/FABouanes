@@ -222,8 +222,8 @@ def test_get_tool_confirmation_messages(mock_dry_run):
 # 2. Tests memory.py
 # =============================================================================
 
-@patch("app.core.db_helpers.db_manager.execute_db")
-@patch("app.core.db_helpers.db_manager.query_db")
+@patch("app.core.database.db_manager.execute_db")
+@patch("app.core.database.db_manager.query_db")
 def test_remember_success(mock_query, mock_execute):
     # Mocking: No duplicates found, insert returns id 10
     mock_query.return_value = []
@@ -240,7 +240,7 @@ def test_remember_empty():
     assert "vide" in res["error"]
 
 
-@patch("app.core.db_helpers.db_manager.query_db")
+@patch("app.core.database.db_manager.query_db")
 def test_remember_duplicate(mock_query):
     # Mocking: Duplicate search returns an existing id 42
     mock_query.return_value = [[42]]
@@ -249,7 +249,7 @@ def test_remember_duplicate(mock_query):
     assert "mémoire #42" in res.get("message")
 
 
-@patch("app.core.db_helpers.db_manager.query_db")
+@patch("app.core.database.db_manager.query_db")
 def test_remember_exception(mock_query):
     mock_query.side_effect = Exception("DB Connection timeout")
     res = remember("Des souvenirs perdus...")
@@ -257,7 +257,7 @@ def test_remember_exception(mock_query):
     assert "DB Connection timeout" in res["error"]
 
 
-@patch("app.core.db_helpers.db_manager.query_db")
+@patch("app.core.database.db_manager.query_db")
 def test_recall_empty_query(mock_query):
     mock_query.return_value = [
         {"id": 1, "category": "preference", "content": "Préfère Outfit", "source": "user", "relevance_score": 1, "created_at": "2026-07-01"}
@@ -268,7 +268,7 @@ def test_recall_empty_query(mock_query):
     assert res.get("memories")[0]["content"] == "Préfère Outfit"
 
 
-@patch("app.core.db_helpers.db_manager.query_db")
+@patch("app.core.database.db_manager.query_db")
 def test_recall_with_query(mock_query):
     mock_query.return_value = [
         {"id": 2, "category": "rule", "content": "TVA à 19%", "source": "system", "relevance_score": 2, "created_at": "2026-07-02"}
@@ -278,7 +278,7 @@ def test_recall_with_query(mock_query):
     assert res.get("memories")[0]["content"] == "TVA à 19%"
 
 
-@patch("app.core.db_helpers.db_manager.query_db")
+@patch("app.core.database.db_manager.query_db")
 def test_recall_tuples_resilience(mock_query):
     # Simulates DB returning list of raw tuples instead of dictionaries
     mock_query.return_value = [
@@ -292,7 +292,7 @@ def test_recall_tuples_resilience(mock_query):
     assert mem["content"] == "Arrondir à 2 décimales"
 
 
-@patch("app.core.db_helpers.db_manager.query_db")
+@patch("app.core.database.db_manager.query_db")
 def test_recall_exception(mock_query):
     mock_query.side_effect = Exception("FTS index corrupt")
     res = recall("something")
@@ -300,7 +300,7 @@ def test_recall_exception(mock_query):
     assert "FTS index corrupt" in res["error"]
 
 
-@patch("app.core.db_helpers.db_manager.execute_db")
+@patch("app.core.database.db_manager.execute_db")
 def test_forget_success(mock_execute):
     mock_execute.return_value = 50
     res = forget(50)
@@ -308,7 +308,7 @@ def test_forget_success(mock_execute):
     assert "supprimé" in res.get("message")
 
 
-@patch("app.core.db_helpers.db_manager.execute_db")
+@patch("app.core.database.db_manager.execute_db")
 def test_forget_not_found(mock_execute):
     mock_execute.return_value = 0
     res = forget(999)
@@ -316,7 +316,7 @@ def test_forget_not_found(mock_execute):
     assert "introuvable" in res["error"]
 
 
-@patch("app.core.db_helpers.db_manager.execute_db")
+@patch("app.core.database.db_manager.execute_db")
 def test_forget_exception(mock_execute):
     mock_execute.side_effect = Exception("Lock wait timeout")
     res = forget(12)
@@ -324,7 +324,7 @@ def test_forget_exception(mock_execute):
     assert "Lock wait timeout" in res["error"]
 
 
-@patch("app.core.db_helpers.db_manager.query_db")
+@patch("app.core.database.db_manager.query_db")
 def test_get_context_memories_formatted(mock_query):
     # Mocking database to return memories across different categories
     mock_query.return_value = [
@@ -343,14 +343,14 @@ def test_get_context_memories_formatted(mock_query):
     assert "💡 [unknown_cat] Souvenir divers" in ctx
 
 
-@patch("app.core.db_helpers.db_manager.query_db")
+@patch("app.core.database.db_manager.query_db")
 def test_get_context_memories_empty(mock_query):
     mock_query.return_value = []
     ctx = get_context_memories()
     assert ctx == ""
 
 
-@patch("app.core.db_helpers.db_manager.query_db")
+@patch("app.core.database.db_manager.query_db")
 def test_get_context_memories_exception(mock_query):
     mock_query.side_effect = Exception("DB Offline")
     ctx = get_context_memories()

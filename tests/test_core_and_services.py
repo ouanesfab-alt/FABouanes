@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 from unittest import mock
 
-from app.core.db_helpers.manager import DatabaseManager
+from app.core.database import DatabaseManager
 from app.core.exceptions import NotFoundError, ConflictError
 from app.modules.sales.commands import SalesCommands
 from app.modules.sales.schemas import SaleFormSchema, SaleLineSchema

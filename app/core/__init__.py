@@ -1,14 +1,7 @@
-import sys
-from app.core import database as _db
-from app.core.config import settings
-import app.web.exception_handlers as _eh
+"""Noyau transverse FABOuanes (config, BDD, UoW, sécurité, observabilité).
 
-sys.modules.setdefault("app.core.db_helpers", _db)
-sys.modules.setdefault("app.core.db_helpers.manager", _db)
-sys.modules.setdefault("app.core.db_helpers.execute", _db)
-sys.modules.setdefault("app.core.db_helpers.query", _db)
-setattr(sys.modules[__name__], "db_helpers", _db)
+Ce package reste volontairement léger et sans effet de bord à l'import :
+aucun import montant vers `app.web` / `app.modules` ni patch `sys.modules`.
+"""
 
-sys.modules.setdefault("app.core.exception_handlers", _eh)
-
-__all__ = ["settings"]
+__all__: list[str] = []

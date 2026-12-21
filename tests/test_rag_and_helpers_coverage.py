@@ -10,7 +10,7 @@ from app.modules.assistant.rag import (
     get_pdf_text_chunks,
     update_pdf_index
 )
-from app.core.db_helpers.manager import DatabaseManager
+from app.core.database import DatabaseManager
 
 @pytest.mark.asyncio
 async def test_search_vector_manual_no_key():
@@ -20,7 +20,7 @@ async def test_search_vector_manual_no_key():
 @pytest.mark.asyncio
 async def test_search_vector_manual_mock_key():
     with patch("app.modules.assistant.rag.get_embedding", return_value=[0.1]*1536):
-        with patch("app.core.db_helpers.query_db", return_value=[{"item_id": 101, "score": 0.95}]):
+        with patch("app.core.database.query_db", return_value=[{"item_id": 101, "score": 0.95}]):
             res = await search_vector_manual("vente", "fake_key", limit=2)
             assert isinstance(res, list)
 

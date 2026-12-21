@@ -11,7 +11,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE_DIR))
 
-from app.core.db_helpers import db_manager
+from app.core.database import db_manager
 
 ALL_BUSINESS_TABLES = [
     # Transactions & Operations

@@ -281,7 +281,7 @@ async def ensure_raw_material(client: FABClient) -> Optional[int]:
         "threshold_qty": "500",
     })
     if r.status_code in (200, 302, 303):
-        from app.core.db_helpers import query_db
+        from app.core.database import query_db
         rows = query_db("SELECT id FROM raw_materials WHERE name='Orge HTTP Test' ORDER BY id DESC LIMIT 1")
         if rows:
             _state["raw_id"] = rows[0]["id"]
@@ -305,7 +305,7 @@ async def ensure_finished_product(client: FABClient) -> Optional[int]:
         "threshold_qty": "100",
     })
     if r.status_code in (200, 302, 303):
-        from app.core.db_helpers import query_db
+        from app.core.database import query_db
         rows = query_db("SELECT id FROM finished_products WHERE name='Aliment HTTP Test' ORDER BY id DESC LIMIT 1")
         if rows:
             _state["prod_id"] = rows[0]["id"]
@@ -326,7 +326,7 @@ async def ensure_client(client: FABClient) -> Optional[int]:
         "opening_credit": "0",
     })
     if r.status_code in (200, 302, 303):
-        from app.core.db_helpers import query_db
+        from app.core.database import query_db
         rows = query_db("SELECT id FROM clients WHERE name='Client HTTP Test' ORDER BY id DESC LIMIT 1")
         if rows:
             _state["client_id"] = rows[0]["id"]
@@ -346,7 +346,7 @@ async def ensure_supplier(client: FABClient) -> Optional[int]:
         "notes": "Fournisseur de stress test HTTP",
     })
     if r.status_code in (200, 302, 303):
-        from app.core.db_helpers import query_db
+        from app.core.database import query_db
         rows = query_db("SELECT id FROM suppliers WHERE name='Fournisseur HTTP Test' ORDER BY id DESC LIMIT 1")
         if rows:
             _state["supplier_id"] = rows[0]["id"]
@@ -558,7 +558,7 @@ async def test_module4_sales(client: FABClient, report: TestReport, repeat: int)
                     "/sales", report=report)
 
         # PDF BL
-        from app.core.db_helpers import query_db
+        from app.core.database import query_db
         docs = query_db("SELECT id FROM sale_documents ORDER BY id DESC LIMIT 1")
         if docs:
             doc_id = docs[0]["id"]
@@ -602,7 +602,7 @@ async def test_module5_purchases(client: FABClient, report: TestReport, repeat: 
                     "/purchases", report=report)
 
         # PDF BR
-        from app.core.db_helpers import query_db
+        from app.core.database import query_db
         docs = query_db("SELECT id FROM purchase_documents ORDER BY id DESC LIMIT 1")
         if docs:
             doc_id = docs[0]["id"]
@@ -704,7 +704,7 @@ async def test_module7_expenses(client: FABClient, report: TestReport, repeat: i
                     report=report)
 
         # Modifier la dernière dépense créée
-        from app.core.db_helpers import query_db
+        from app.core.database import query_db
         rows = query_db(
             "SELECT id FROM expenses WHERE description LIKE '%stress test%' ORDER BY id DESC LIMIT 1"
         )
@@ -784,7 +784,7 @@ async def test_module9_production(client: FABClient, report: TestReport, repeat:
                             report=report)
 
             # Suppression du dernier lot créé (test rollback stocks)
-            from app.core.db_helpers import query_db
+            from app.core.database import query_db
             batches = query_db(
                 "SELECT id FROM production_batches WHERE notes LIKE '%stress test%' ORDER BY id DESC LIMIT 1"
             )
@@ -1024,7 +1024,7 @@ async def test_module15_admin(client: FABClient, report: TestReport, repeat: int
 async def cleanup():
     """Supprime toutes les données de test de la base de données."""
     logger.info("\n🧹 Nettoyage des données de test...")
-    from app.core.db_helpers import execute_db
+    from app.core.database import execute_db
     deletes = [
         "DELETE FROM supplier_payments WHERE notes LIKE '%stress test%'",
         "DELETE FROM payments WHERE notes LIKE '%stress test%' OR notes LIKE '%Stress%'",

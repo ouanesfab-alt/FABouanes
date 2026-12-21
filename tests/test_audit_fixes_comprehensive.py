@@ -42,7 +42,7 @@ def test_mobile_permissions_dependency():
     dep = require_mobile_permission(PERMISSION_USERS_MANAGE)
 
     # Admin has users.manage
-    with patch("app.core.db_helpers.query_db") as mock_query:
+    with patch("app.core.database.query_db") as mock_query:
         mock_query.return_value = {"id": 1, "role": "admin", "is_active": True}
         res = dep(user_id=1)
         assert res["id"] == 1
@@ -86,12 +86,12 @@ async def test_offline_purchase_permission_error_not_saved_as_500():
 def test_atomic_refresh_token_rotation():
     from app.core.jwt_auth import create_refresh_token, rotate_mobile_refresh_token
 
-    with patch("app.core.db_helpers.execute_db"):
+    with patch("app.core.database.execute_db"):
         token = create_refresh_token(user_id=10)
 
-    with patch("app.core.db_helpers.db_manager.db_transaction") as mock_tx:
-        with patch("app.core.db_helpers.execute_db") as mock_exec:
-            with patch("app.core.db_helpers.query_db") as mock_query:
+    with patch("app.core.database.db_manager.db_transaction") as mock_tx:
+        with patch("app.core.database.execute_db") as mock_exec:
+            with patch("app.core.database.query_db") as mock_query:
                 # 1st query: api_refresh_tokens lookup
                 # 2nd query: users lookup in validate_mobile_refresh_token
                 # 3rd query: users lookup in rotate_mobile_refresh_token

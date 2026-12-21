@@ -1216,10 +1216,3 @@ def healthcheck() -> bool:
         logger.error("Database healthcheck failed: %s", e)
         return False
 
-
-# Compatibility aliases for legacy tests
-sys.modules.setdefault("app.core.db_helpers", sys.modules[__name__])
-sys.modules.setdefault("app.core.db_helpers.manager", sys.modules[__name__])
-sys.modules.setdefault("app.core.db_helpers.execute", sys.modules[__name__])
-sys.modules.setdefault("app.core.db_helpers.query", sys.modules[__name__])
-

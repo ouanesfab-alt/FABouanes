@@ -476,7 +476,7 @@ async def test_handle_admin():
         assert res["success"] is True
 
     # 8. update_setting
-    with patch("app.core.db_helpers.db_manager.set_setting") as mock_set:
+    with patch("app.core.database.db_manager.set_setting") as mock_set:
         res = await handle_admin("update_setting", {"key": "k", "value": "v"}, session_maker, user_role="admin")
         assert res["success"] is True
         mock_set.assert_called_once_with("k", "v")

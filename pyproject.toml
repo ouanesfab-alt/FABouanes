@@ -91,15 +91,6 @@ omit = [
   "app/infra/printing/*",
   "app/utils/mobile_connect.py",
   "app/utils/tool_pages.py",
-  # Fichiers d'infrastructure
-  "app/core/idempotency.py",
-  "app/core/observability.py",
-  "app/core/logging.py",
-  "app/core/timeout_middleware.py",
-  "app/core/auth_cookie.py",
-  "app/core/model_utils.py",
-  "app/core/request_state.py",
-  "app/core/events.py",
 ]
 
 [tool.setuptools.packages.find]

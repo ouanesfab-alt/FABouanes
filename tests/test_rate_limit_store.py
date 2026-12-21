@@ -45,8 +45,8 @@ def test_in_memory_lockout_backoff():
 
 def test_db_rate_limit_store():
     # Mock execute_db and query_db to test _DbRateLimitStore without database dependency
-    with mock.patch("app.core.db_helpers.execute_db") as mock_execute, \
-         mock.patch("app.core.db_helpers.query_db") as mock_query:
+    with mock.patch("app.core.database.execute_db") as mock_execute, \
+         mock.patch("app.core.database.query_db") as mock_query:
         
         mock_query.return_value = {"cnt": 2}
         

@@ -98,7 +98,7 @@ os.environ.setdefault("FAB_DISABLE_BACKGROUND_JOBS", "1")
 
 # ── 3. Configuration des Mocks Database (DBAPI) et CompatRow ─────────────────
 from werkzeug.security import generate_password_hash
-from app.core.db_helpers import CompatRow
+from app.core.database import CompatRow
 
 def mock_dbapi_rows_for_sql(sql: str, params: tuple | dict = (), *args, **kwargs):
     q = sql.lower()
@@ -453,9 +453,9 @@ class MockDBConnection:
 mock_conn = MockDBConnection()
 
 # ── 4. Patchs des modules de base de données ─────────────────────────────────
-import app.core.db_helpers
-app.core.db_helpers.db_manager.connect_database = MagicMock(return_value=mock_conn)
-app.core.db_helpers.pool_manager.connect_database = MagicMock(return_value=mock_conn)
+import app.core.database
+app.core.database.db_manager.connect_database = MagicMock(return_value=mock_conn)
+app.core.database.pool_manager.connect_database = MagicMock(return_value=mock_conn)
 
 import app.core.database
 app.core.database.bootstrap_and_migrate = MagicMock()
@@ -1071,7 +1071,7 @@ class TestCriticalServiceIntegrity:
 
     def test_validate_identifier_blocks_sql_injection(self):
         """Vérifie que validate_identifier bloque les noms de tables malformés."""
-        from app.core.db_helpers import validate_identifier
+        from app.core.database import validate_identifier
         # Identifiants valides
         validate_identifier("users")
         validate_identifier("raw_materials")

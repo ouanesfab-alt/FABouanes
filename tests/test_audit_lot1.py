@@ -10,7 +10,7 @@ from app.core.jwt_auth import create_refresh_token
 @pytest.mark.asyncio
 async def test_refresh_token_db_failure_raises_500():
     """Verify that if api_refresh_tokens DB insertion fails, no token is returned and 500 is raised (Lot 1.2)."""
-    with patch("app.core.db_helpers.execute_db", side_effect=Exception("DB write failure")):
+    with patch("app.core.database.execute_db", side_effect=Exception("DB write failure")):
         with pytest.raises(HTTPException) as exc_info:
             create_refresh_token(user_id=9999)
         assert exc_info.value.status_code == 500
