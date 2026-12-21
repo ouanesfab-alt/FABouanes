@@ -147,12 +147,13 @@
     </div>
   </div>
 
-  {% set total_achat = 0.0 %}
-  {% set total_verse = 0.0 %}
+  {% set totals = namespace(achat=0.0, verse=0.0) %}
   {% for r in row.history_rows %}
-    {% set total_achat = total_achat + (r.montant_achat|float) %}
-    {% set total_verse = total_verse + (r.montant_verse|float) %}
+    {% set totals.achat = totals.achat + (r.montant_achat|float) %}
+    {% set totals.verse = totals.verse + (r.montant_verse|float) %}
   {% endfor %}
+  {% set total_achat = totals.achat %}
+  {% set total_verse = totals.verse %}
   {% set solde_final = row.opening_credit %}
 
   <div class="stat-grid">

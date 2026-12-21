@@ -422,7 +422,7 @@
   // Open single client iframe preview
   function openClientPreview(token, index) {
     const iframe = document.getElementById('previewClientIframe');
-    iframe.src = '/contacts/clients/import/preview-client?token=' + token + '&index=' + index;
+    iframe.src = '/contacts/clients/import/preview-client?token=' + encodeURIComponent(token) + '&index=' + encodeURIComponent(index);
     const modal = new bootstrap.Modal(document.getElementById('previewClientModal'));
     modal.show();
   }
@@ -549,9 +549,15 @@
     document.getElementById('miniProgressSubtitle').innerText = subtitle;
   }
 
+  // Track clicked submit button for WebViews where e.submitter can be null
+  let lastClickedAction = '';
+  document.querySelectorAll('#importForm button[type="submit"][name="action"]').forEach(btn => {
+    btn.addEventListener('click', () => { lastClickedAction = btn.value || ''; });
+  });
+
   // AJAX file-by-file upload or preview flow
   document.getElementById('importForm').addEventListener('submit', function(e) {
-    const action = e.submitter ? e.submitter.value : '';
+    const action = (e.submitter && e.submitter.value) || lastClickedAction || '';
     if (action !== 'import' && action !== 'preview') return;
 
     e.preventDefault();
@@ -595,9 +601,17 @@
         }
 
         if (completed >= total) {
+          if (previewRows.length === 0) {
+            isTransferActive = false;
+            logProgress('[Système] Aucun fichier valide à prévisualiser.');
+            updateProgressBar(100, 'Aucun fichier valide');
+            document.getElementById('miniProgressWidget').style.display = 'none';
+            document.getElementById('progressCloseContainer').classList.remove('d-none');
+            return;
+          }
           logProgress('[Système] Analyse complétée. Génération du rendu...');
           updateProgressBar(100, 'Génération...');
-          
+
           try {
             const res = await fetch('/contacts/clients/import/save-preview-token', {
               method: 'POST',
@@ -611,7 +625,7 @@
             if (data.success) {
               isTransferActive = false;
               document.getElementById('miniProgressWidget').style.display = 'none';
-              window.location.href = '/contacts/clients/import-excel?preview_token=' + data.token;
+              window.location.href = '/contacts/clients/import-excel?preview_token=' + encodeURIComponent(data.token);
             } else {
               isTransferActive = false;
               logProgress('  ❌ Erreur de génération: ' + data.error);

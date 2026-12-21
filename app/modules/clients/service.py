@@ -9,6 +9,7 @@ import secrets
 import shutil
 from time import time
 from typing import Any, Dict, List, Optional, Tuple
+import uuid
 
 from sqlalchemy import column, table
 from sqlalchemy.exc import IntegrityError
@@ -505,7 +506,7 @@ class ClientService:
             if not filename.lower().endswith((".xlsx", ".xlsm")):
                 errors.append(f"{filename}: format non supporte")
                 continue
-            temp_path = IMPORT_DIR / f"{index}_{filename}"
+            temp_path = IMPORT_DIR / f"{uuid.uuid4().hex}_{index}_{filename}"
             try:
                 self._save_uploaded_file(uploaded, temp_path)
                 parsed = parse_excel_client_file(temp_path)
@@ -628,23 +629,25 @@ class ClientService:
                     existing_id = int(existing.id)
                     phone_to_set = existing.phone or row.get("phone") or ""
                     address_to_set = existing.address or row.get("address") or ""
+                    safe_opening = max(0.0, float(row.get("opening_credit") or 0.0))
                     schema = ClientUpdateSchema(
                         name=existing.name or row.get("name"),
                         phone=phone_to_set,
                         address=address_to_set,
                         notes=existing.notes or "",
-                        opening_credit=row["opening_credit"],
+                        opening_credit=safe_opening,
                     )
                     await self.update_client(existing_id, schema)
                     updated += 1
                     client_id = existing_id
                 else:
+                    safe_opening = max(0.0, float(row.get("opening_credit") or 0.0))
                     schema = ClientCreateSchema(
                         name=row["name"],
                         phone=row["phone"] or "",
                         address=row["address"] or "",
                         notes="",
-                        opening_credit=row["opening_credit"],
+                        opening_credit=safe_opening,
                     )
                     created_client = await self.create_client(schema)
                     created += 1
@@ -725,7 +728,8 @@ class ClientService:
 
         # Le dernier solde cumulé de l'historique = la dette actuelle réelle du client
         # (rows[0] = solde d'ouverture initial, rows[-1] = solde final après tous mouvements)
-        opening_credit = rows[-1]["solde_cumule"] if rows else 0.0
+        raw_opening = rows[-1]["solde_cumule"] if rows else 0.0
+        opening_credit = max(0.0, float(raw_opening or 0.0))
 
         # 2. Résoudre ou créer le client
         if client_id is not None:

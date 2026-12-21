@@ -393,8 +393,9 @@ async def import_clients_page(request: Request):
                     seen.add(name_key)
 
                 preview = {"rows": rows, "errors": [], "duplicates": duplicates, "token": token}
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to load client import preview token: %s", exc)
+            flash(request, "La prévisualisation a expiré ou est invalide.", "warning")
 
     return templates.TemplateResponse("client_import.html", template_context(request, preview=preview))
 
@@ -568,9 +569,9 @@ async def preview_single_client_file(request: Request, db: AsyncSession = Depend
 
     service = ClientService(db)
     try:
-        result = await service.preview_clients_from_files([file_obj])
+        result = await service._parse_client_import_files([file_obj])
         if result["errors"]:
-            return JSONResponse({"success": False, "error": result["errors"][0]})
+            return JSONResponse({"success": False, "errors": result["errors"], "error": result["errors"][0]})
         if not result["rows"]:
             return JSONResponse({"success": False, "error": "Fichier vide ou invalide"})
 
