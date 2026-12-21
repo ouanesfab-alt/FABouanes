@@ -232,67 +232,11 @@ function setupGrid(table) {
   applyFilter();
 }
 
-function fitTableWraps() {
-  const wraps = document.querySelectorAll(
-    '.contacts-table-wrap, .transactions-table-wrap, .catalog-table-wrap, .production-table-wrap, .expenses-table-card > .table-responsive'
-  );
-  if (!wraps.length) return;
-  if (window.innerWidth < 768) {
-    wraps.forEach(function (wrap) {
-      if (wrap.dataset.fabAutoFit) {
-        wrap.style.removeProperty('max-height');
-        delete wrap.dataset.fabAutoFit;
-      }
-    });
-    return;
-  }
-  const appContent = document.querySelector('.app-content');
-  const bottomEdge = appContent ? Math.min(window.innerHeight, appContent.getBoundingClientRect().bottom) : window.innerHeight;
-  wraps.forEach(function (wrap) {
-    if (hiddenPanel(wrap)) return;
-    if (wrap.style.maxHeight && !wrap.dataset.fabAutoFit) return;
-    const rect = wrap.getBoundingClientRect();
-    if (rect.height === 0 && rect.width === 0) return;
-    const card = wrap.closest('.card');
-    let belowHeight = 0;
-    if (card) {
-      const cardStyle = getComputedStyle(card);
-      belowHeight += (parseFloat(cardStyle.paddingBottom) || 0) + (parseFloat(cardStyle.borderBottomWidth) || 0);
-      let sib = wrap.nextElementSibling;
-      while (sib) {
-        const cs = getComputedStyle(sib);
-        if (cs.display !== 'none' && cs.position !== 'absolute' && cs.position !== 'fixed') {
-          belowHeight += sib.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
-        }
-        sib = sib.nextElementSibling;
-      }
-    }
-    const bottomGap = 16;
-    const avail = Math.floor(bottomEdge - rect.top - belowHeight - bottomGap);
-    if (avail >= 260) {
-      wrap.dataset.fabAutoFit = '1';
-      wrap.style.setProperty('max-height', avail + 'px', 'important');
-      wrap.style.setProperty('overflow-y', 'auto', 'important');
-      wrap.style.setProperty('overscroll-behavior', 'contain', 'important');
-    }
-  });
-}
-
-let _fitRaf = 0;
-function scheduleFitTableWraps() {
-  if (_fitRaf) cancelAnimationFrame(_fitRaf);
-  _fitRaf = requestAnimationFrame(function () {
-    _fitRaf = 0;
-    fitTableWraps();
-  });
-}
-
 export function initDataGrids(root) {
   (root || document).querySelectorAll('table.js-datagrid').forEach(function (table) {
     if (table.dataset.enhanced || table.classList.contains('no-grid') || hiddenPanel(table)) return;
     queueGridTask(function () { setupGrid(table); });
   });
-  scheduleFitTableWraps();
 }
 
 let _tablesDelegated = false;
@@ -301,22 +245,8 @@ export function initTablesModule() {
   if (!_tablesDelegated) {
     document.addEventListener('fab:panel-open', function (event) {
       if (event.detail && event.detail.panel) initDataGrids(event.detail.panel);
-      scheduleFitTableWraps();
     });
-    document.addEventListener('fab:page-loaded', function () {
-      scheduleFitTableWraps();
-      setTimeout(scheduleFitTableWraps, 120);
-    });
-    window.addEventListener('resize', scheduleFitTableWraps, { passive: true });
-    if (typeof MutationObserver === 'function') {
-      const navObs = new MutationObserver(scheduleFitTableWraps);
-      navObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-nav'] });
-    }
     _tablesDelegated = true;
   }
-  queueGridTask(function () {
-    initDataGrids(document);
-    scheduleFitTableWraps();
-    setTimeout(scheduleFitTableWraps, 180);
-  });
+  queueGridTask(function () { initDataGrids(document); });
 }

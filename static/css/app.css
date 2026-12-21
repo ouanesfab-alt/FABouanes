@@ -717,8 +717,6 @@ html[data-theme="dark"] .form-control, html[data-theme="dark"] .form-select, htm
 .app-content .table-responsive, .contacts-table-wrap, .transactions-table-wrap, .catalog-table-wrap, .production-table-wrap, .table-responsive {
   overflow: auto !important;
   position: relative !important;
-  overscroll-behavior: contain !important;
-  -webkit-overflow-scrolling: touch;
 }
 
 .table, .table > :not(caption) > * > *, .table th, .table td, .table thead, .table thead tr, .table thead th {
@@ -2809,9 +2807,10 @@ svg, img, canvas {
 .table-responsive, .record-table-wrap, .transactions-table-wrap, .contacts-table-wrap, .catalog-table-wrap, .production-table-wrap, .detail-table-wrap, .excel-table-wrap {
   position: relative;
   width: 100%;
-  max-height: calc(100vh - 200px);
+  max-height: max(680px, calc(100vh - 180px));
   overflow-x: auto;
   overflow-y: auto;
+  overscroll-behavior-y: auto;
   -webkit-overflow-scrolling: touch;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -3990,10 +3989,8 @@ html[data-nav="vertical"] body.desktop-app .app-content {
   box-sizing: border-box !important;
 }
 
-html[data-nav="vertical"] body.desktop-app .app-content .table-responsive:not([style*="max-height"]), html[data-nav="vertical"] body.desktop-app .contacts-table-wrap:not([data-fab-auto-fit]), html[data-nav="vertical"] body.desktop-app .transactions-table-wrap:not([data-fab-auto-fit]), html[data-nav="vertical"] body.desktop-app .catalog-table-wrap:not([data-fab-auto-fit]), html[data-nav="vertical"] body.desktop-app .production-table-wrap:not([data-fab-auto-fit]) {
-  max-height: max(320px, calc(100vh - 190px)) !important;
-  overflow-y: auto !important;
-  overscroll-behavior: contain !important;
+html[data-nav="vertical"] body.desktop-app .app-content .table-responsive, html[data-nav="vertical"] body.desktop-app .contacts-table-wrap, html[data-nav="vertical"] body.desktop-app .transactions-table-wrap, html[data-nav="vertical"] body.desktop-app .catalog-table-wrap, html[data-nav="vertical"] body.desktop-app .production-table-wrap {
+  max-height: none !important;
 }
 
 .pwa-banner.show {
@@ -4146,9 +4143,14 @@ a, button, input, select, textarea, .btn, .nav-link, .drawer-link, .fab-switch-b
   touch-action: manipulation;
 }
 
-.table-responsive, .contacts-table-wrap, .transactions-table-wrap, .catalog-table-wrap, .production-table-wrap, .detail-table-wrap, .excel-table-wrap, .drawer-body, .mobile-sheet-body, .modal-body, .chat-area {
+.table-responsive, .contacts-table-wrap, .transactions-table-wrap, .catalog-table-wrap, .production-table-wrap {
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: auto !important;
+}
+
+.drawer-body, .mobile-sheet-body, .modal-body, .chat-area {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
 }
 
 .rpt-chart-card, .rpt-top-card {
@@ -4322,14 +4324,8 @@ body:not(.print-route) .alert {
 }
 
 @media (min-width: 768px) {
-  body.desktop-app .app-content {
-    padding-bottom: 16px;
-  }
-
-  .app-content .table-responsive:not([style*="max-height"]), .contacts-table-wrap:not([data-fab-auto-fit]), .transactions-table-wrap:not([data-fab-auto-fit]), .catalog-table-wrap:not([data-fab-auto-fit]), .production-table-wrap:not([data-fab-auto-fit]) {
-    max-height: max(320px, calc(100vh - 260px)) !important;
-    overflow-y: auto !important;
-    overscroll-behavior: contain !important;
+  .app-content .table-responsive, .contacts-table-wrap, .transactions-table-wrap, .catalog-table-wrap, .production-table-wrap {
+    max-height: max(680px, calc(100vh - 170px));
   }
 
   html[data-nav="vertical"] body:not(.auth-page):not(.print-route) {
@@ -4576,7 +4572,7 @@ body:not(.print-route) .alert {
 
 @media (max-width: 767px) {
   .app-content .table-responsive, .contacts-table-wrap, .transactions-table-wrap, .catalog-table-wrap, .production-table-wrap {
-    max-height: max(445px, calc(100vh - 182px)) !important;
+    max-height: max(560px, calc(100vh - 140px));
   }
 
   .hide-mobile {
