@@ -8,6 +8,7 @@ alertes stock, ventes de la veille, versements reçus, clients endettés.
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal
 import logging
 from typing import Any, Dict
 
@@ -61,7 +62,7 @@ def generate_briefing() -> Dict[str, Any]:
                 except Exception:
                     row = {"name": r[0], "stock_qty": r[1], "alert_threshold": r[2], "default_unit": r[3], "type": r[4]}
 
-                icon = "🔴" if float(row.get("stock_qty", 0)) == 0 else "🟡"
+                icon = "🔴" if Decimal(str(row.get("stock_qty", 0) or 0)) == Decimal("0") else "🟡"
                 alerts_md.append(
                     f"{icon} **{row['name']}** ({row['type']}) — "
                     f"Stock: {row.get('stock_qty', 0)} {row.get('default_unit') or row.get('unit', '')} "
@@ -89,20 +90,20 @@ def generate_briefing() -> Dict[str, Any]:
                 row = {"ventes_hier": r[0], "achats_hier": r[1], "versements_hier": r[2], "depenses_hier": r[3]}
 
 
-            ventes = float(row.get("ventes_hier", 0))
-            achats = float(row.get("achats_hier", 0))
-            versements = float(row.get("versements_hier", 0))
-            depenses = float(row.get("depenses_hier", 0))
+            ventes = Decimal(str(row.get("ventes_hier", 0) or 0))
+            achats = Decimal(str(row.get("achats_hier", 0) or 0))
+            versements = Decimal(str(row.get("versements_hier", 0) or 0))
+            depenses = Decimal(str(row.get("depenses_hier", 0) or 0))
 
             if any([ventes, achats, versements, depenses]):
                 items = []
-                if ventes > 0:
+                if ventes > Decimal("0"):
                     items.append(f"💰 Ventes : **{format_dzd(ventes)}**")
-                if achats > 0:
+                if achats > Decimal("0"):
                     items.append(f"📦 Achats : **{format_dzd(achats)}**")
-                if versements > 0:
+                if versements > Decimal("0"):
                     items.append(f"💵 Versements reçus : **{format_dzd(versements)}**")
-                if depenses > 0:
+                if depenses > Decimal("0"):
                     items.append(f"📊 Dépenses : **{format_dzd(depenses)}**")
 
                 sections.append({"title": "📋 Bilan d'hier", "items": items, "priority": "medium"})
@@ -217,7 +218,7 @@ async def generate_briefing_async(db=None) -> Dict[str, Any]:
                         row = dict(r)
                         if "default_unit" not in row and "unit" in row:
                             row["default_unit"] = row["unit"]
-                        icon = "🔴" if float(row.get("stock_qty", 0)) == 0 else "🟡"
+                        icon = "🔴" if Decimal(str(row.get("stock_qty", 0) or 0)) == Decimal("0") else "🟡"
                         alerts_md.append(
                             f"{icon} **{row['name']}** ({row['type']}) — "
                             f"Stock: {row.get('stock_qty', 0)} {row.get('default_unit') or row.get('unit', '')} "

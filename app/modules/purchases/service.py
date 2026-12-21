@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import date
 from decimal import Decimal
+import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +25,8 @@ from app.infra.perf_cache import invalidate_cache_domains
 from app.modules.catalog.stock_service import qty_to_kg, unit_choices, unit_price_to_kg
 from app.modules.purchases.repository import PurchaseDocumentRepository, PurchaseRepository
 from app.modules.purchases.schemas import PurchaseFormSchema
+
+logger = logging.getLogger(__name__)
 
 
 class PurchaseService:
@@ -342,8 +345,8 @@ class PurchaseService:
                 created_by_username=username,
             )
             self.session.add(movement)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to record purchase stock movement (%s #%s): %s", item_kind, item_id, exc)
 
     async def recalc_purchase_document_totals(self, document_id: int | None) -> None:
         if not document_id:
@@ -736,7 +739,7 @@ async def create_supplier_payment(
                 row = res.fetchone() if hasattr(res, "fetchone") else None
                 if row and row[0] is not None:
                     return int(row[0])
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("SupplierPayment fallback lookup skipped: %s", exc)
 
         return 0

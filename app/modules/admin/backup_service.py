@@ -329,8 +329,8 @@ async def _apply_retention_to_directory(directory: Path, backup_type: str, db: A
     for old_file in files[limit:]:
         try:
             old_file.unlink()
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.debug("Could not delete expired backup %s: %s", old_file, exc)
 
 
 async def _apply_local_retention(backup_type: str, db: AsyncSession) -> None:
@@ -771,8 +771,8 @@ def shutdown_background_services(app=None) -> None:
             try:
                 conn.execute("SELECT pg_advisory_unlock(%s)", (SCHEDULER_LOCK_ID,))
                 conn.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Failed to release scheduler advisory lock: %s", exc)
             BACKGROUND_STATE["leader_conn"] = None
     thread = BACKGROUND_STATE.get("thread")
     if thread and thread.is_alive():

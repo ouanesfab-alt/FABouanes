@@ -87,8 +87,8 @@ def dry_run_sql(query: str) -> str:
                 if is_sqlite():
                     try:
                         conn.execute("PRAGMA busy_timeout = 4000")
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.debug("SQLite busy_timeout skipped: %s", exc)
                 else:
                     conn.execute("SET LOCAL statement_timeout = '4000'")
                 client_balances_before = {}
@@ -139,8 +139,10 @@ def dry_run_sql(query: str) -> str:
                 parts.append(f"• Exécution d'une modification sur la table `{', '.join(table_names)}`.")
 
             for cid, (name, bal_before) in client_balances_before.items():
-                bal_before_val = float(bal_before or 0.0)
-                bal_after_val = float(client_balances_after.get(cid) or 0.0)
+                from decimal import Decimal
+
+                bal_before_val = Decimal(str(bal_before or 0))
+                bal_after_val = Decimal(str(client_balances_after.get(cid) or 0))
                 if bal_before_val != bal_after_val:
                     parts.append(
                         f"   - Le solde de **{name}** passe de `{bal_before_val:,.2f} DA` à `{bal_after_val:,.2f} DA`."

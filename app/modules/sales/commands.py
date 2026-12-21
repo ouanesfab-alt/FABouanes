@@ -210,8 +210,8 @@ class SalesCommands:
             res_prod = await self.session.execute(stmt_prod)
             product = res_prod.scalar_one_or_none()
 
-            stock_before = float(product.stock_qty if product else 0)
-            restore_qty = qty_to_kg(float(row.quantity), row.unit)
+            stock_before = Decimal(str(product.stock_qty if product else 0))
+            restore_qty = Decimal(str(qty_to_kg(Decimal(str(row.quantity or 0)), row.unit)))
             stock_after = stock_before + restore_qty
 
             if product:
@@ -255,8 +255,8 @@ class SalesCommands:
         res_mat = await self.session.execute(stmt_mat)
         material = res_mat.scalar_one_or_none()
 
-        stock_before = float(material.stock_qty if material else 0)
-        restore_qty = qty_to_kg(float(row.quantity), row.unit)
+        stock_before = Decimal(str(material.stock_qty if material else 0))
+        restore_qty = Decimal(str(qty_to_kg(Decimal(str(row.quantity or 0)), row.unit)))
         stock_after = stock_before + restore_qty
 
         if material:

@@ -546,8 +546,8 @@ class PaymentsService:
                 if user_info:
                     actor_data["username"] = user_info.username
                     actor_data["role"] = user_info.role
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to resolve actor info for payment %s: %s", payment_id, exc)
 
         invalidate_cache_domains("sales", "client", "dashboard")
         emit(
@@ -867,15 +867,15 @@ async def reverse_payment_allocations(payment_row, db: AsyncSession | None = Non
         for alloc in allocations:
             kind = alloc.get("kind")
             row_id = alloc.get("id")
-            revert_amount = float(alloc.get("amount", 0.0))
-            if revert_amount <= 0 or not row_id:
+            revert_amount = _to_decimal(alloc.get("amount", 0))
+            if revert_amount <= Decimal("0") or not row_id:
                 continue
             model = Sale if kind == "finished" else RawSale
             sale_item = (await session.execute(select(model).where(model.id == row_id))).scalar_one_or_none()
             if sale_item:
-                current_paid = float(getattr(sale_item, "amount_paid", 0.0) or 0.0)
-                current_due = float(getattr(sale_item, "balance_due", 0.0) or 0.0)
-                new_paid = max(0.0, current_paid - revert_amount)
+                current_paid = _to_decimal(getattr(sale_item, "amount_paid", 0))
+                current_due = _to_decimal(getattr(sale_item, "balance_due", 0))
+                new_paid = max(Decimal("0"), current_paid - revert_amount)
                 new_due = current_due + (current_paid - new_paid)
                 sale_item.amount_paid = new_paid
                 sale_item.balance_due = new_due
@@ -886,8 +886,8 @@ async def reverse_payment_allocations(payment_row, db: AsyncSession | None = Non
         for doc_id in doc_ids_to_recalc:
             try:
                 await recalc_sale_document_totals(doc_id, db=session)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to recalculate sale document %s after payment reversal: %s", doc_id, exc)
 
 
 async def create_payment_record(

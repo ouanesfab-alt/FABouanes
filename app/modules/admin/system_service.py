@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime
 from pathlib import Path
 
@@ -14,6 +15,8 @@ from app.core.database import connect_database, postgres_pool_status
 from app.infra.perf_cache import async_cached_result
 from app.infra.storage import LOCAL_BACKUP_DIR, LOG_DIR, get_pending_backup_marker, list_restore_backups
 from app.version import VERSION_LABEL
+
+logger = logging.getLogger("fabouanes.admin.system")
 
 
 def _ok_status(ok: bool) -> str:
@@ -63,8 +66,8 @@ async def _get_system_status_impl(db: AsyncSession) -> dict:
         latest_job_res = await db.execute(text("SELECT * FROM backup_jobs ORDER BY id DESC LIMIT 1"))
         latest_job_row = latest_job_res.first()
         latest_job = dict(latest_job_row._mapping) if latest_job_row else None
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Could not load latest backup job: %s", exc)
 
     index_count = 0
     plan_lines: list[str] = []
@@ -81,8 +84,8 @@ async def _get_system_status_impl(db: AsyncSession) -> dict:
             row_dict = dict(row._mapping)
             detail = row_dict.get("detail") or row_dict.get("plan") or next(iter(row_dict.values()), "") or str(row)
             plan_lines.append(str(detail))
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Could not inspect database indexes/explain plan: %s", exc)
 
     pending_marker = get_pending_backup_marker()
     data_dir = Path(APP_DATA_DIR)

@@ -36,8 +36,8 @@ def safe_username() -> str:
         user = _current_user()
         if user:
             return user["username"]
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Could not resolve current username for activity log: %s", exc)
     return "system"
 
 
