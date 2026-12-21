@@ -20,7 +20,6 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import PyJWTError
 
 from app.core import database
-from app.core.config import settings
 from app.core.permissions import has_permission
 
 
@@ -40,21 +39,36 @@ REFRESH_TOKEN_EXPIRE_DAYS = 7
 security = HTTPBearer(auto_error=False)
 
 
+def _jwt_key() -> bytes:
+    from app.core.security import derive_subkey
+
+    return derive_subkey("jwt_auth")
+
+
 def create_access_token(user_id: int, role: str) -> str:
-    expires = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     return pyjwt.encode(
-        {"sub": str(user_id), "role": role, "exp": expires, "type": "access"},
-        settings.secret_key,
+        {
+            "sub": str(user_id),
+            "role": role,
+            "iat": now,
+            "exp": expires,
+            "jti": uuid.uuid4().hex,
+            "type": "access",
+        },
+        _jwt_key(),
         ALGORITHM,
     )
 
 
 def create_refresh_token(user_id: int) -> str:
-    expires = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
     jti = uuid.uuid4().hex
     token = pyjwt.encode(
-        {"sub": str(user_id), "exp": expires, "type": "refresh", "jti": jti},
-        settings.secret_key,
+        {"sub": str(user_id), "iat": now, "exp": expires, "type": "refresh", "jti": jti},
+        _jwt_key(),
         ALGORITHM,
     )
 
@@ -79,7 +93,7 @@ def create_refresh_token(user_id: int) -> str:
 
 def decode_token(token: str) -> dict[str, Any]:
     try:
-        payload = pyjwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
+        payload = pyjwt.decode(token, _jwt_key(), algorithms=[ALGORITHM])
         return payload
     except PyJWTError:
         raise HTTPException(401, "Token invalide ou expiré")
@@ -177,7 +191,10 @@ def get_current_user_id(
     if payload.get("type") != "access":
         raise HTTPException(401, "Token d'accès requis")
 
-    user_id = int(payload["sub"])
+    try:
+        user_id = int(payload["sub"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(401, "Token invalide ou expiré")
     user_row = query_db("SELECT id, is_active FROM users WHERE id = %s", (user_id,), one=True)
     if not user_row or not user_row.get("is_active"):
         raise HTTPException(401, "Compte utilisateur inactif ou désactivé")

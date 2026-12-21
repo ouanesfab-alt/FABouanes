@@ -205,3 +205,49 @@ async def test_idempotency_key_validation_and_scoping():
     assert _normalize_key("  ", user_id=5) is None
     with pytest.raises(ValueError):
         _normalize_key("x" * (MAX_IDEMPOTENCY_KEY_LENGTH + 1))
+
+
+def test_hkdf_subkeys_are_domain_separated():
+    from app.core.security import derive_subkey
+
+    assert derive_subkey("jwt_auth") != derive_subkey("auth_cookie")
+    assert derive_subkey("jwt_auth") != derive_subkey("audit_hmac")
+    assert derive_subkey("auth_cookie") != derive_subkey("audit_hmac")
+    assert len(derive_subkey("jwt_auth")) == 32
+
+
+def test_aesgcm_encrypt_decrypt_with_aad():
+    import os
+
+    from app.core.security import decrypt_val, encrypt_val
+
+    key = os.urandom(32)
+    ct = encrypt_val("confidentiel", key, aad=b"clients:phone:1")
+    assert ct is not None and ct.startswith("ale:")
+    assert decrypt_val(ct, key, aad=b"clients:phone:1") == "confidentiel"
+    assert decrypt_val(ct, key, aad=b"clients:phone:2") == "[DONNÉES SUPPRIMÉES]"
+
+
+def test_client_ip_walks_trusted_proxies_right_to_left():
+    from types import SimpleNamespace
+
+    from app.core import security
+
+    req = SimpleNamespace(
+        client=SimpleNamespace(host="10.0.0.1"),
+        headers={"X-Forwarded-For": "spoofed.ip, 203.0.113.5, 10.0.0.2"},
+    )
+    with patch.object(security, "_TRUSTED_PROXIES", frozenset({"10.0.0.1", "10.0.0.2"})):
+        assert security.client_ip(req) == "203.0.113.5"
+
+
+def test_audit_sanitize_preserves_decimal_as_str_and_redacts_pin():
+    from decimal import Decimal
+
+    from app.core.audit import sanitize_payload
+
+    out = sanitize_payload({"amount": Decimal("123.45"), "user_pin": "7508", "api_token": "xyz", "iban": "DZ12"})
+    assert out["amount"] == "123.45"
+    assert out["user_pin"] == "[redacted]"
+    assert out["api_token"] == "[redacted]"
+    assert out["iban"] == "[redacted]"

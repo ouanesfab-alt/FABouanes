@@ -308,12 +308,12 @@ class TestPermissionsCore:
         assert normalize_role("user") == ROLE_OPERATOR
 
     def test_normalize_role_none(self):
-        from app.core.permissions import normalize_role, ROLE_OPERATOR
-        assert normalize_role(None) == ROLE_OPERATOR
+        from app.core.permissions import ROLE_READONLY, normalize_role
+        assert normalize_role(None) == ROLE_READONLY
 
     def test_normalize_role_unknown(self):
-        from app.core.permissions import normalize_role, ROLE_OPERATOR
-        assert normalize_role("superroot") == ROLE_OPERATOR
+        from app.core.permissions import ROLE_READONLY, normalize_role
+        assert normalize_role("superroot") == ROLE_READONLY
 
     def test_has_permission_admin_all(self):
         """Admin user has ALL permissions."""

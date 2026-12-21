@@ -69,7 +69,8 @@ async def test_request_context_middleware_form_sanitization():
 def test_normalize_role():
     assert normalize_role("ADMIN") == "admin"
     assert normalize_role("user") == "operator"
-    assert normalize_role(None) == "operator"
+    assert normalize_role(None) == "readonly"
+    assert normalize_role("unknown") == "readonly"
 
 
 def test_get_dynamic_permissions():

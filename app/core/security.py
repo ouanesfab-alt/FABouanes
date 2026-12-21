@@ -2,12 +2,34 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import os
 import re
 from typing import Any
 
 from app.core.rate_limit_store import RateLimitStore
 from app.core.request_state import get_state_value
+
+_sec_logger = logging.getLogger("fabouanes.security")
+
+
+def derive_subkey(purpose: str, length: int = 32) -> bytes:
+    """Derive a domain-separated key from settings.secret_key using HKDF-SHA256."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    from app.core.config import settings
+
+    master = (settings.secret_key or "").encode("utf-8")
+    if not master:
+        raise RuntimeError("SECRET_KEY est requise pour dériver les clés cryptographiques.")
+    hkdf = HKDF(
+        algorithm=hashes.SHA256(),
+        length=length,
+        salt=b"fabouanes-kdf-v1",
+        info=f"fabouanes:{purpose}".encode("utf-8"),
+    )
+    return hkdf.derive(master)
 
 
 def consume_rate_limit(key: str, limit: int, window: float) -> bool:
@@ -27,11 +49,17 @@ def client_ip(request: Any = None) -> str:
     if request is None:
         return "unknown"
     direct_ip = getattr(getattr(request, "client", None), "host", None) or "unknown"
-    # Only trust X-Forwarded-For if the direct connection comes from a known proxy
+    # Only trust X-Forwarded-For if the direct connection comes from a known proxy.
+    # Walk from right to left so client-spoofed left-most values cannot bypass checks.
     if _TRUSTED_PROXIES and direct_ip in _TRUSTED_PROXIES:
         forwarded = getattr(request, "headers", {}).get("X-Forwarded-For", "")
         if forwarded:
-            return forwarded.split(",", 1)[0].strip() or direct_ip
+            hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+            for hop in reversed(hops):
+                if hop not in _TRUSTED_PROXIES:
+                    return hop
+            if hops:
+                return hops[0]
     return direct_ip
 
 
@@ -117,20 +145,20 @@ def security_headers(response):
             f"font-src 'self'; "
             f"img-src 'self' data: blob:; "
             f"media-src 'self' blob: data:; "
-            f"connect-src 'self' ws: wss:;"
+            f"connect-src 'self';"
         )
     else:
-        # Relaxed CSP: use nonce when available for better security than unsafe-inline
+        # Never combine 'nonce-...' with 'unsafe-inline' (in CSP2/3 the nonce disables unsafe-inline).
         script_src = f"'nonce-{nonce}'" if nonce else "'unsafe-inline'"
         style_src = f"'nonce-{nonce}'" if nonce else "'unsafe-inline'"
         csp = (
             f"default-src 'self'; "
-            f"script-src 'self' {script_src} 'unsafe-inline'; "
-            f"style-src 'self' {style_src} 'unsafe-inline'; "
+            f"script-src 'self' {script_src}; "
+            f"style-src 'self' {style_src}; "
             f"font-src 'self'; "
             f"img-src 'self' data: blob:; "
             f"media-src 'self' blob: data:; "
-            f"connect-src 'self' ws: wss:;"
+            f"connect-src 'self';"
         )
     response.headers["Content-Security-Policy"] = csp
     return response
@@ -155,49 +183,49 @@ def clear_login_failures(ip: str) -> None:
 
 
 def get_client_fingerprint(request) -> str:
-    ip = client_ip()
+    ip = client_ip(request)
     user_agent = request.headers.get("User-Agent", "unknown")
     fingerprint_input = f"{ip}|{user_agent}"
     return hashlib.sha256(fingerprint_input.encode("utf-8")).hexdigest()
 
 
-def encrypt_val(val: str | None, key: bytes) -> str | None:
+def encrypt_val(val: str | None, key: bytes, *, aad: bytes | None = None) -> str | None:
     if val is None:
         return None
 
-    try:
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-        val_bytes = val.encode("utf-8")
-        aesgcm = AESGCM(key)
-        nonce = os.urandom(12)
-        ct = aesgcm.encrypt(nonce, val_bytes, None)
-        combined = nonce + ct
-        return "ale:" + base64.b64encode(combined).decode("utf-8")
-    except ImportError:
-        return val
+    val_bytes = val.encode("utf-8")
+    aesgcm = AESGCM(key)
+    nonce = os.urandom(12)
+    ct = aesgcm.encrypt(nonce, val_bytes, aad)
+    combined = nonce + ct
+    return "ale:" + base64.b64encode(combined).decode("utf-8")
 
 
-def decrypt_val(enc_val: str | None, key: bytes | None) -> str | None:
+def decrypt_val(enc_val: str | None, key: bytes | None, *, aad: bytes | None = None) -> str | None:
     if enc_val is None:
         return None
     if not enc_val:
         return enc_val
     if enc_val.startswith("ale:"):
         if key is None:
+            _sec_logger.warning("decrypt_val called with missing key for encrypted value")
             return "[DONNÉES SUPPRIMÉES]"
         try:
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
             combined = base64.b64decode(enc_val[4:])
             if len(combined) < 12:
+                _sec_logger.warning("decrypt_val encountered truncated ciphertext")
                 return "[DONNÉES SUPPRIMÉES]"
             nonce = combined[:12]
             ct = combined[12:]
             aesgcm = AESGCM(key)
-            decrypted_bytes = aesgcm.decrypt(nonce, ct, None)
+            decrypted_bytes = aesgcm.decrypt(nonce, ct, aad)
             return decrypted_bytes.decode("utf-8")
-        except Exception:
+        except Exception as exc:
+            _sec_logger.warning("decrypt_val failed: %s", type(exc).__name__)
             return "[DONNÉES SUPPRIMÉES]"
     return enc_val
 

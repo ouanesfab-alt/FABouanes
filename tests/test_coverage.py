@@ -134,8 +134,8 @@ class TestPermissions:
         assert normalize_role("manager") == "manager"
         assert normalize_role("operator") == "operator"
         assert normalize_role("user") == "operator"
-        assert normalize_role("unknown") == "operator"
-        assert normalize_role(None) == "operator"
+        assert normalize_role("unknown") == "readonly"
+        assert normalize_role(None) == "readonly"
 
     def test_admin_has_all_permissions(self):
         from app.core.permissions import has_permission, ALL_PERMISSIONS

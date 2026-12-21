@@ -1,6 +1,10 @@
+import logging
+
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
+
+logger = logging.getLogger("fabouanes.rate_limit")
 
 try:
     from slowapi import Limiter
@@ -16,7 +20,10 @@ try:
         storage_uri=settings.redis_url or "memory://",
         enabled=(not settings.desktop_mode) and settings.env != "test",
     )
-except Exception:
+except Exception as exc:
+    logger.critical("Failed to initialize slowapi rate limiter: %s", exc)
+    if settings.env == "production" and not settings.desktop_mode:
+        raise RuntimeError(f"Rate limiter obligatoire indisponible en production : {exc}") from exc
 
     class DummyLimiter:
         def limit(self, *args, **kwargs):
@@ -26,8 +33,9 @@ except Exception:
 
 
 async def rate_limit_exceeded_handler(request, exc):
+    retry_after = getattr(exc, "retry_after", None) or 60
     return JSONResponse(
         {"error": "Trop de tentatives. Réessayez dans quelques minutes."},
         status_code=429,
-        headers={"Retry-After": "60"},
+        headers={"Retry-After": str(int(retry_after))},
     )

@@ -26,11 +26,14 @@ def _authenticate_websocket(websocket: WebSocket) -> int | None:
     except Exception:
         pass
 
-    # 2. Signed fallback auth cookie
+    # 2. Signed fallback auth cookie (with fingerprint binding)
     cookie_val = websocket.cookies.get(AUTH_COOKIE_NAME)
     if cookie_val:
         try:
-            uid = read_auth_cookie_value(cookie_val)
+            from app.core.security import get_client_fingerprint
+
+            fp = get_client_fingerprint(websocket)
+            uid = read_auth_cookie_value(cookie_val, current_fingerprint=fp)
             if uid:
                 return int(uid)
         except Exception:

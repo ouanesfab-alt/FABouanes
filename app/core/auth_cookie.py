@@ -1,14 +1,22 @@
 from __future__ import annotations
 
+import logging
+import time
+
 from itsdangerous import BadSignature, URLSafeSerializer
 
 from app.core.config import settings
+
+logger = logging.getLogger("fabouanes.auth_cookie")
 
 AUTH_COOKIE_NAME = "fabouanes_auth"
 
 
 def _serializer() -> URLSafeSerializer:
-    return URLSafeSerializer(settings.secret_key, salt="fabouanes-auth-cookie")
+    from app.core.security import derive_subkey
+
+    derived = derive_subkey("auth_cookie").hex()
+    return URLSafeSerializer(derived, salt="fabouanes-auth-cookie")
 
 
 def build_auth_cookie_value(
@@ -17,10 +25,8 @@ def build_auth_cookie_value(
     max_age: int | None = None,
     auth_time: int | None = None,
 ) -> str:
-    import time
-
     now = int(time.time())
-    ttl = int(max_age) if max_age is not None else 86400
+    ttl = int(max_age) if max_age is not None else int(settings.session_max_age)
     payload = {
         "user_id": int(user_id),
         "auth_time": auth_time or now,
@@ -39,9 +45,10 @@ def read_auth_cookie_payload(raw_value: str | None, current_fingerprint: str | N
     except BadSignature:
         return None
     try:
-        import time
-
         now = int(time.time())
+        auth_time = payload.get("auth_time")
+        if auth_time is not None and int(auth_time) > now + 60:
+            return None
         exp = payload.get("exp")
         if exp is not None and now > int(exp):
             return None
@@ -51,7 +58,8 @@ def read_auth_cookie_payload(raw_value: str | None, current_fingerprint: str | N
         if not int(payload.get("user_id", 0) or 0):
             return None
         return payload
-    except Exception:
+    except Exception as exc:
+        logger.debug("Invalid auth cookie payload: %s", exc)
         return None
 
 

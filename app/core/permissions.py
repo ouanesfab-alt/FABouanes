@@ -11,6 +11,7 @@ from app.core.request_state import get_state_value
 ROLE_ADMIN = "admin"
 ROLE_MANAGER = "manager"
 ROLE_OPERATOR = "operator"
+ROLE_READONLY = "readonly"
 
 PERMISSION_DASHBOARD_READ = "dashboard.read"
 PERMISSION_CONTACTS_READ = "contacts.read"
@@ -155,12 +156,23 @@ ENDPOINT_PERMISSIONS: dict[str, dict[str, str]] = {
 
 
 def normalize_role(role: str | None) -> str:
-    raw = (role or ROLE_OPERATOR).strip().lower()
+    """Normalize role name with fail-closed default (unknown/empty -> readonly)."""
+    if not role:
+        return ROLE_READONLY
+    raw = str(role).strip().lower()
     if raw in ROLE_PERMISSIONS:
         return raw
     if raw == "user":
         return ROLE_OPERATOR
-    return ROLE_OPERATOR
+    if raw == ROLE_READONLY:
+        return ROLE_READONLY
+    return ROLE_READONLY
+
+
+def invalidate_dynamic_permissions_cache() -> None:
+    global _dynamic_permissions_cache
+    with _dynamic_lock:
+        _dynamic_permissions_cache = None
 
 
 _dynamic_permissions_cache: dict[str, set[str]] | None = None
@@ -327,5 +339,4 @@ def require_permission(permission: str | None) -> Callable:
 
         return wrapped
 
-    return decorator
     return decorator

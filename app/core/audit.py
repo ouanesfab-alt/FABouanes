@@ -62,54 +62,58 @@ async def stop_audit_worker() -> None:
     if _AUDIT_TASK is None:
         return
 
-    # Flush remaining items in queue before cancellation to prevent log loss
+    # Drain ENTIRE remaining queue in batches of 200 before cancelling to prevent log loss
     queue = _get_audit_queue()
-    if not queue.empty():
+    while not queue.empty():
         batch = []
         while not queue.empty() and len(batch) < 200:
             try:
                 batch.append(queue.get_nowait())
             except Exception:
                 break
-        if batch:
-            try:
-                async with get_async_sessionmaker()() as session:
-                    for row in batch:
-                        try:
-                            await session.execute(
-                                text("""
-                                INSERT INTO audit_logs (
-                                    actor_user_id, actor_username, actor_role, source,
-                                    action, entity_type, entity_id, status,
-                                    ip_address, user_agent, request_id,
-                                    before_json, after_json, meta_json, created_at
-                                ) VALUES (:actor_user_id, :actor_username, :actor_role, :source,
-                                         :action, :entity_type, :entity_id, :status,
-                                         :ip_address, :user_agent, :request_id,
-                                         :before_json, :after_json, :meta_json, CURRENT_TIMESTAMP)
-                                """),
-                                {
-                                    "actor_user_id": row[0],
-                                    "actor_username": row[1],
-                                    "actor_role": row[2],
-                                    "source": row[3],
-                                    "action": row[4],
-                                    "entity_type": row[5],
-                                    "entity_id": row[6],
-                                    "status": row[7],
-                                    "ip_address": row[8],
-                                    "user_agent": row[9],
-                                    "request_id": row[10],
-                                    "before_json": row[11],
-                                    "after_json": row[12],
-                                    "meta_json": row[13],
-                                },
-                            )
-                        except Exception:  # noqa: S110
-                            _logger.warning("Audit: échec écriture d'un événement, ignoré", exc_info=True)
-                    await session.commit()
-            except Exception:
-                _logger.warning("Audit: échec du flush de shutdown, %d événements perdus", len(batch), exc_info=True)
+        if not batch:
+            break
+        try:
+            async with get_async_sessionmaker()() as session:
+                for row in batch:
+                    try:
+                        await session.execute(
+                            text("""
+                            INSERT INTO audit_logs (
+                                actor_user_id, actor_username, actor_role, source,
+                                action, entity_type, entity_id, status,
+                                ip_address, user_agent, request_id,
+                                before_json, after_json, meta_json, created_at
+                            ) VALUES (:actor_user_id, :actor_username, :actor_role, :source,
+                                     :action, :entity_type, :entity_id, :status,
+                                     :ip_address, :user_agent, :request_id,
+                                     :before_json, :after_json, :meta_json, CURRENT_TIMESTAMP)
+                            """),
+                            {
+                                "actor_user_id": row[0],
+                                "actor_username": row[1],
+                                "actor_role": row[2],
+                                "source": row[3],
+                                "action": row[4],
+                                "entity_type": row[5],
+                                "entity_id": row[6],
+                                "status": row[7],
+                                "ip_address": row[8],
+                                "user_agent": row[9],
+                                "request_id": row[10],
+                                "before_json": row[11],
+                                "after_json": row[12],
+                                "meta_json": row[13],
+                            },
+                        )
+                    except Exception:  # noqa: S110
+                        _logger.warning("Audit: échec écriture d'un événement, ignoré", exc_info=True)
+                    finally:
+                        queue.task_done()
+                await session.commit()
+        except Exception:
+            _logger.warning("Audit: échec du flush de shutdown, %d événements perdus", len(batch), exc_info=True)
+            break
 
     _AUDIT_TASK.cancel()
     try:
@@ -189,6 +193,19 @@ SENSITIVE_TOKENS = {
     "client_secret",
     "api_key",
     "authorization",
+    "x-api-key",
+    "bearer",
+    "jwt",
+    "cookie",
+    "session",
+    "csrf",
+    "pin",
+    "iban",
+    "rib",
+    "card",
+    "cvv",
+    "otp",
+    "credential",
 }
 
 
@@ -216,7 +233,7 @@ def row_to_dict(row: Any) -> Any:
     if isinstance(row, datetime):
         return row.isoformat()
     if isinstance(row, decimal.Decimal):
-        return float(row)
+        return str(row)
     return row
 
 
@@ -253,7 +270,7 @@ def sanitize_payload(value: Any) -> Any:
     if isinstance(value, (datetime,)):
         return value.isoformat()
     if isinstance(value, decimal.Decimal):
-        return float(value)
+        return str(value)
     return value
 
 
@@ -308,6 +325,8 @@ def _resolve_actor(actor: Mapping[str, Any] | None = None, user_id: int | None =
                     resolved_username = resolved_username or user_row.get("username")
                     resolved_role = resolved_role or user_row.get("role")
                     if resolved_username and resolved_role:
+                        if len(_ACTOR_CACHE) >= 512:
+                            _ACTOR_CACHE.pop(next(iter(_ACTOR_CACHE)))
                         _ACTOR_CACHE[uid_key] = (resolved_username, resolved_role)
             except Exception as e:
                 import logging
@@ -317,13 +336,21 @@ def _resolve_actor(actor: Mapping[str, Any] | None = None, user_id: int | None =
     return resolved_id, resolved_username or "anonymous", resolved_role or "anonymous"
 
 
+def invalidate_actor_cache(user_id: int | None = None) -> None:
+    if user_id is None:
+        _ACTOR_CACHE.clear()
+    else:
+        _ACTOR_CACHE.pop(int(user_id), None)
+
+
 def compute_audit_signature(payload: str) -> str:
-    """Génère une signature HMAC-SHA256 infalsifiable pour sceller l'enregistrement d'audit."""
+    """Génère une signature HMAC-SHA256 infalsifiable avec clé HKDF dédiée."""
     import hashlib
     import hmac
-    from app.core.config import settings
 
-    key = (settings.secret_key or "fabouanes_audit_tamper_evident_key").encode("utf-8")
+    from app.core.security import derive_subkey
+
+    key = derive_subkey("audit_hmac")
     return hmac.new(key, payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -510,7 +537,7 @@ async def _list_audit_logs_impl(
     if where:
         query += " WHERE " + " AND ".join(where)
     query += " ORDER BY id DESC LIMIT :limit"
-    params["limit"] = int(limit)
+    params["limit"] = min(max(1, int(limit)), 1000)
     res = await db.execute(text(query), params)
     return [dict(row._mapping) for row in res.all()]
 
