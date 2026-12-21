@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Any, List, Optional
+from typing import Any, List
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -11,9 +11,9 @@ from app.modules.catalog.schemas import parse_decimal
 
 class SupplierValidationSchema(BaseModel):
     name: str = Field(..., min_length=1)
-    phone: Optional[str] = Field(default="")
-    address: Optional[str] = Field(default="")
-    notes: Optional[str] = Field(default="")
+    phone: str | None = Field(default="")
+    address: str | None = Field(default="")
+    notes: str | None = Field(default="")
 
     @field_validator("name", mode="before")
     @classmethod
@@ -28,7 +28,7 @@ class PurchaseLineSchema(BaseModel):
     quantity: Decimal
     unit: str = Field("kg", min_length=1)
     unit_price: Decimal
-    custom_item_name: Optional[str] = Field(default="")
+    custom_item_name: str | None = Field(default="")
 
     @field_validator("quantity", "unit_price", mode="before")
     @classmethod
@@ -47,9 +47,9 @@ class PurchaseLineSchema(BaseModel):
 
 
 class PurchaseFormSchema(BaseModel):
-    supplier_id: Optional[int] = Field(default=None)
+    supplier_id: int | None = Field(default=None)
     purchase_date: date = Field(default_factory=date.today)
-    notes: Optional[str] = Field(default="")
+    notes: str | None = Field(default="")
     lines: List[PurchaseLineSchema] = Field(default_factory=list)
 
     @model_validator(mode="before")

@@ -4,7 +4,7 @@ import asyncio
 from datetime import date
 from decimal import Decimal
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, text
@@ -39,9 +39,9 @@ class PurchaseService:
 
     async def list_purchases(
         self,
-        search: Optional[str] = None,
-        date_from: Optional[str] = None,
-        date_to: Optional[str] = None,
+        search: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
         page: int = 1,
         page_size: int = 25,
     ) -> Tuple[List[Dict[str, Any]], int]:
@@ -61,7 +61,7 @@ class PurchaseService:
         suppliers = [dict(s._mapping) for s in res.fetchall()]
         return {"suppliers": suppliers, "raw_materials": raw_choices, "units": unit_choices()}
 
-    async def get_purchase_document_context(self, document_id: int) -> Optional[dict]:
+    async def get_purchase_document_context(self, document_id: int) -> dict | None:
         document = await self.doc_repo.get_by_id(document_id)
         if not document:
             return None
@@ -71,7 +71,7 @@ class PurchaseService:
             "purchase_lines": lines,
         }
 
-    async def get_purchase_edit_context(self, purchase_id: int) -> Optional[dict]:
+    async def get_purchase_edit_context(self, purchase_id: int) -> dict | None:
         purchase = await self.purchase_repo.get_by_id(purchase_id)
         if not purchase:
             return None

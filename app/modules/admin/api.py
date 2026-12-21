@@ -202,16 +202,13 @@ async def api_upload_and_restore_backup(request: Request, file: UploadFile = Fil
 
     dest_path = LOCAL_BACKUP_DIR / f"upload_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{filename}"
     max_upload_bytes = 50 * 1024 * 1024  # 50 MB hard cap
-    total_written = 0
+    buf = bytearray()
     try:
-        with open(dest_path, "wb") as out_f:
-            while chunk := await file.read(1024 * 1024):
-                total_written += len(chunk)
-                if total_written > max_upload_bytes:
-                    out_f.close()
-                    dest_path.unlink(missing_ok=True)
-                    return {"ok": False, "message": "Fichier trop volumineux (limite : 50 Mo)."}
-                out_f.write(chunk)
+        while chunk := await file.read(1024 * 1024):
+            buf.extend(chunk)
+            if len(buf) > max_upload_bytes:
+                return {"ok": False, "message": "Fichier trop volumineux (limite : 50 Mo)."}
+        await asyncio.to_thread(dest_path.write_bytes, buf)
     except Exception:
         dest_path.unlink(missing_ok=True)
         return {"ok": False, "message": "Erreur lors de l'enregistrement du fichier de sauvegarde."}

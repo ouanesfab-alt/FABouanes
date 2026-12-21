@@ -99,7 +99,7 @@ def search_manual(query: str, limit: int = 3) -> List[Dict[str, Any]]:
     scored_chapters.sort(key=lambda x: x[0], reverse=True)
 
     results = []
-    for score, key, data in scored_chapters[:limit]:
+    for _score, key, data in scored_chapters[:limit]:
         results.append(
             {
                 "chapter_id": key,

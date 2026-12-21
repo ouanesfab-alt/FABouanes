@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from sqlalchemy import case, func, literal_column, select, table, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -586,13 +589,12 @@ async def bulk_import_client_history(
 
     with tempfile.TemporaryDirectory() as tmpdir:
         zip_path = os.path.join(tmpdir, "upload.zip")
-        total_size = 0
-        with open(zip_path, "wb") as f:
-            while chunk := await file.read(8192):
-                total_size += len(chunk)
-                if total_size > MAX_SIZE:
-                    raise HTTPException(400, "Le fichier est trop volumineux (max 50 Mo)")
-                f.write(chunk)
+        buf = bytearray()
+        while chunk := await file.read(8192):
+            buf.extend(chunk)
+            if len(buf) > MAX_SIZE:
+                raise HTTPException(400, "Le fichier est trop volumineux (max 50 Mo)")
+        await asyncio.to_thread(Path(zip_path).write_bytes, buf)
 
         try:
             with zipfile.ZipFile(zip_path, "r") as zf:

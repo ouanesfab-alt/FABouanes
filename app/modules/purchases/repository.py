@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import Numeric, case, cast, func, or_, select
@@ -15,7 +15,7 @@ class PurchaseRepository(AsyncRepository[Purchase]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, Purchase)
 
-    async def get_by_id(self, purchase_id: int) -> Optional[Dict[str, Any]]:
+    async def get_by_id(self, purchase_id: int) -> Dict[str, Any] | None:
         unit_expr = func.coalesce(Purchase.unit, FinishedProduct.default_unit, RawMaterial.unit, "kg")
 
         material_name_expr = case(
@@ -68,9 +68,9 @@ class PurchaseRepository(AsyncRepository[Purchase]):
 
     async def list_purchases_paginated(
         self,
-        search: Optional[str] = None,
-        date_from: Optional[str] = None,
-        date_to: Optional[str] = None,
+        search: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
         page: int = 1,
         page_size: int = 25,
     ) -> Tuple[List[Dict[str, Any]], int]:
@@ -237,7 +237,7 @@ class PurchaseDocumentRepository(AsyncRepository[PurchaseDocument]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, PurchaseDocument)
 
-    async def get_by_id(self, doc_id: int) -> Optional[Dict[str, Any]]:
+    async def get_by_id(self, doc_id: int) -> Dict[str, Any] | None:
         stmt = (
             select(
                 *PurchaseDocument.__table__.columns,

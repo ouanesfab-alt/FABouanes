@@ -1,7 +1,7 @@
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import Numeric, case, cast, delete, func, literal, or_, select, union_all
@@ -29,7 +29,7 @@ class RawMaterialRepository(AsyncRepository[RawMaterial]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, RawMaterial)
 
-    async def get_by_id(self, material_id: int) -> Optional[RawMaterial]:
+    async def get_by_id(self, material_id: int) -> RawMaterial | None:
         return await self.get(material_id)
 
     async def get_all_ordered(self) -> List[RawMaterial]:
@@ -91,7 +91,7 @@ class FinishedProductRepository(AsyncRepository[FinishedProduct]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, FinishedProduct)
 
-    async def get_by_id(self, product_id: int) -> Optional[FinishedProduct]:
+    async def get_by_id(self, product_id: int) -> FinishedProduct | None:
         return await self.get(product_id)
 
     async def get_all_ordered(self) -> List[FinishedProduct]:
@@ -168,7 +168,7 @@ class SavedRecipeRepository(AsyncRepository[SavedRecipe]):
         result = await self.session.execute(stmt)
         return [dict(row._mapping) for row in result.fetchall()]
 
-    async def find_by_product_and_name(self, product_id: int, name: str) -> Optional[SavedRecipe]:
+    async def find_by_product_and_name(self, product_id: int, name: str) -> SavedRecipe | None:
         statement = select(SavedRecipe).where(
             SavedRecipe.finished_product_id == product_id, func.lower(SavedRecipe.name) == name.strip().lower()
         )

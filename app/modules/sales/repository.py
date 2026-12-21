@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import json
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Set, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -42,7 +42,7 @@ class SaleRepository(AsyncRepository[Sale]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, Sale)
 
-    async def get_by_id(self, sale_id: int) -> Optional[Sale]:
+    async def get_by_id(self, sale_id: int) -> Sale | None:
         stmt = (
             select(Sale)
             .where(Sale.id == sale_id)
@@ -51,7 +51,7 @@ class SaleRepository(AsyncRepository[Sale]):
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_sale_detail(self, kind: str, row_id: int) -> Optional[Dict[str, Any]]:
+    async def get_sale_detail(self, kind: str, row_id: int) -> Dict[str, Any] | None:
         if kind == "finished":
             stmt = (
                 select(
@@ -88,11 +88,11 @@ class SaleRepository(AsyncRepository[Sale]):
 
     async def list_sales_paginated(
         self,
-        search: Optional[str] = None,
-        date_from: Optional[str] = None,
-        date_to: Optional[str] = None,
-        kind: Optional[str] = None,
-        status: Optional[str] = None,
+        search: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        kind: str | None = None,
+        status: str | None = None,
         page: int = 1,
         page_size: int = 25,
     ) -> Tuple[List[Dict[str, Any]], int]:
@@ -269,7 +269,7 @@ class RawSaleRepository(AsyncRepository[RawSale]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, RawSale)
 
-    async def get_by_id(self, sale_id: int) -> Optional[RawSale]:
+    async def get_by_id(self, sale_id: int) -> RawSale | None:
         stmt = (
             select(RawSale)
             .where(RawSale.id == sale_id)
@@ -285,7 +285,7 @@ class SaleDocumentRepository(AsyncRepository[SaleDocument]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, SaleDocument)
 
-    async def get_by_id(self, doc_id: int) -> Optional[SaleDocument]:
+    async def get_by_id(self, doc_id: int) -> SaleDocument | None:
         stmt = select(SaleDocument).where(SaleDocument.id == doc_id).options(selectinload(SaleDocument.client))
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()

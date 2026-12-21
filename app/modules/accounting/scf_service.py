@@ -7,7 +7,7 @@ Supporte l'accès par ORM Asynchrone (SQLAlchemy 2.0 / SQLModel) et fallback SQL
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -253,7 +253,7 @@ class SCFService:
         )
 
     @staticmethod
-    async def get_balance_generale(db: Optional[AsyncSession] = None) -> List[Dict[str, Any]]:
+    async def get_balance_generale(db: AsyncSession | None = None) -> List[Dict[str, Any]]:
         """
         Calcule la Balance Générale (Comptes 1 à 7) avec débits, crédits et soldes débiteurs/créditeurs.
         Si une session AsyncSession est fournie ou accessible, exécute des requêtes ORM Async typées.
@@ -278,8 +278,8 @@ class SCFService:
 
     @staticmethod
     async def get_tcr(
-        balance: Optional[List[Dict[str, Any]]] = None,
-        db: Optional[AsyncSession] = None,
+        balance: List[Dict[str, Any]] | None = None,
+        db: AsyncSession | None = None,
     ) -> Dict[str, Any]:
         """
         Génère le Tableau des Comptes de Résultat (TCR) selon la structure officielle SCF.
@@ -307,8 +307,8 @@ class SCFService:
 
     @staticmethod
     async def get_bilan(
-        balance: Optional[List[Dict[str, Any]]] = None,
-        db: Optional[AsyncSession] = None,
+        balance: List[Dict[str, Any]] | None = None,
+        db: AsyncSession | None = None,
     ) -> Dict[str, Any]:
         """
         Génère le Bilan Synthétique (Actif vs Passif & Capitaux Propres) en Decimal exact.

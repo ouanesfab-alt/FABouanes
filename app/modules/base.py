@@ -15,7 +15,6 @@ class ModuleBase(ABC):
     @abstractmethod
     def name(self) -> str:
         """Internal unique name of the module."""
-        pass
 
     @property
     def label(self) -> str:

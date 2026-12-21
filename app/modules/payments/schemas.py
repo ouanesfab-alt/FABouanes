@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 import re
-from typing import Any, Optional, Union
+from typing import Any, Union
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -15,10 +15,10 @@ class PaymentCreate(BaseModel):
     amount: Decimal = Field(..., gt=0, le=Decimal("99999999.99"))
     payment_type: str = Field("versement", pattern=r"^(versement|avance)$")
     payment_date: str = Field(..., description="Format YYYY-MM-DD")
-    sale_id: Optional[int] = Field(None, gt=0)
-    raw_sale_id: Optional[int] = Field(None, gt=0)
-    sale_kind: Optional[str] = Field(None, pattern=r"^(finished|raw)$")
-    notes: Optional[str] = Field(None, max_length=2000)
+    sale_id: int | None = Field(None, gt=0)
+    raw_sale_id: int | None = Field(None, gt=0)
+    sale_kind: str | None = Field(None, pattern=r"^(finished|raw)$")
+    notes: str | None = Field(None, max_length=2000)
 
     @field_validator("payment_date")
     @classmethod
@@ -29,18 +29,18 @@ class PaymentCreate(BaseModel):
 
 
 class PaymentUpdate(BaseModel):
-    amount: Optional[Decimal] = Field(None, gt=0, le=Decimal("99999999.99"))
-    payment_type: Optional[str] = Field(None, pattern=r"^(versement|avance)$")
-    notes: Optional[str] = Field(None, max_length=2000)
+    amount: Decimal | None = Field(None, gt=0, le=Decimal("99999999.99"))
+    payment_type: str | None = Field(None, pattern=r"^(versement|avance)$")
+    notes: str | None = Field(None, max_length=2000)
 
 
 class PaymentCreateSchema(BaseModel):
     client_id: Union[int, str] = Field(..., description="ID du client")
     amount: Union[Decimal, str] = Field(..., description="Montant du paiement")
-    payment_date: Optional[str] = Field(default=None, description="Date du versement (YYYY-MM-DD)")
-    payment_type: Optional[str] = Field(default="versement", description="Type de paiement")
-    sale_link: Optional[str] = Field(default="", description="Lien de la vente liée (kind:id)")
-    notes: Optional[str] = Field(default="", description="Notes additionnelles")
+    payment_date: str | None = Field(default=None, description="Date du versement (YYYY-MM-DD)")
+    payment_type: str | None = Field(default="versement", description="Type de paiement")
+    sale_link: str | None = Field(default="", description="Lien de la vente liée (kind:id)")
+    notes: str | None = Field(default="", description="Notes additionnelles")
 
     @field_validator("client_id", mode="before")
     @classmethod
@@ -68,11 +68,11 @@ class PaymentCreateSchema(BaseModel):
 
 class PaymentFormSchema(BaseModel):
     client_id: int
-    sale_link: Optional[str] = Field(default="")
+    sale_link: str | None = Field(default="")
     amount: Decimal
     payment_date: date = Field(default_factory=date.today)
     payment_type: str = Field(default="versement")
-    notes: Optional[str] = Field(default="")
+    notes: str | None = Field(default="")
 
     @field_validator("amount", mode="before")
     @classmethod

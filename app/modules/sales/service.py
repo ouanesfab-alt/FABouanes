@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,11 +22,11 @@ class SalesService:
 
     async def list_sales(
         self,
-        search: Optional[str] = None,
-        date_from: Optional[str] = None,
-        date_to: Optional[str] = None,
-        kind: Optional[str] = None,
-        status: Optional[str] = None,
+        search: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        kind: str | None = None,
+        status: str | None = None,
         page: int = 1,
         page_size: int = 25,
     ) -> Tuple[List[Dict[str, Any]], int]:
@@ -43,10 +43,10 @@ class SalesService:
     async def sale_form_context(self) -> dict:
         return await self.queries.sale_form_context()
 
-    async def get_sale_document_context(self, document_id: int) -> Optional[dict]:
+    async def get_sale_document_context(self, document_id: int) -> dict | None:
         return await self.queries.get_sale_document_context(document_id)
 
-    async def get_sale_edit_context(self, kind: str, row_id: int) -> Optional[dict]:
+    async def get_sale_edit_context(self, kind: str, row_id: int) -> dict | None:
         return await self.queries.get_sale_edit_context(kind, row_id)
 
     # ── [COMMANDS] ──

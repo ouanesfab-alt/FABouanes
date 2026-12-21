@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, List, Optional
+from typing import Any, List
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -201,7 +201,7 @@ class RecipeItemSchema(BaseModel):
 class RecipeCreateSchema(BaseModel):
     finished_product_id: int
     name: str = Field(..., min_length=1)
-    notes: Optional[str] = Field(default="")
+    notes: str | None = Field(default="")
     items: List[RecipeItemSchema] = Field(default_factory=list)
 
     @field_validator("name")
@@ -215,9 +215,9 @@ class RecipeCreateSchema(BaseModel):
 
 class SupplierCreateSchema(BaseModel):
     name: str = Field(..., min_length=1)
-    phone: Optional[str] = Field(default="")
-    address: Optional[str] = Field(default="")
-    notes: Optional[str] = Field(default="")
+    phone: str | None = Field(default="")
+    address: str | None = Field(default="")
+    notes: str | None = Field(default="")
 
     @field_validator("name")
     @classmethod

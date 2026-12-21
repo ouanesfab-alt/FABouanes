@@ -9,14 +9,30 @@ from app.core.config import settings
 
 
 def test_ruff_lint_app_core():
-    """Vérifie que ruff check app/core ne signale aucune erreur/warning."""
+    """Vérifie que ruff check app/core respecte le ruleset strict (sécurité, async, Python 3.11)."""
     res = subprocess.run(
-        ["python", "-m", "ruff", "check", "app/core/", "--select", "E,F,W", "--ignore", "E501"],
+        [
+            "python", "-m", "ruff", "check", "app/core/",
+            "--select", "E,F,W,T201,UP037,UP045,PIE790,PIE807,ASYNC230,ASYNC240,S110",
+            "--ignore", "E501",
+        ],
         cwd=str(settings.base_dir),
         capture_output=True,
         text=True,
     )
     assert res.returncode == 0, f"Ruff lint failures found in app/core:\n{res.stdout}\n{res.stderr}"
+    assert "All checks passed!" in res.stdout
+
+
+def test_ruff_lint_project():
+    """Vérifie que la configuration Ruff du projet (pyproject.toml) passe sur app/ et tests/."""
+    res = subprocess.run(
+        ["python", "-m", "ruff", "check", "app/", "tests/"],
+        cwd=str(settings.base_dir),
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, f"Ruff lint failures found:\n{res.stdout}\n{res.stderr}"
     assert "All checks passed!" in res.stdout
 
 

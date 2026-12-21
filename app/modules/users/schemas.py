@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -52,8 +51,8 @@ class UserCreate(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    role: Optional[str] = Field(None, pattern=r"^(admin|manager|operator)$")
-    is_active: Optional[bool] = None
+    role: str | None = Field(None, pattern=r"^(admin|manager|operator)$")
+    is_active: bool | None = None
 
 
 __all__ = ["LoginRequest", "ChangePasswordRequest", "UserCreate", "UserUpdate"]

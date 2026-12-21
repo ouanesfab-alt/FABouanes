@@ -162,7 +162,7 @@ async def test_sales_commands_create_sale_from_form_multi_line():
     with mock.patch("app.modules.sales.schemas.SalesValidator.validate_client", return_value=None), \
          mock.patch.object(cmd, "_insert_sale_document", return_value=100), \
          mock.patch.object(cmd, "create_sale_record", side_effect=[("finished", 55), ("raw", 12)]), \
-         mock.patch.object(cmd.doc_repo, "get_by_id", return_value=mock.MagicMock(model_dump=lambda: {})):
+         mock.patch.object(cmd.doc_repo, "get_by_id", return_value=mock.MagicMock(model_dump=dict)):
 
         res = await cmd.create_sale_from_form(schema)
         assert res["mode"] == "document"

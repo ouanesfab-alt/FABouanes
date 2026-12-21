@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import case, func, literal, literal_column, or_, select, text, union_all
@@ -15,12 +15,12 @@ class ClientRepository(AsyncRepository[Client]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, Client)
 
-    async def get_by_id(self, client_id: int) -> Optional[Client]:
+    async def get_by_id(self, client_id: int) -> Client | None:
         """Fetch client by ID."""
         return await self.get(client_id)
 
     async def list_clients(
-        self, search: Optional[str] = None, page: int = 1, page_size: int = 25
+        self, search: str | None = None, page: int = 1, page_size: int = 25
     ) -> Tuple[List[Client], int]:
         """Fetch paginated clients with optional search filter."""
         offset = (page - 1) * page_size
@@ -48,7 +48,7 @@ class ClientRepository(AsyncRepository[Client]):
 
         return clients, total
 
-    async def find_by_name(self, name: str) -> Optional[Client]:
+    async def find_by_name(self, name: str) -> Client | None:
         """Fetch client by case-insensitive name."""
         statement = select(Client).where(func.lower(Client.name) == name.strip().lower())
         result = await self.session.execute(statement)
@@ -156,7 +156,7 @@ class ClientRepository(AsyncRepository[Client]):
         result = await self.session.execute(stmt)
         return [dict(row._mapping) for row in result.fetchall()]
 
-    async def get_balance(self, client_id: int) -> Optional[float]:
+    async def get_balance(self, client_id: int) -> float | None:
         """Get client balance from materialized view."""
         stmt = (
             select(literal_column("balance"))

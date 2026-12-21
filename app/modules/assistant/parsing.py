@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import date, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 logger = logging.getLogger("fabouanes.assistant.parsing")
 
@@ -59,7 +59,7 @@ WEEKDAYS_FR = {
 }
 
 
-def parse_french_date(text: str, reference: Optional[date] = None) -> Optional[date]:
+def parse_french_date(text: str, reference: date | None = None) -> date | None:
     """
     Parse une expression de date en français et retourne un objet date.
 
@@ -149,7 +149,7 @@ def parse_french_date(text: str, reference: Optional[date] = None) -> Optional[d
     return None
 
 
-def date_range_for_expression(text: str, reference: Optional[date] = None):
+def date_range_for_expression(text: str, reference: date | None = None):
     """
     Retourne (date_debut, date_fin) pour des expressions de période.
 

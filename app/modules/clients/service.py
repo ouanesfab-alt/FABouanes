@@ -8,7 +8,7 @@ import os
 import secrets
 import shutil
 from time import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 import uuid
 
 from sqlalchemy import column, table
@@ -38,7 +38,7 @@ class ClientService:
     def __init__(self, session: AsyncSession):
         self.repo = ClientRepository(session)
 
-    async def _decrypt_client(self, client: Optional[Client]) -> Optional[Client]:
+    async def _decrypt_client(self, client: Client | None) -> Client | None:
         if not client:
             return client
         stmt = select(ClientKey.client_id, ClientKey.encryption_key).where(ClientKey.client_id == client.id)
@@ -96,20 +96,20 @@ class ClientService:
         )
         return True
 
-    async def get_client(self, client_id: int) -> Optional[Client]:
+    async def get_client(self, client_id: int) -> Client | None:
         """Fetch client by ID."""
         client = await self.repo.get_by_id(client_id)
         return await self._decrypt_client(client)
 
     async def list_clients(
-        self, search: Optional[str] = None, page: int = 1, page_size: int = 25
+        self, search: str | None = None, page: int = 1, page_size: int = 25
     ) -> Tuple[List[Client], int]:
         """List paginated clients."""
         clients, total = await self.repo.list_clients(search, page, page_size)
         return await self._decrypt_clients(clients), total
 
     async def list_clients_with_stats(
-        self, search: Optional[str] = None, page: int = 1, page_size: int = 25
+        self, search: str | None = None, page: int = 1, page_size: int = 25
     ) -> Tuple[List[dict], int]:
         """Lists clients with calculated statistics and balance from the database view."""
         cws_cols = [column(c.name) for c in Client.__table__.columns] + [
@@ -199,7 +199,7 @@ class ClientService:
         )
         return decrypted
 
-    async def update_client(self, client_id: int, schema: ClientUpdateSchema) -> Optional[Client]:
+    async def update_client(self, client_id: int, schema: ClientUpdateSchema) -> Client | None:
         """Update properties of an existing client."""
         client = await self.repo.get_by_id(client_id)
         if not client:
@@ -297,7 +297,7 @@ class ClientService:
         """Check if client has linked sales or payments."""
         return await self.repo.has_operations(client_id)
 
-    async def get_client_detail_context(self, client_id: int) -> Optional[Dict[str, Any]]:
+    async def get_client_detail_context(self, client_id: int) -> Dict[str, Any] | None:
         """Build full client detail context with timeline and stats (async)."""
         async def _load():
             client = await self.get_client(client_id)
@@ -427,7 +427,7 @@ class ClientService:
 
     async def get_history_page_context(
         self, client_id: int, page: int = 1, page_size: int = 15
-    ) -> Optional[Dict[str, Any]]:
+    ) -> Dict[str, Any] | None:
         """Build paginated history context for client history page."""
         client = await self.get_client(client_id)
         if not client:

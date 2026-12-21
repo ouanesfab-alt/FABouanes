@@ -4,7 +4,7 @@ from decimal import Decimal
 import inspect
 import math
 from datetime import date
-from typing import Any, List, Optional
+from typing import Any, List
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,7 +21,7 @@ class SaleLineSchema(BaseModel):
     quantity: Decimal
     unit: str = Field("kg", min_length=1)
     unit_price: Decimal
-    custom_item_name: Optional[str] = Field(default="")
+    custom_item_name: str | None = Field(default="")
 
     @field_validator("quantity", "unit_price", mode="before")
     @classmethod
@@ -40,10 +40,10 @@ class SaleLineSchema(BaseModel):
 
 
 class SaleFormSchema(BaseModel):
-    client_id: Optional[int] = Field(default=None)
-    sale_type: Optional[str] = Field(default=None)
+    client_id: int | None = Field(default=None)
+    sale_type: str | None = Field(default=None)
     sale_date: date = Field(default_factory=date.today)
-    notes: Optional[str] = Field(default="")
+    notes: str | None = Field(default="")
     allow_overlimit: bool = Field(default=False)
     lines: List[SaleLineSchema] = Field(default_factory=list)
 

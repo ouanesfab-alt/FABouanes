@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, List, Optional
+from typing import Any, List
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -12,7 +12,7 @@ class ClientBaseSchema(BaseModel):
     address: str | None = None
     notes: str | None = None
     opening_credit: float = Field(default=0.0)
-    credit_limit: Optional[Decimal] = Field(default=None)
+    credit_limit: Decimal | None = Field(default=None)
 
     @field_validator("name")
     @classmethod
@@ -77,11 +77,11 @@ class ClientUpdateSchema(ClientBaseSchema):
 
 class ClientValidationSchema(BaseModel):
     name: str = Field(..., min_length=1)
-    phone: Optional[str] = Field(default="")
-    address: Optional[str] = Field(default="")
-    notes: Optional[str] = Field(default="")
-    opening_credit: Optional[Decimal] = Field(default=Decimal("0.0000"))
-    credit_limit: Optional[Decimal] = Field(default=None)
+    phone: str | None = Field(default="")
+    address: str | None = Field(default="")
+    notes: str | None = Field(default="")
+    opening_credit: Decimal | None = Field(default=Decimal("0.0000"))
+    credit_limit: Decimal | None = Field(default=None)
 
     @field_validator("name", mode="before")
     @classmethod

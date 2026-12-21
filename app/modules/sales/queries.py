@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,11 +18,11 @@ class SalesQueries:
 
     async def list_sales(
         self,
-        search: Optional[str] = None,
-        date_from: Optional[str] = None,
-        date_to: Optional[str] = None,
-        kind: Optional[str] = None,
-        status: Optional[str] = None,
+        search: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        kind: str | None = None,
+        status: str | None = None,
         page: int = 1,
         page_size: int = 25,
     ) -> Tuple[List[Dict[str, Any]], int]:
@@ -40,7 +40,7 @@ class SalesQueries:
         sellable = await self.sale_repo.list_sellable_items()
         return {"sellable_items": sellable, "units": unit_choices()}
 
-    async def get_sale_document_context(self, document_id: int) -> Optional[dict]:
+    async def get_sale_document_context(self, document_id: int) -> dict | None:
         document = await self.doc_repo.get_by_id(document_id)
         if not document:
             return None
@@ -56,7 +56,7 @@ class SalesQueries:
             "has_linked_payments": has_linked,
         }
 
-    async def get_sale_edit_context(self, kind: str, row_id: int) -> Optional[dict]:
+    async def get_sale_edit_context(self, kind: str, row_id: int) -> dict | None:
         sale = await self.sale_repo.get_sale_detail(kind, row_id)
         if not sale:
             return None

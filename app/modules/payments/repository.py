@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import and_, case, func, or_, select
@@ -16,7 +16,7 @@ class PaymentRepository(AsyncRepository[Payment]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, Payment)
 
-    async def get_by_id(self, payment_id: int) -> Optional[Dict[str, Any]]:
+    async def get_by_id(self, payment_id: int) -> Dict[str, Any] | None:
         sale_ref_expr = case(
             (
                 and_(Payment.sale_kind == "finished", Payment.sale_id.is_not(None)),
@@ -40,10 +40,10 @@ class PaymentRepository(AsyncRepository[Payment]):
 
     async def list_payments_paginated(
         self,
-        search: Optional[str] = None,
-        date_from: Optional[str] = None,
-        date_to: Optional[str] = None,
-        kind: Optional[str] = None,
+        search: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        kind: str | None = None,
         page: int = 1,
         page_size: int = 25,
     ) -> Tuple[List[Dict[str, Any]], int]:

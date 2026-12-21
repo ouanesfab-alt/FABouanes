@@ -4,7 +4,7 @@ import asyncio
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -67,10 +67,10 @@ class CatalogService:
         self.finished_repo = FinishedProductRepository(session)
         self.recipe_repo = SavedRecipeRepository(session)
 
-    async def get_raw_material(self, material_id: int) -> Optional[RawMaterial]:
+    async def get_raw_material(self, material_id: int) -> RawMaterial | None:
         return await self.raw_repo.get_by_id(material_id)
 
-    async def get_product(self, product_id: int) -> Optional[FinishedProduct]:
+    async def get_product(self, product_id: int) -> FinishedProduct | None:
         return await self.finished_repo.get_by_id(product_id)
 
     async def catalog_context(self, args: dict = None, path: str = "/catalog") -> dict:
@@ -228,7 +228,7 @@ class CatalogService:
         )
         return created
 
-    async def update_raw_material(self, material_id: int, schema: RawMaterialUpdateSchema) -> Optional[RawMaterial]:
+    async def update_raw_material(self, material_id: int, schema: RawMaterialUpdateSchema) -> RawMaterial | None:
         rm = await self.raw_repo.get_by_id(material_id)
         if not rm:
             return None
@@ -262,7 +262,7 @@ class CatalogService:
 
     async def update_finished_product(
         self, product_id: int, schema: FinishedProductUpdateSchema
-    ) -> Optional[FinishedProduct]:
+    ) -> FinishedProduct | None:
         fp = await self.finished_repo.get_by_id(product_id)
         if not fp:
             return None
@@ -401,7 +401,7 @@ class CatalogService:
         notes: str,
         items: List[Dict[str, Any]],
         user_id: int | None = None,
-    ) -> Optional[int]:
+    ) -> int | None:
         clean_name = (name or "").strip()
         if not clean_name or not items:
             return None

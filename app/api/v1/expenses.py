@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/v1", tags=["expenses"])
 class ExpensesListResponse(BaseModel):
     success: bool = Field(True, description="Indique si la requête a réussi")
     data: List[ExpenseOutSchema] = Field(..., description="Liste des dépenses")
-    meta: Optional[dict] = Field(None, description="Métadonnées de pagination")
+    meta: dict | None = Field(None, description="Métadonnées de pagination")
 
 
 class ExpenseDetailResponse(BaseModel):

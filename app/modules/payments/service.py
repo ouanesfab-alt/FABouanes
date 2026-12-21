@@ -5,7 +5,7 @@ from decimal import Decimal
 import json
 import os
 from datetime import date, timedelta
-from typing import Any, Optional, Tuple
+from typing import Any, Tuple
 
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -385,7 +385,7 @@ class PaymentsService:
 
         return payment_id, payment_type
 
-    async def get_edit_payment_context(self, payment_id: int) -> Optional[dict]:
+    async def get_edit_payment_context(self, payment_id: int) -> dict | None:
         payment = await self.payment_repo.get_by_id(payment_id)
         if not payment:
             return None
