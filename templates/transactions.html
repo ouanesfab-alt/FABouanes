@@ -65,12 +65,12 @@
         </button>
         <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="exportDropdown">
           <li>
-            <button class="dropdown-item" type="button" onclick="exportTransactions('xlsx')">
+            <button class="dropdown-item js-export-tx" type="button" data-format="xlsx">
               <i class="bi bi-file-earmark-excel me-2 text-success"></i>Exporter Excel (.xlsx)
             </button>
           </li>
           <li>
-            <button class="dropdown-item" type="button" onclick="exportTransactions('csv')">
+            <button class="dropdown-item js-export-tx" type="button" data-format="csv">
               <i class="bi bi-file-earmark-spreadsheet me-2 text-primary"></i>Exporter CSV (.csv)
             </button>
           </li>
@@ -176,7 +176,7 @@
               <td class="cell-num col-money hide-mobile">{% if row.get('paid') is not none %}{{ row.get('paid')|money }}{% else %}-{% endif %}</td>
               <td class="cell-num col-money hide-mobile">{% if row.get('due') is not none %}{{ row.get('due')|money }}{% else %}-{% endif %}</td>
               <td class="col-actions text-nowrap">
-                <a href="{{ print_url }}" target="_blank" class="btn btn-sm btn-outline-primary" title="Imprimer" onclick="openInvoice(event,this.closest('a').href)"><i class="bi bi-printer"></i></a>
+                <a href="{{ print_url }}" target="_blank" class="btn btn-sm btn-outline-primary js-context-invoice" title="Imprimer"><i class="bi bi-printer"></i></a>
               </td>
             </tr>
           {% else %}
@@ -404,5 +404,12 @@
     url.searchParams.set('format', format);
     window.open(url.toString(), '_blank');
   };
+
+  document.addEventListener('click', function(e) {
+    const expBtn = e.target.closest('.js-export-tx');
+    if (expBtn && expBtn.dataset.format) {
+      window.exportTransactions(expBtn.dataset.format);
+    }
+  });
 </script>
 {% endblock %}

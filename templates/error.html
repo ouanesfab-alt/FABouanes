@@ -18,7 +18,7 @@
                 </div>
                 <div class="card-body p-5">
                     <div class="mb-4">
-                        <span class="badge bg-light text-dark fs-6 px-3 py-2 border">Erreur {{ status_code or '500' }}</span>
+                        <span class="badge bg-body-tertiary text-body fs-6 px-3 py-2 border">Erreur {{ status_code or '500' }}</span>
                     </div>
                     
                     <p class="lead text-muted mb-4">
@@ -38,7 +38,7 @@
                     </p>
 
                     {% if error_message and (not g.user or g.user.role == 'admin') %}
-                    <div class="alert alert-light border text-start mb-4">
+                    <div class="alert bg-body-tertiary border text-start mb-4">
                         <small class="text-uppercase fw-bold text-muted d-block mb-1">Détails techniques :</small>
                         <code>{{ error_message }}</code>
                     </div>
@@ -53,7 +53,7 @@
                         </a>
                     </div>
                 </div>
-                <div class="card-footer bg-light py-3 border-0">
+                <div class="card-footer bg-body-tertiary py-3 border-0">
                     <small class="text-muted">Si le problème persiste, veuillez contacter l'administrateur.</small>
                 </div>
             </div>

@@ -279,10 +279,14 @@
             </td>
             <td class="col-actions text-nowrap">
               <div class="d-flex gap-1 justify-content-end">
-                <a href="{{ print_url }}" class="btn btn-sm btn-outline-primary" title="Imprimer le bon" onclick="openInvoice(event,this.closest('a').href)">
+                <a href="{{ print_url }}" class="btn btn-sm btn-outline-primary js-context-invoice" title="Imprimer le bon">
                   <i class="bi bi-printer"></i>
                 </a>
-                <button type="button" class="btn btn-sm btn-outline-secondary" title="Modifier la date/note" onclick="editProductionNotes('{{ p.id }}', '{{ p.production_date }}', '{{ p.finished_name|escape }}', '{{ (p.notes or '')|escape }}')">
+                <button type="button" class="btn btn-sm btn-outline-secondary js-edit-prod-btn" title="Modifier la date/note"
+                        data-prod-id="{{ p.id }}"
+                        data-prod-date="{{ p.production_date }}"
+                        data-prod-name="{{ p.finished_name }}"
+                        data-prod-notes="{{ p.notes or '' }}">
                   <i class="bi bi-pencil"></i>
                 </button>
               </div>
@@ -307,11 +311,11 @@
 </div>
 
 <!-- Modal macOS Liquid Glass d'édition -->
-<div id="editProdSheet" class="fab-sheet-overlay" onclick="if(event.target===this)closeProdSheet()">
+<div id="editProdSheet" class="fab-sheet-overlay">
   <div class="fab-sheet">
     <div class="fab-sheet-header">
       <h5 id="editProdTitle"><i class="bi bi-sliders me-2 text-primary"></i>Modifier la production</h5>
-      <button class="fab-sheet-close" onclick="closeProdSheet()" aria-label="Fermer"><i class="bi bi-x-lg"></i></button>
+      <button type="button" class="fab-sheet-close js-close-prod-sheet" aria-label="Fermer"><i class="bi bi-x-lg"></i></button>
     </div>
     <form method="post" action="{{ url_for('edit_production_notes') }}">
       <div class="fab-sheet-body">
@@ -327,7 +331,7 @@
         </div>
       </div>
       <div class="fab-sheet-footer">
-        <button type="button" class="btn btn-outline-secondary" onclick="closeProdSheet()">Annuler</button>
+        <button type="button" class="btn btn-outline-secondary js-close-prod-sheet">Annuler</button>
         <button type="submit" class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Enregistrer</button>
       </div>
     </form>
@@ -363,6 +367,16 @@ function closeProdSheet() {
   sheet.classList.remove('open');
   document.body.style.overflow = '';
 }
+document.addEventListener('click', function(e) {
+  const editBtn = e.target.closest('.js-edit-prod-btn');
+  if (editBtn) {
+    editProductionNotes(editBtn.dataset.prodId, editBtn.dataset.prodDate, editBtn.dataset.prodName, editBtn.dataset.prodNotes || '');
+    return;
+  }
+  if (e.target.closest('.js-close-prod-sheet') || e.target.id === 'editProdSheet') {
+    closeProdSheet();
+  }
+});
 document.addEventListener('keydown', function(e) {
   if (e.key === 'Escape') closeProdSheet();
 });

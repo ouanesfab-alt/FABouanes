@@ -51,7 +51,7 @@
     <div class="reports-actions no-print">
       <a href="?format=xlsx{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}" class="btn btn-page-action-secondary"><i class="bi bi-file-earmark-excel me-2"></i>Exporter Excel</a>
       <a href="{{ url_for('reports_export_csv', date_from=date_from, date_to=date_to) }}" class="btn btn-page-action-secondary"><i class="bi bi-download me-2"></i>Exporter CSV</a>
-      <button type="button" onclick="window.print()" class="btn btn-page-action-secondary"><i class="bi bi-printer me-2"></i>Imprimer</button>
+      <button type="button" class="btn btn-page-action-secondary js-print-page"><i class="bi bi-printer me-2"></i>Imprimer</button>
     </div>
   </div>
 

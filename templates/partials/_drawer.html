@@ -23,7 +23,7 @@
     <a href="{{ url_for('contacts') }}" class="drawer-link {{ 'active' if contacts_nav_active else '' }}">
       <i class="bi bi-people"></i> Contacts
     </a>
-    <a href="{{ url_for('catalog') }}" class="drawer-link {{ 'active' if request.endpoint == 'catalog' else '' }}">
+    <a href="{{ url_for('catalog') }}" class="drawer-link {{ 'active' if catalog_nav_active else '' }}">
       <i class="bi bi-box-seam"></i> Produits & Stocks
     </a>
     <a href="{{ url_for('operations') }}" class="drawer-link {{ 'active' if operations_nav_active else '' }}">

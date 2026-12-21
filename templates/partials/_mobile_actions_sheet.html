@@ -131,10 +131,10 @@
 
 <div class="mobile-sheet-overlay" id="mobileActionsSheet" role="dialog" aria-modal="true" aria-label="Actions rapides">
   <div class="mobile-sheet">
-    <div class="mobile-sheet-handle" onclick="closeMobileActions()"></div>
+    <div class="mobile-sheet-handle" id="mobileSheetHandle" role="button" aria-label="Fermer"></div>
     <div class="mobile-sheet-header">
       <h3 class="mobile-sheet-title"><i class="bi bi-grid-fill me-2 text-primary"></i>Actions rapides</h3>
-      <button type="button" class="btn-close" onclick="closeMobileActions()" aria-label="Fermer"></button>
+      <button type="button" class="btn-close" id="mobileSheetCloseBtn" aria-label="Fermer"></button>
     </div>
     <div class="mobile-sheet-grid">
       <a href="{{ url_for('new_operation') }}?mode=vente" class="mobile-sheet-btn">
@@ -181,6 +181,8 @@
     document.body.style.overflow = '';
   };
 
+  document.getElementById('mobileSheetHandle')?.addEventListener('click', closeMobileActions);
+  document.getElementById('mobileSheetCloseBtn')?.addEventListener('click', closeMobileActions);
   sheet?.addEventListener('click', function(e) {
     if (e.target === sheet) closeMobileActions();
   });

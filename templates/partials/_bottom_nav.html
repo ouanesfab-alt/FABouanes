@@ -5,9 +5,9 @@
       <i class="bi bi-house{% if request.endpoint == 'index' %}-fill{% endif %}"></i><span>Accueil</span>
     </a>
     <a href="{{ url_for('catalog') }}"
-      class="bot-tab {{ 'active' if request.endpoint in ['catalog','catalog_new','raw_materials'] else '' }}">
+      class="bot-tab {{ 'active' if catalog_nav_active else '' }}">
       <i
-        class="bi bi-box-seam{% if request.endpoint in ['catalog','catalog_new','raw_materials'] %}-fill{% endif %}"></i><span>Produits</span>
+        class="bi bi-box-seam{% if catalog_nav_active %}-fill{% endif %}"></i><span>Produits</span>
     </a>
     <a href="{{ url_for('operations') }}" class="bot-tab {{ 'active' if operations_nav_active else '' }}">
       <i class="bi bi-arrow-left-right"></i><span>Opérations</span>

@@ -121,10 +121,18 @@ function defaultDirection(kind) {
 
 function scrollSortedTableToStart(table) {
   const shell = table.closest('.table-shell') || table.closest('.table-responsive') || table;
-  const top = Math.max(0, shell.getBoundingClientRect().top + window.scrollY - 76);
   const scroller = table.closest('.table-responsive');
   if (scroller) scroller.scrollLeft = 0;
-  window.scrollTo({ top: top, behavior: 'auto' });
+  const appContent = document.body.classList.contains('desktop-app') ? document.querySelector('.app-content') : null;
+  if (appContent) {
+    const contentTop = appContent.getBoundingClientRect().top;
+    const top = Math.max(0, appContent.scrollTop + shell.getBoundingClientRect().top - contentTop - 16);
+    appContent.scrollTo({ top: top, behavior: 'auto' });
+  } else {
+    const navH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--nav-h')) || 70;
+    const top = Math.max(0, shell.getBoundingClientRect().top + window.scrollY - navH - 12);
+    window.scrollTo({ top: top, behavior: 'auto' });
+  }
 }
 
 function setupGrid(table) {
@@ -157,7 +165,7 @@ function setupGrid(table) {
     scroller.appendChild(table);
   }
   const input = showSearch ? bar.querySelector('input') : null;
-  
+
   if (input) {
     const urlParams = new URLSearchParams(window.location.search);
     const initialQ = urlParams.get('q') || '';
@@ -170,7 +178,7 @@ function setupGrid(table) {
   function applyFilter() {
     const q = input ? normalizeText(input.value) : '';
     currentRows.forEach(function (row) { row.style.display = !q || (row.dataset.searchText || '').includes(q) ? '' : 'none'; });
-    
+
     if (input && q !== (new URLSearchParams(window.location.search)).get('q')) {
       const url = new URL(window.location);
       if (q) url.searchParams.set('q', input.value);
@@ -179,14 +187,6 @@ function setupGrid(table) {
     }
   }
   if (input) input.addEventListener('input', applyFilter);
-  
-  window.addEventListener('popstate', function () {
-    if (input) {
-      const urlParams = new URLSearchParams(window.location.search);
-      input.value = urlParams.get('q') || '';
-      applyFilter();
-    }
-  });
 
   Array.from(table.querySelectorAll('thead th')).forEach(function (th, index) {
     if (th.colSpan > 1 || th.querySelector('a')) return;
@@ -245,6 +245,15 @@ export function initTablesModule() {
   if (!_tablesDelegated) {
     document.addEventListener('fab:panel-open', function (event) {
       if (event.detail && event.detail.panel) initDataGrids(event.detail.panel);
+    });
+    window.addEventListener('popstate', function () {
+      const q = new URLSearchParams(window.location.search).get('q') || '';
+      document.querySelectorAll('.table-shell .table-search input').forEach(function (inp) {
+        if (inp.value !== q) {
+          inp.value = q;
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      });
     });
     _tablesDelegated = true;
   }

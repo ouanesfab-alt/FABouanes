@@ -20,11 +20,37 @@
         setTimeout(() => { window.openSearch && window.openSearch(); }, 180);
         return;
       }
+      const printBtn = e.target.closest('.js-print-page');
+      if (printBtn) {
+        e.preventDefault();
+        window.print();
+        return;
+      }
+      const presetBtn = e.target.closest('.js-set-input-value');
+      if (presetBtn) {
+        const targetEl = document.querySelector(presetBtn.dataset.target || '');
+        if (targetEl) {
+          targetEl.value = presetBtn.dataset.value || '';
+          targetEl.dispatchEvent(new Event('input', { bubbles: true }));
+          targetEl.focus();
+        }
+        return;
+      }
       const addBtn = e.target.closest('#botTabAddBtn');
       if (addBtn && typeof window.openMobileActions === 'function') {
         window.openMobileActions(e);
       }
     });
+
+    document.addEventListener('submit', function (e) {
+      const form = e.target.closest('form.js-confirm-submit');
+      if (!form) return;
+      const msg = form.dataset.confirm || 'Confirmer cette action ?';
+      if (!window.confirm(msg)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
 
     // Apply theme-adaptive styling to flash toasts
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -190,15 +216,9 @@
     });
 
     // Enforce Minimaliste Chic (minimalist) active style
-
     const navLinks = document.querySelector('.nav-links');
-
-    if (navLinks) {
-
+    if (navLinks && navLinks.getAttribute('data-active-style') !== 'minimalist') {
       navLinks.setAttribute('data-active-style', 'minimalist');
-
-      localStorage.setItem('fab_nav_active_style', 'minimalist');
-
     }
 
   });
@@ -269,6 +289,7 @@
         closeSearch();
       }
       if (isDesktop && e.key === '/' && overlay.hidden === true
+          && document.activeElement
           && document.activeElement.tagName !== 'INPUT'
           && document.activeElement.tagName !== 'TEXTAREA'
           && !document.activeElement.isContentEditable) {
@@ -491,7 +512,6 @@
     clock.setAttribute('title', "Cliquer pour changer la couleur et la police de l'horloge");
     let currentFontIdx = -1;
     let currentColorIdx = -1;
-    const nonce = document.querySelector('script[nonce]')?.getAttribute('nonce') || '';
 
     function tick() {
       const now = new Date();

@@ -159,7 +159,7 @@
               <input type="password" name="gemini_api_key" id="adminApiKeyInput" class="form-control"
                 placeholder="{% if sabrina_has_key %}•••••••• (Sauvegardée){% else %}AQ... (Google AI Studio){% endif %}">
               <div class="small text-muted mt-1">
-                Générez une clé gratuite sur <a href="https://aistudio.google.com/" target="_blank" class="text-decoration-underline text-dark">Google AI Studio</a>.
+                Générez une clé gratuite sur <a href="https://aistudio.google.com/" target="_blank" rel="noopener noreferrer" class="text-decoration-underline text-primary">Google AI Studio</a>.
               </div>
             </div>
 
@@ -180,7 +180,7 @@
           <div class="card-header-row mb-3">
             <div>
               <h5 class="section-title"><i class="bi bi-activity text-danger"></i> Supervision & Diagnostics</h5>
-              <div class="small text-muted mt-1">État de santé en temps réel de Sabrina et ses dépendances.</div>
+              <div class="small text-muted mt-1">État de santé en temps réel de l'assistant IA et ses dépendances.</div>
             </div>
           </div>
 
@@ -457,7 +457,7 @@
           
           <div class="d-flex flex-column gap-3 mb-3" id="systemStatusCards">
             <!-- PostgreSQL Card -->
-            <div class="p-3 border rounded bg-light d-flex align-items-center justify-content-between">
+            <div class="p-3 border rounded bg-body-tertiary d-flex align-items-center justify-content-between">
               <div>
                 <div class="fw-semibold">Base PostgreSQL</div>
                 <div class="small text-muted text-break" id="sysDbPath">-</div>
@@ -465,7 +465,7 @@
               <span class="badge bg-secondary" id="sysDbBadge">-</span>
             </div>
             <!-- Backup Card -->
-            <div class="p-3 border rounded bg-light d-flex align-items-center justify-content-between">
+            <div class="p-3 border rounded bg-body-tertiary d-flex align-items-center justify-content-between">
               <div>
                 <div class="fw-semibold">Fichiers sauvegardes</div>
                 <div class="small text-muted" id="sysBackupCount">-</div>
@@ -473,7 +473,7 @@
               <span class="badge bg-secondary" id="sysBackupBadge">-</span>
             </div>
             <!-- Version Card -->
-            <div class="p-3 border rounded bg-light d-flex align-items-center justify-content-between">
+            <div class="p-3 border rounded bg-body-tertiary d-flex align-items-center justify-content-between">
               <div>
                 <div class="fw-semibold">Version Applicative</div>
                 <div class="small text-muted" id="sysDataDir">-</div>
@@ -649,7 +649,7 @@
           <div class="d-flex flex-column gap-2 mt-auto">
             <button class="btn btn-outline-secondary js-font d-flex align-items-center justify-content-between p-2 px-3" type="button" data-font="jakarta">
               <span>Plus Jakarta Sans</span>
-              <span class="badge bg-light text-dark border">Défaut</span>
+              <span class="badge bg-body-tertiary text-body border">Défaut</span>
             </button>
             <button class="btn btn-outline-secondary js-font d-flex align-items-center justify-content-between p-2 px-3" type="button" data-font="arial">
               <span style="font-family: Arial, sans-serif;">Arial</span>
@@ -679,11 +679,11 @@
           <div class="d-flex flex-column gap-2 mt-auto">
             <button class="btn btn-outline-secondary js-nav-layout d-flex align-items-center justify-content-between p-2 px-3" type="button" data-nav-layout="horizontal">
               <span class="d-flex align-items-center gap-2"><i class="bi bi-layout-text-window fs-5"></i> Barre horizontale</span>
-              <span class="badge bg-light text-dark border">Haut</span>
+              <span class="badge bg-body-tertiary text-body border">Haut</span>
             </button>
             <button class="btn btn-outline-secondary js-nav-layout d-flex align-items-center justify-content-between p-2 px-3" type="button" data-nav-layout="vertical">
               <span class="d-flex align-items-center gap-2"><i class="bi bi-layout-sidebar fs-5"></i> Barre latérale</span>
-              <span class="badge bg-light text-dark border">Gauche</span>
+              <span class="badge bg-body-tertiary text-body border">Gauche</span>
             </button>
           </div>
         </div>
@@ -1468,7 +1468,7 @@
     const urlParams = new URLSearchParams(window.location.search);
     const focus = urlParams.get('focus');
     let initialTarget = 'adminUsersGroup';
-    if (focus === 'sabrina') {
+    if (focus === 'assistant' || focus === 'sabrina') {
       initialTarget = 'adminSabrina';
     } else if (focus === 'manual') {
       initialTarget = 'adminManual';
@@ -1646,11 +1646,11 @@
 
         <!-- Comparateur Visuel Diff -->
         <h6 class="fw-bold mb-2"><i class="bi bi-file-diff me-1 text-primary"></i> Comparatif des Modifications (Avant / Après)</h6>
-        <div id="modalAuditDiffContainer" class="p-3 border rounded bg-light" style="max-height: 320px; overflow-y: auto;">
+        <div id="modalAuditDiffContainer" class="p-3 border rounded bg-body-tertiary" style="max-height: 320px; overflow-y: auto;">
           <p class="text-muted text-center py-3 mb-0">Chargement des détails...</p>
         </div>
       </div>
-      <div class="modal-footer bg-light p-2">
+      <div class="modal-footer bg-body-tertiary p-2">
         <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Fermer</button>
       </div>
     </div>

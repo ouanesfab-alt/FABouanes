@@ -1,21 +1,10 @@
 {% set current_url_path = request.url.path if request and request.url else '' %}
-{% set is_print_view = current_url_path.startswith('/print/') or current_url_path.endswith('/print-history') or '/print' in current_url_path or request.endpoint in ['print_client_history', 'print_document'] %}
+{% set is_print_view = current_url_path.startswith('/print/') or current_url_path.endswith('/print-history') or current_url_path.endswith('/print') or request.endpoint in ['print_client_history', 'print_document'] %}
 <!doctype html>
 <html lang="fr" class="{% if is_print_view %}print-route-html{% endif %}">
 
 <head>
   {% include 'partials/_head.html' %}
-  <style nonce="{{ csp_nonce }}">
-    /* Mobile layout: force margins and spacing to prevent navbar overlaps */
-    @media(max-width:767px) {
-      .app-content {
-        padding-top: 30px !important;
-        padding-bottom: 110px !important;
-        padding-left: 16px !important;
-        padding-right: 16px !important;
-      }
-    }
-  </style>
 </head>
 
 <body class="{% if is_desktop_app %}desktop-app {% endif %}{% if is_print_view %}print-route{% endif %}">
@@ -45,12 +34,15 @@
   {% if g.user and not is_print_view %}
   {% set tools_nav_active = request.endpoint in ['notes_page', 'bons_space', 'bons_pdf_file', 'pdf_reader',
   'pdf_reader_file', 'mobile_connect', 'expenses', 'new_expense', 'edit_expense', 'reports_dashboard',
-  'reports_export_csv'] %}
+  'reports_export_csv', 'accounting_scf_dashboard', 'production', 'new_production'] %}
   {% set contacts_nav_active = request.endpoint in
-  ['contacts','clients','new_client','client_detail','edit_client','print_client_history','suppliers','new_supplier','supplier_detail','edit_supplier']
+  ['contacts','new_contact','clients','new_client','client_detail','edit_client','print_client_history','import_clients_excel','import_clients_preview','suppliers','new_supplier','supplier_detail','edit_supplier']
   %}
   {% set operations_nav_active = request.endpoint in
-  ['operations','transactions','sales','new_sale','edit_sale','edit_sale_document','purchases','new_purchase','edit_purchase','edit_purchase_document','payments','new_payment','edit_payment']
+  ['operations','new_operation','transactions','sales','new_sale','edit_sale','edit_sale_document','purchases','new_purchase','edit_purchase','edit_purchase_document','payments','new_payment','edit_payment']
+  %}
+  {% set catalog_nav_active = request.endpoint in
+  ['catalog','catalog_new','new_catalog_item','raw_materials','edit_product','edit_raw_material']
   %}
   
   {% include 'partials/_navbar.html' %}
