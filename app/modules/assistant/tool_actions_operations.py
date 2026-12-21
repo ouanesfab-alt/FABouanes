@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+from decimal import Decimal
 import logging
 from typing import Any, Dict
 
@@ -448,7 +449,7 @@ async def handle_operations(
                             "avg_cost": float(item.avg_cost),
                             "price": float(getattr(item, "sale_price", getattr(item, "price", 0))),
                             "alert_threshold": float(item.alert_threshold or 0),
-                            "is_low_stock": float(item.stock_qty) <= float(item.alert_threshold or 0),
+                            "is_low_stock": Decimal(str(item.stock_qty or 0)) <= Decimal(str(item.alert_threshold or 0)),
                         }
                     )
             if product_type in ("raw", "all"):
@@ -465,7 +466,7 @@ async def handle_operations(
                             "unit": item.unit,
                             "avg_cost": float(item.avg_cost),
                             "alert_threshold": float(item.alert_threshold or 0),
-                            "is_low_stock": float(item.stock_qty) <= float(item.alert_threshold or 0),
+                            "is_low_stock": Decimal(str(item.stock_qty or 0)) <= Decimal(str(item.alert_threshold or 0)),
                         }
                     )
 
@@ -557,7 +558,7 @@ async def handle_operations(
             sales_res = await session.execute(
                 select(func.sum(Sale.total)).where(Sale.sale_date >= start_date, Sale.sale_date <= end_date)
             )
-            sales_total = float(sales_res.scalar() or 0)
+            sales_total_dec = Decimal(str(sales_res.scalar() or 0))
 
             # Purchases total
             purchases_res = await session.execute(
@@ -565,24 +566,24 @@ async def handle_operations(
                     Purchase.purchase_date >= start_date, Purchase.purchase_date <= end_date
                 )
             )
-            purchases_total = float(purchases_res.scalar() or 0)
+            purchases_total_dec = Decimal(str(purchases_res.scalar() or 0))
 
             # Expenses total
             expenses_res = await session.execute(
                 select(func.sum(Expense.amount)).where(Expense.date >= start_date, Expense.date <= end_date)
             )
-            expenses_total = float(expenses_res.scalar() or 0)
+            expenses_total_dec = Decimal(str(expenses_res.scalar() or 0))
 
-        net_profit = sales_total - purchases_total - expenses_total
+        net_profit_dec = sales_total_dec - purchases_total_dec - expenses_total_dec
 
         return {
             "success": True,
             "start_date": str(start_date),
             "end_date": str(end_date),
-            "total_sales": sales_total,
-            "total_purchases": purchases_total,
-            "total_expenses": expenses_total,
-            "net_profit": net_profit,
+            "total_sales": float(sales_total_dec),
+            "total_purchases": float(purchases_total_dec),
+            "total_expenses": float(expenses_total_dec),
+            "net_profit": float(net_profit_dec),
         }
 
     return None

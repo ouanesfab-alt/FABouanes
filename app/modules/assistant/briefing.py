@@ -126,10 +126,10 @@ def generate_briefing() -> Dict[str, Any]:
                 row = {"ca_mois": r[0], "benefice_mois": r[1]}
 
 
-            ca = float(row.get("ca_mois", 0))
-            benefice = float(row.get("benefice_mois", 0))
+            ca = Decimal(str(row.get("ca_mois", 0) or 0))
+            benefice = Decimal(str(row.get("benefice_mois", 0) or 0))
 
-            if ca > 0:
+            if ca > Decimal("0"):
                 sections.append(
                     {
                         "title": "📈 Ce mois-ci",
@@ -242,20 +242,20 @@ async def generate_briefing_async(db=None) -> Dict[str, Any]:
 
                 if yesterday_row:
                     row = dict(yesterday_row)
-                    ventes = float(row.get("ventes_hier", 0) or 0)
-                    achats = float(row.get("achats_hier", 0) or 0)
-                    versements = float(row.get("versements_hier", 0) or 0)
-                    depenses = float(row.get("depenses_hier", 0) or 0)
+                    ventes = Decimal(str(row.get("ventes_hier", 0) or 0))
+                    achats = Decimal(str(row.get("achats_hier", 0) or 0))
+                    versements = Decimal(str(row.get("versements_hier", 0) or 0))
+                    depenses = Decimal(str(row.get("depenses_hier", 0) or 0))
 
                     if any([ventes, achats, versements, depenses]):
                         items = []
-                        if ventes > 0:
+                        if ventes > Decimal("0"):
                             items.append(f"💰 Ventes : **{format_dzd(ventes)}**")
-                        if achats > 0:
+                        if achats > Decimal("0"):
                             items.append(f"📦 Achats : **{format_dzd(achats)}**")
-                        if versements > 0:
+                        if versements > Decimal("0"):
                             items.append(f"💵 Versements reçus : **{format_dzd(versements)}**")
-                        if depenses > 0:
+                        if depenses > Decimal("0"):
                             items.append(f"📊 Dépenses : **{format_dzd(depenses)}**")
 
                         sections.append({"title": "📋 Bilan d'hier", "items": items, "priority": "medium"})
@@ -274,10 +274,10 @@ async def generate_briefing_async(db=None) -> Dict[str, Any]:
 
                 if month_row:
                     row = dict(month_row)
-                    ca = float(row.get("ca_mois", 0) or 0)
-                    benefice = float(row.get("benefice_mois", 0) or 0)
+                    ca = Decimal(str(row.get("ca_mois", 0) or 0))
+                    benefice = Decimal(str(row.get("benefice_mois", 0) or 0))
 
-                    if ca > 0:
+                    if ca > Decimal("0"):
                         sections.append(
                             {
                                 "title": "📈 Ce mois-ci",
