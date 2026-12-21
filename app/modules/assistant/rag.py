@@ -120,25 +120,25 @@ async def search_vector_manual(query: str, api_key: str, limit: int = 2) -> List
     if not emb:
         return []
 
-    from app.core.database import query_db
+    from app.core.async_db import query_sql_async
 
     has_vector = False
     try:
-        row = query_db("SELECT 1 FROM pg_extension WHERE extname = 'vector'", one=True)
-        has_vector = bool(row)
+        rows_ext = await query_sql_async("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+        has_vector = bool(rows_ext)
     except Exception as exc:
         _logger.debug("pg_extension vector check failed: %s", exc)
 
     results = []
     if has_vector:
         emb_str = f"[{','.join(str(x) for x in emb)}]"
-        rows = query_db(
-            """SELECT item_id, 1 - (embedding <=> %s::vector) AS score
+        rows = await query_sql_async(
+            """SELECT item_id, 1 - (embedding <=> CAST(:emb AS vector)) AS score
                FROM catalog_embeddings
                WHERE item_kind = 'manual'
-               ORDER BY embedding <=> %s::vector ASC
-               LIMIT %s""",
-            (emb_str, emb_str, limit),
+               ORDER BY embedding <=> CAST(:emb AS vector) ASC
+               LIMIT :limit""",
+            {"emb": emb_str, "limit": limit},
         )
         if rows:
             for r in rows:
@@ -317,12 +317,12 @@ async def search_vector_catalog(query: str, api_key: str, limit: int = 5) -> Lis
     if not api_key:
         return []
 
-    from app.core.database import query_db
+    from app.core.async_db import query_sql_async
 
     has_vector = False
     try:
-        row = query_db("SELECT 1 FROM pg_extension WHERE extname = 'vector'", one=True)
-        has_vector = bool(row)
+        rows_ext = await query_sql_async("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+        has_vector = bool(rows_ext)
     except Exception as exc:
         _logger.debug("pg_extension vector check failed: %s", exc)
 
@@ -333,14 +333,14 @@ async def search_vector_catalog(query: str, api_key: str, limit: int = 5) -> Lis
     results = []
     if has_vector:
         emb_str = f"[{','.join(str(x) for x in emb)}]"
-        rows = query_db(
+        rows = await query_sql_async(
             """
-            SELECT item_kind, item_id, text_content, (embedding <=> %s::vector) AS distance
+            SELECT item_kind, item_id, text_content, (embedding <=> CAST(:emb AS vector)) AS distance
             FROM catalog_embeddings
             ORDER BY distance ASC
-            LIMIT %s
+            LIMIT :limit
             """,
-            (emb_str, limit),
+            {"emb": emb_str, "limit": limit},
         )
         for r in rows or []:
             score = 1.0 - float(r["distance"] or 0)
@@ -348,7 +348,7 @@ async def search_vector_catalog(query: str, api_key: str, limit: int = 5) -> Lis
             if score >= 0.5:
                 results.append({"kind": r["item_kind"], "id": r["item_id"], "text": r["text_content"], "score": score})
     else:
-        rows = query_db("SELECT item_kind, item_id, text_content, embedding FROM catalog_embeddings")
+        rows = await query_sql_async("SELECT item_kind, item_id, text_content, embedding FROM catalog_embeddings")
         scored = []
         for r in rows or []:
             try:

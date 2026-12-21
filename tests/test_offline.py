@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import pytest
@@ -137,3 +137,49 @@ async def test_offline_bulk_dead_letter_queue_isolation():
                         assert results[1]["response"]["expense_id"] == 101
 
                         mock_save.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_offline_bulk_staging_uses_async_session_and_allowlist():
+    """Vérifie que le mode staging utilise AsyncSession (non bloquant) et une allow-list stricte."""
+    import json
+
+    mut_sale = str(uuid.uuid4())
+    mut_bad = str(uuid.uuid4())
+    req = MagicMock()
+    req.json = AsyncMock(
+        return_value={
+            "staging": True,
+            "operations": [
+                {"mutation_id": mut_sale, "type": "create_sale", "payload": {"lines": []}},
+                {"mutation_id": mut_bad, "type": "drop_table", "payload": {}},
+            ],
+        }
+    )
+
+    nested_cm = MagicMock()
+    nested_cm.__aenter__ = AsyncMock(return_value=None)
+    nested_cm.__aexit__ = AsyncMock(return_value=False)
+
+    mock_db = MagicMock(spec=AsyncSession)
+    mock_db.begin_nested.return_value = nested_cm
+    mock_db.execute = AsyncMock()
+    mock_db.commit = AsyncMock()
+
+    with patch("app.api.v1.offline.require_api_user"):
+        with patch("app.api.v1.offline.check_idempotency", new=AsyncMock(return_value=None)):
+            with patch("app.api.v1.offline.enqueue_background_task", new=AsyncMock()) as mock_enqueue:
+                res = await sync_operations_bulk(req, db=mock_db)
+
+    assert res.status_code == 200
+    body = json.loads(res.body.decode())
+    assert body["results"][0]["status"] == "staged"
+    assert body["results"][0]["status_code"] == 202
+    assert body["results"][1]["status"] == "conflict"
+    assert body["results"][1]["status_code"] == 400
+    mock_db.execute.assert_awaited_once()
+    stmt = str(mock_db.execute.call_args[0][0])
+    assert "offline_sales_staging" in stmt
+    assert ":idempotency_key" in stmt
+    mock_db.commit.assert_awaited_once()
+    mock_enqueue.assert_awaited_once_with("process_offline_staging_task")

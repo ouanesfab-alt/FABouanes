@@ -102,16 +102,20 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
     Polls the outbox_events table for unprocessed events, publishes them to DB Pub/Sub,
     runs the default local handlers, and marks them as processed.
     """
-    from app.core.database import db_transaction
+    from sqlalchemy import text as sa_text
+
+    from app.core.async_db import get_async_sessionmaker
 
     events_processed = 0
     try:
-        with db_transaction() as conn:
-            cur = conn.execute(
-                "SELECT id, event_type, payload, retry_count FROM outbox_events WHERE processed_at IS NULL ORDER BY id ASC LIMIT 100 FOR UPDATE SKIP LOCKED"
+        async with get_async_sessionmaker()() as session:
+            cur = await session.execute(
+                sa_text(
+                    "SELECT id, event_type, payload, retry_count FROM outbox_events "
+                    "WHERE processed_at IS NULL ORDER BY id ASC LIMIT 100 FOR UPDATE SKIP LOCKED"
+                )
             )
-            rows = cur.fetchall()
-            cur.close()
+            rows = cur.mappings().all()
 
             if not rows:
                 return 0
@@ -129,11 +133,11 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
                 error_msg = ""
 
                 if res:
-                    event, sender_id = res
+                    event, _sender_id = res
 
-                    # 1. Run local default handlers
+                    # 1. Run local default handlers off the event loop
                     try:
-                        _trigger_local_handlers(event, skip_default=False)
+                        await asyncio.to_thread(_trigger_local_handlers, event, skip_default=False)
                     except Exception as e:
                         success = False
                         error_msg = str(e)
@@ -141,13 +145,21 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
                             "Failed to run local handlers for outbox event", event_id=event_id, error=error_msg
                         )
 
-                    # 2. Publish to DB Pub/Sub for other worker nodes
+                    # 2. Publish to DB Pub/Sub for other worker nodes (savepoint-isolated)
                     if success:
                         try:
-                            conn.execute(
-                                "INSERT INTO pubsub_events (channel, payload, sender_worker_id) VALUES (%s, %s, %s)",
-                                ("fabouanes:events", payload_str, "outbox_dispatcher"),
-                            )
+                            async with session.begin_nested():
+                                await session.execute(
+                                    sa_text(
+                                        "INSERT INTO pubsub_events (channel, payload, sender_worker_id) "
+                                        "VALUES (:channel, :payload, :sender_worker_id)"
+                                    ),
+                                    {
+                                        "channel": "fabouanes:events",
+                                        "payload": payload_str,
+                                        "sender_worker_id": "outbox_dispatcher",
+                                    },
+                                )
                         except Exception as e:
                             logger.warning(
                                 "Failed to publish outbox event to DB Pub/Sub", event_id=event_id, error=str(e)
@@ -158,23 +170,35 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
                     logger.error("Failed to deserialize event payload", event_id=event_id)
 
                 if success:
-                    conn.execute("UPDATE outbox_events SET processed_at = CURRENT_TIMESTAMP WHERE id = %s", (event_id,))
+                    await session.execute(
+                        sa_text("UPDATE outbox_events SET processed_at = CURRENT_TIMESTAMP WHERE id = :id"),
+                        {"id": event_id},
+                    )
                     events_processed += 1
                 else:
                     new_retry_cnt = retry_cnt + 1
                     if new_retry_cnt >= 5:
-                        conn.execute(
-                            "INSERT INTO dead_letter_events (event_type, payload, reason) VALUES (%s, %s, %s)",
-                            (event_type, payload_str, error_msg),
+                        await session.execute(
+                            sa_text(
+                                "INSERT INTO dead_letter_events (event_type, payload, reason) "
+                                "VALUES (:event_type, :payload, :reason)"
+                            ),
+                            {"event_type": event_type, "payload": payload_str, "reason": error_msg},
                         )
-                        conn.execute("DELETE FROM outbox_events WHERE id = %s", (event_id,))
+                        await session.execute(
+                            sa_text("DELETE FROM outbox_events WHERE id = :id"),
+                            {"id": event_id},
+                        )
                     else:
-                        conn.execute(
-                            "UPDATE outbox_events SET retry_count = %s, last_error = %s WHERE id = %s",
-                            (new_retry_cnt, error_msg, event_id),
+                        await session.execute(
+                            sa_text(
+                                "UPDATE outbox_events SET retry_count = :retry_count, last_error = :last_error "
+                                "WHERE id = :id"
+                            ),
+                            {"retry_count": new_retry_cnt, "last_error": error_msg, "id": event_id},
                         )
 
-            conn.commit()
+            await session.commit()
     except Exception as exc:
         logger.error("Error in dispatch_outbox_events_task", error=str(exc))
 
@@ -183,14 +207,17 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
 
 async def replay_dead_letter_events_task(ctx: dict[str, Any]) -> int:
     """Replays all events from dead_letter_events table."""
-    from app.core.database import db_transaction
+    from sqlalchemy import text as sa_text
+
+    from app.core.async_db import get_async_sessionmaker
 
     events_replayed = 0
     try:
-        with db_transaction() as conn:
-            cur = conn.execute("SELECT id, event_type, payload FROM dead_letter_events ORDER BY id ASC")
-            rows = cur.fetchall()
-            cur.close()
+        async with get_async_sessionmaker()() as session:
+            cur = await session.execute(
+                sa_text("SELECT id, event_type, payload FROM dead_letter_events ORDER BY id ASC")
+            )
+            rows = cur.mappings().all()
 
             if not rows:
                 return 0
@@ -200,14 +227,20 @@ async def replay_dead_letter_events_task(ctx: dict[str, Any]) -> int:
                 event_type = row["event_type"]
                 payload = row["payload"]
 
-                conn.execute(
-                    "INSERT INTO outbox_events (event_type, payload, retry_count, last_error) VALUES (%s, %s, 0, NULL)",
-                    (event_type, payload),
+                await session.execute(
+                    sa_text(
+                        "INSERT INTO outbox_events (event_type, payload, retry_count, last_error) "
+                        "VALUES (:event_type, :payload, 0, NULL)"
+                    ),
+                    {"event_type": event_type, "payload": payload},
                 )
-                conn.execute("DELETE FROM dead_letter_events WHERE id = %s", (dlq_id,))
+                await session.execute(
+                    sa_text("DELETE FROM dead_letter_events WHERE id = :id"),
+                    {"id": dlq_id},
+                )
                 events_replayed += 1
 
-            conn.commit()
+            await session.commit()
     except Exception as exc:
         logger.error("Error in replay_dead_letter_events_task", error=str(exc))
 
@@ -228,11 +261,11 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
         await update_task_progress(job_id, 100, "Erreur: Clé API manquante.")
         return 0
 
-    from app.core.database import execute_db, query_db
+    from app.core.async_db import execute_sql_async, query_sql_async
     from app.modules.assistant.rag import get_embedding
 
-    raw_mats = query_db("SELECT id, name, unit FROM raw_materials") or []
-    fin_prods = query_db("SELECT id, name, default_unit FROM finished_products") or []
+    raw_mats = await query_sql_async("SELECT id, name, unit FROM raw_materials") or []
+    fin_prods = await query_sql_async("SELECT id, name, default_unit FROM finished_products") or []
 
     total_items = len(raw_mats) + len(fin_prods)
     if total_items == 0:
@@ -241,8 +274,8 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
 
     has_vector = False
     try:
-        row = query_db("SELECT 1 FROM pg_extension WHERE extname = 'vector'", one=True)
-        has_vector = bool(row)
+        rows_ext = await query_sql_async("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+        has_vector = bool(rows_ext)
     except Exception:
         logger.debug("pgvector extension check failed, assuming unavailable")
 
@@ -251,8 +284,9 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
 
     for item in raw_mats:
         item_id = item["id"]
-        existing = query_db(
-            "SELECT 1 FROM catalog_embeddings WHERE item_kind = 'raw' AND item_id = %s", (item_id,), one=True
+        existing = await query_sql_async(
+            "SELECT 1 FROM catalog_embeddings WHERE item_kind = 'raw' AND item_id = :item_id LIMIT 1",
+            {"item_id": item_id},
         )
         if existing:
             continue
@@ -261,9 +295,10 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
         emb = await get_embedding(text, api_key)
         if emb:
             emb_val = f"[{','.join(str(x) for x in emb)}]" if has_vector else json.dumps(emb)
-            execute_db(
-                "INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) VALUES ('raw', %s, %s, %s) ON CONFLICT DO NOTHING",
-                (item_id, text, emb_val),
+            await execute_sql_async(
+                "INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
+                "VALUES ('raw', :item_id, :text_content, :embedding) ON CONFLICT DO NOTHING",
+                {"item_id": item_id, "text_content": text, "embedding": emb_val},
             )
             processed += 1
             await update_task_progress(
@@ -274,8 +309,9 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
 
     for item in fin_prods:
         item_id = item["id"]
-        existing = query_db(
-            "SELECT 1 FROM catalog_embeddings WHERE item_kind = 'finished' AND item_id = %s", (item_id,), one=True
+        existing = await query_sql_async(
+            "SELECT 1 FROM catalog_embeddings WHERE item_kind = 'finished' AND item_id = :item_id LIMIT 1",
+            {"item_id": item_id},
         )
         if existing:
             continue
@@ -285,9 +321,10 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
         emb = await get_embedding(text, api_key)
         if emb:
             emb_val = f"[{','.join(str(x) for x in emb)}]" if has_vector else json.dumps(emb)
-            execute_db(
-                "INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) VALUES ('finished', %s, %s, %s) ON CONFLICT DO NOTHING",
-                (item_id, text, emb_val),
+            await execute_sql_async(
+                "INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
+                "VALUES ('finished', :item_id, :text_content, :embedding) ON CONFLICT DO NOTHING",
+                {"item_id": item_id, "text_content": text, "embedding": emb_val},
             )
             processed += 1
             await update_task_progress(
@@ -305,8 +342,9 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
             m_id = major * 100 + minor
         except Exception:
             continue
-        existing = query_db(
-            "SELECT 1 FROM catalog_embeddings WHERE item_kind = 'manual' AND item_id = %s", (m_id,), one=True
+        existing = await query_sql_async(
+            "SELECT 1 FROM catalog_embeddings WHERE item_kind = 'manual' AND item_id = :item_id LIMIT 1",
+            {"item_id": m_id},
         )
         if existing:
             continue
@@ -314,9 +352,10 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
         emb = await get_embedding(text, api_key)
         if emb:
             emb_val = f"[{','.join(str(x) for x in emb)}]" if has_vector else json.dumps(emb)
-            execute_db(
-                "INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) VALUES ('manual', %s, %s, %s) ON CONFLICT DO NOTHING",
-                (m_id, text, emb_val),
+            await execute_sql_async(
+                "INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
+                "VALUES ('manual', :item_id, :text_content, :embedding) ON CONFLICT DO NOTHING",
+                {"item_id": m_id, "text_content": text, "embedding": emb_val},
             )
             processed += 1
 
@@ -331,33 +370,37 @@ async def process_offline_staging_task(ctx: dict[str, Any]) -> int:
     job_id = ctx.get("job_id", "direct-run")
     await update_task_progress(job_id, 10, "Démarrage du traitement de la synchronisation hors-ligne...")
 
-    from app.core.async_db import get_async_sessionmaker
-    from app.core.database import db_manager, execute_db
+    from sqlalchemy import text as sa_text
+
+    from app.core.async_db import execute_sql_async, get_async_sessionmaker
     from app.core.idempotency import check_idempotency, save_idempotency
     from app.modules.sales.schemas import SaleFormSchema
     from app.modules.sales.service import SalesService
 
-    with db_manager.db_transaction() as conn:
-        res = conn.execute(
-            """
-            UPDATE offline_sales_staging
-            SET status = 'processing', locked_at = CURRENT_TIMESTAMP
-            WHERE id IN (
-                SELECT id FROM offline_sales_staging
-                WHERE status = 'pending'
-                   OR (status = 'processing' AND processed_at IS NULL AND (locked_at IS NULL OR locked_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes'))
-                ORDER BY id ASC
-                LIMIT 50
-                FOR UPDATE SKIP LOCKED
+    async_sessionmaker = get_async_sessionmaker()
+    async with async_sessionmaker() as claim_session:
+        res = await claim_session.execute(
+            sa_text(
+                """
+                UPDATE offline_sales_staging
+                SET status = 'processing', locked_at = CURRENT_TIMESTAMP
+                WHERE id IN (
+                    SELECT id FROM offline_sales_staging
+                    WHERE status = 'pending'
+                       OR (status = 'processing' AND processed_at IS NULL AND (locked_at IS NULL OR locked_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes'))
+                    ORDER BY id ASC
+                    LIMIT 50
+                    FOR UPDATE SKIP LOCKED
+                )
+                RETURNING id, idempotency_key, payload
+                """
             )
-            RETURNING id, idempotency_key, payload
-            """
         )
-        pending_sales = [dict(r) for r in res.fetchall()]
+        pending_sales = [dict(r) for r in res.mappings().all()]
+        await claim_session.commit()
     processed_count = 0
 
     if pending_sales:
-        async_sessionmaker = get_async_sessionmaker()
         async with async_sessionmaker() as session:
             sales_service = SalesService(session)
             for r in pending_sales:
@@ -368,9 +411,9 @@ async def process_offline_staging_task(ctx: dict[str, Any]) -> int:
                 if idempotency_key:
                     cached_res = await check_idempotency(idempotency_key)
                     if cached_res is not None:
-                        execute_db(
-                            "UPDATE offline_sales_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = %s",
-                            (staging_id,),
+                        await execute_sql_async(
+                            "UPDATE offline_sales_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id",
+                            {"id": staging_id},
                         )
                         continue
 
@@ -383,37 +426,39 @@ async def process_offline_staging_task(ctx: dict[str, Any]) -> int:
                     if idempotency_key:
                         await save_idempotency(idempotency_key, {"content": {"ok": True}, "status_code": 200})
 
-                    execute_db(
-                        "UPDATE offline_sales_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = %s",
-                        (staging_id,),
+                    await execute_sql_async(
+                        "UPDATE offline_sales_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id",
+                        {"id": staging_id},
                     )
                     processed_count += 1
                 except Exception as exc:
                     await session.rollback()
-                    execute_db(
-                        "UPDATE offline_sales_staging SET status = 'failed', error_message = %s, processed_at = CURRENT_TIMESTAMP WHERE id = %s",
-                        (str(exc), staging_id),
+                    await execute_sql_async(
+                        "UPDATE offline_sales_staging SET status = 'failed', error_message = :err, processed_at = CURRENT_TIMESTAMP WHERE id = :id",
+                        {"err": str(exc), "id": staging_id},
                     )
 
-    with db_manager.db_transaction() as conn:
-        res = conn.execute(
-            """
-            UPDATE offline_payments_staging
-            SET status = 'processing', locked_at = CURRENT_TIMESTAMP
-            WHERE id IN (
-                SELECT id FROM offline_payments_staging
-                WHERE status = 'pending'
-                   OR (status = 'processing' AND processed_at IS NULL AND (locked_at IS NULL OR locked_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes'))
-                ORDER BY id ASC
-                LIMIT 50
-                FOR UPDATE SKIP LOCKED
+    async with async_sessionmaker() as claim_session:
+        res = await claim_session.execute(
+            sa_text(
+                """
+                UPDATE offline_payments_staging
+                SET status = 'processing', locked_at = CURRENT_TIMESTAMP
+                WHERE id IN (
+                    SELECT id FROM offline_payments_staging
+                    WHERE status = 'pending'
+                       OR (status = 'processing' AND processed_at IS NULL AND (locked_at IS NULL OR locked_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes'))
+                    ORDER BY id ASC
+                    LIMIT 50
+                    FOR UPDATE SKIP LOCKED
+                )
+                RETURNING id, idempotency_key, payload
+                """
             )
-            RETURNING id, idempotency_key, payload
-            """
         )
-        pending_payments = [dict(r) for r in res.fetchall()]
+        pending_payments = [dict(r) for r in res.mappings().all()]
+        await claim_session.commit()
     if pending_payments:
-        async_sessionmaker = get_async_sessionmaker()
         async with async_sessionmaker() as session:
             from app.modules.payments.service import PaymentsService
             payments_service = PaymentsService(session)
@@ -425,9 +470,9 @@ async def process_offline_staging_task(ctx: dict[str, Any]) -> int:
                 if idempotency_key:
                     cached_res = await check_idempotency(idempotency_key)
                     if cached_res is not None:
-                        execute_db(
-                            "UPDATE offline_payments_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = %s",
-                            (staging_id,),
+                        await execute_sql_async(
+                            "UPDATE offline_payments_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id",
+                            {"id": staging_id},
                         )
                         continue
 
@@ -441,16 +486,16 @@ async def process_offline_staging_task(ctx: dict[str, Any]) -> int:
                     if idempotency_key:
                         await save_idempotency(idempotency_key, {"content": {"ok": True}, "status_code": 200})
 
-                    execute_db(
-                        "UPDATE offline_payments_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = %s",
-                        (staging_id,),
+                    await execute_sql_async(
+                        "UPDATE offline_payments_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id",
+                        {"id": staging_id},
                     )
                     processed_count += 1
                 except Exception as exc:
                     await session.rollback()
-                    execute_db(
-                        "UPDATE offline_payments_staging SET status = 'failed', error_message = %s, processed_at = CURRENT_TIMESTAMP WHERE id = %s",
-                        (str(exc), staging_id),
+                    await execute_sql_async(
+                        "UPDATE offline_payments_staging SET status = 'failed', error_message = :err, processed_at = CURRENT_TIMESTAMP WHERE id = :id",
+                        {"err": str(exc), "id": staging_id},
                     )
 
     await update_task_progress(
@@ -476,24 +521,30 @@ async def enqueue_background_task(task_name: str, *args: Any, **kwargs: Any) -> 
         logger.error("Requested background task name not found in mapping", task=task_name)
         return "invalid-task"
 
-    from app.core.database import execute_db, query_db
+    from sqlalchemy import text as sa_text
+
+    from app.core.async_db import execute_sql_async, get_async_sessionmaker
 
     payload = json.dumps({"args": args, "kwargs": kwargs})
 
-    rows = query_db(
-        """
-        INSERT INTO background_jobs (task_name, payload, status)
-        VALUES (%s, %s, 'pending')
-        RETURNING id
-        """,
-        (task_name, payload),
-        one=True,
-    )
-    job_id = str(rows["id"]) if rows else f"job-{os.urandom(4).hex()}"
+    async with get_async_sessionmaker()() as session:
+        res = await session.execute(
+            sa_text(
+                """
+                INSERT INTO background_jobs (task_name, payload, status)
+                VALUES (:task_name, :payload, 'pending')
+                RETURNING id
+                """
+            ),
+            {"task_name": task_name, "payload": payload},
+        )
+        row = res.mappings().first()
+        await session.commit()
+    job_id = str(row["id"]) if row else f"job-{os.urandom(4).hex()}"
     logger.info("Enqueued background task to database", task=task_name, job_id=job_id)
 
     try:
-        execute_db("NOTIFY background_jobs_channel")
+        await execute_sql_async("NOTIFY background_jobs_channel")
     except Exception:
         logger.debug("NOTIFY background_jobs_channel failed (non-critical)")
 
@@ -505,14 +556,14 @@ _worker_running = False
 
 
 async def execute_job(job_id: int, task_name: str, payload_str: str) -> None:
+    from app.core.async_db import execute_sql_async
+
     func = TASK_MAPPING.get(task_name)
     if not func:
         logger.error("Task not found in mapping", task=task_name, job_id=job_id)
-        from app.core.database import execute_db
-
-        execute_db(
-            "UPDATE background_jobs SET status = 'failed', error_message = %s, completed_at = CURRENT_TIMESTAMP WHERE id = %s",
-            ("Task not found in mapping", job_id),
+        await execute_sql_async(
+            "UPDATE background_jobs SET status = 'failed', error_message = :err, completed_at = CURRENT_TIMESTAMP WHERE id = :job_id",
+            {"err": "Task not found in mapping", "job_id": job_id},
         )
         return
 
@@ -526,7 +577,6 @@ async def execute_job(job_id: int, task_name: str, payload_str: str) -> None:
     ctx = {"job_id": str(job_id)}
 
     logger.info("Executing background job", job_id=job_id, task=task_name)
-    from app.core.database import execute_db
 
     try:
         import inspect
@@ -536,16 +586,17 @@ async def execute_job(job_id: int, task_name: str, payload_str: str) -> None:
         else:
             func(ctx, *args, **kwargs)
 
-        execute_db(
-            "UPDATE background_jobs SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = %s", (job_id,)
+        await execute_sql_async(
+            "UPDATE background_jobs SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = :job_id",
+            {"job_id": job_id},
         )
         logger.info("Successfully completed background job", job_id=job_id, task=task_name)
     except Exception as exc:
         error_msg = str(exc)
         logger.exception("Failed executing background job", job_id=job_id, task=task_name)
-        execute_db(
-            "UPDATE background_jobs SET status = 'failed', error_message = %s, completed_at = CURRENT_TIMESTAMP WHERE id = %s",
-            (error_msg, job_id),
+        await execute_sql_async(
+            "UPDATE background_jobs SET status = 'failed', error_message = :err, completed_at = CURRENT_TIMESTAMP WHERE id = :job_id",
+            {"err": error_msg, "job_id": job_id},
         )
 
 
@@ -676,9 +727,19 @@ def _worker_poll_loop():
 
             if job:
                 try:
+                    from app.core.async_db import dispose_current_loop_engine
+
+                    async def _run_job_and_cleanup() -> None:
+                        try:
+                            await execute_job(job["id"], job["task_name"], job["payload"])
+                        finally:
+                            await dispose_current_loop_engine()
+
                     loop = asyncio.new_event_loop()
-                    loop.run_until_complete(execute_job(job["id"], job["task_name"], job["payload"]))
-                    loop.close()
+                    try:
+                        loop.run_until_complete(_run_job_and_cleanup())
+                    finally:
+                        loop.close()
                 except Exception as ex:
                     logger.error("Worker runner error: %s", ex)
                 continue

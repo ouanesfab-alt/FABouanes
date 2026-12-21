@@ -3,7 +3,7 @@ test_rag_and_helpers_coverage.py — Tests targeting RAG, PDF indexing, and DB f
 """
 import pytest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.modules.assistant.rag import (
     search_vector_manual,
@@ -20,7 +20,7 @@ async def test_search_vector_manual_no_key():
 @pytest.mark.asyncio
 async def test_search_vector_manual_mock_key():
     with patch("app.modules.assistant.rag.get_embedding", return_value=[0.1]*1536):
-        with patch("app.core.database.query_db", return_value=[{"item_id": 101, "score": 0.95}]):
+        with patch("app.core.async_db.query_sql_async", new=AsyncMock(return_value=[{"item_id": 101, "score": 0.95}])):
             res = await search_vector_manual("vente", "fake_key", limit=2)
             assert isinstance(res, list)
 

@@ -89,6 +89,21 @@ def get_async_engine() -> AsyncEngine:
         return engine
 
 
+async def dispose_current_loop_engine() -> None:
+    """Disposes only the AsyncEngine bound to the currently running event loop."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    with _ENGINES_LOCK:
+        engine = _async_engines.pop(loop, None)
+    if engine is not None:
+        try:
+            await engine.dispose()
+        except Exception as exc:
+            logger.warning("Failed to dispose loop AsyncEngine: %s", exc)
+
+
 async def close_async_engine() -> None:
     """Properly closes and disposes of all global AsyncEngines."""
     global _default_engine

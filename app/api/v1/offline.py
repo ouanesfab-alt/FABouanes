@@ -7,11 +7,11 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import api_error, require_api_user
 from app.core.async_db import get_async_session
-from app.core.database import execute_db
 from app.core.exceptions import ConflictError, ValidationError
 from app.core.idempotency import check_idempotency, save_idempotency
 from app.core.permissions import PERMISSION_OPERATIONS_WRITE
@@ -128,6 +128,11 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
     results = []
 
     if use_staging:
+        _STAGING_TABLES = {
+            "create_sale": "offline_sales_staging",
+            "create_payment": "offline_payments_staging",
+        }
+        staged_any = False
         for op in operations:
             op_type = op.get("type")
             payload = op.get("payload", {})
@@ -153,11 +158,8 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                     continue
 
             try:
-                if op_type == "create_sale":
-                    table_name = "offline_sales_staging"
-                elif op_type == "create_payment":
-                    table_name = "offline_payments_staging"
-                else:
+                table_name = _STAGING_TABLES.get(op_type)
+                if not table_name:
                     results.append(
                         {
                             "mutation_id": mutation_id,
@@ -169,10 +171,15 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                     )
                     continue
 
-                execute_db(
-                    f"INSERT INTO {table_name} (idempotency_key, payload, status) VALUES (%s, %s, 'pending') ON CONFLICT DO NOTHING",
-                    (mutation_id, json.dumps(payload)),
-                )
+                async with db.begin_nested():
+                    await db.execute(
+                        text(
+                            f"INSERT INTO {table_name} (idempotency_key, payload, status) "
+                            "VALUES (:idempotency_key, :payload, 'pending') ON CONFLICT DO NOTHING"
+                        ),
+                        {"idempotency_key": mutation_id, "payload": json.dumps(payload)},
+                    )
+                staged_any = True
                 results.append(
                     {
                         "mutation_id": mutation_id,
@@ -193,6 +200,8 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                     }
                 )
 
+        if staged_any:
+            await db.commit()
         await enqueue_background_task("process_offline_staging_task")
         return JSONResponse({"results": results})
 
