@@ -171,7 +171,8 @@ class CompatConnection:
                 except Exception:
                     pass
                 exc_msg = str(exc).lower()
-                if not retried and self._reconnect is not None:
+                in_tx = int(getattr(get_request_state(), "db_tx_depth", 0) or 0) > 0
+                if not retried and self._reconnect is not None and not in_tx:
                     from sqlalchemy.exc import DBAPIError, OperationalError
 
                     if (
@@ -419,7 +420,7 @@ class DatabaseManager:
                                             "-D",
                                             f"{os.environ.get('PREFIX', '')}/var/lib/postgresql",
                                             "-o",
-                                            "-c listen_addresses='*' -c port=5432",
+                                            "-c listen_addresses='localhost' -c port=5432",
                                             "start",
                                         ],
                                         stdout=subprocess.DEVNULL,
@@ -446,11 +447,18 @@ class DatabaseManager:
                         isolation_level="AUTOCOMMIT",
                     )
                     with pg_engine.connect() as admin_conn:
-                        admin_conn.execute(text(f'CREATE DATABASE "{database}"'))
+                        quoted_db = pg_engine.dialect.identifier_preparer.quote(database)
+                        admin_conn.execute(text(f"CREATE DATABASE {quoted_db}"))
                     pg_engine.dispose()
                     with self._engine_lock:
                         self._engines.pop(raw_url, None)
-                    return self.get_database_engine(raw_url).raw_connection()
+                    recreated_engine = self.get_database_engine(raw_url)
+                    return CompatConnection(
+                        recreated_engine.raw_connection(),
+                        dialect="postgres",
+                        on_close=lambda c: c.close(),
+                        reconnect=lambda: recreated_engine.raw_connection(),
+                    )
                 elif "authentification" in err_msg or "password authentication failed" in err_msg or "28p01" in err_msg:
                     raise RuntimeError(
                         "Erreur critique d'authentification PostgreSQL. Verifie le mot de passe dans .env"
@@ -1031,7 +1039,7 @@ def _alembic_version_exists() -> bool:
 
 
 def run_alembic_upgrade() -> None:
-    """Runs Alembic migrations up to head, with legacy revision self-healing."""
+    """Runs Alembic migrations up to head. Fails fast on migration errors."""
     if not (settings.base_dir / "alembic.ini").exists():
         return
     command, _ = _load_alembic()
@@ -1039,20 +1047,8 @@ def run_alembic_upgrade() -> None:
     try:
         command.upgrade(cfg, "head")
     except Exception as exc:
-        err_msg = str(exc)
-        if "Can't locate revision" in err_msg or "Can't find revision" in err_msg:
-            logger.warning("Legacy Alembic revision detected in database, resetting alembic_version: %s", exc)
-            try:
-                engine = get_database_engine(settings.database_url)
-                with engine.connect() as conn:
-                    conn.execute(text("DELETE FROM alembic_version"))
-                    conn.commit()
-                command.stamp(cfg, "head")
-                logger.info("Successfully stamped Alembic version to head.")
-                return
-            except Exception as stamp_exc:
-                logger.error("Failed to auto-stamp Alembic head: %s", stamp_exc)
-        logger.warning("Alembic migration warning: %s", exc)
+        logger.error("Alembic migration failed: %s", exc)
+        raise RuntimeError(f"Échec de la migration Alembic : {exc}") from exc
 
 
 # ---------------------------------------------------------------------------

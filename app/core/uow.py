@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import functools
+import inspect
 import logging
 from contextlib import asynccontextmanager
 from typing import Any, AsyncGenerator, Callable
@@ -21,6 +22,21 @@ logger = logging.getLogger("fabouanes.uow")
 _post_commit_hooks: contextvars.ContextVar[list[Callable[..., Any]] | None] = contextvars.ContextVar(
     "post_commit_hooks", default=None
 )
+# Keep strong references to background tasks so GC cannot cancel them mid-flight.
+_background_tasks: set[asyncio.Task[Any]] = set()
+
+
+def _track_task(task: asyncio.Task[Any]) -> None:
+    _background_tasks.add(task)
+
+    def _on_done(done_task: asyncio.Task[Any]) -> None:
+        _background_tasks.discard(done_task)
+        if not done_task.cancelled():
+            exc = done_task.exception()
+            if exc is not None:
+                logger.warning("Background post-commit task failed: %s", exc)
+
+    task.add_done_callback(_on_done)
 
 
 def register_post_commit_hook(callback: Callable[..., Any]) -> None:
@@ -37,34 +53,29 @@ def _dispatch_hook(callback: Callable[..., Any]) -> None:
         if asyncio.iscoroutinefunction(callback):
             try:
                 loop = asyncio.get_running_loop()
-                loop.create_task(callback())
+                _track_task(loop.create_task(callback()))
             except RuntimeError:
-                try:
-                    asyncio.run(callback())
-                except Exception:
-                    pass
+                logger.warning("Skipping async post-commit hook outside a running event loop: %s", callback)
         else:
             res = callback()
             if asyncio.iscoroutine(res):
                 try:
                     loop = asyncio.get_running_loop()
-                    loop.create_task(res)
+                    _track_task(loop.create_task(res))
                 except RuntimeError:
-                    try:
-                        asyncio.run(res)
-                    except Exception:
-                        pass
+                    res.close()
+                    logger.warning("Skipping coroutine post-commit hook outside a running event loop: %s", callback)
     except Exception as exc:
         logger.warning("Error executing post-commit action: %s", exc)
 
 
-async def execute_post_commit_hooks() -> None:
+async def execute_post_commit_hooks(hooks: list[Callable[..., Any]] | None = None) -> None:
     """Exécute tous les hooks enregistrés pour le cycle UoW courant."""
-    hooks = _post_commit_hooks.get()
-    if not hooks:
+    target = hooks if hooks is not None else _post_commit_hooks.get()
+    if not target:
         return
-    current = list(hooks)
-    hooks.clear()
+    current = list(target)
+    target.clear()
     for cb in current:
         try:
             if asyncio.iscoroutinefunction(cb):
@@ -89,8 +100,8 @@ async def unit_of_work(
     - If `db` is already provided (e.g. from FastAPI Depends(get_async_session)),
       yields `db` directly. The outer caller retains ownership of the session and transaction.
     - If `db` is None, opens a new loop-bound AsyncSession. If no exception occurs and `auto_commit`
-      is True, commits all pending changes. If an exception occurs, executes a rollback and re-raises.
-    - Triggers registered post-commit actions only after successful commit.
+      is True, commits all pending changes and executes registered post-commit hooks.
+    - Each owning unit_of_work scopes its own hook list so nested failures never clear outer hooks.
     """
     if db is not None:
         yield db
@@ -100,89 +111,70 @@ async def unit_of_work(
     session_maker = factory()
     session_candidate = session_maker() if callable(session_maker) else session_maker
 
-    token = None
-    if _post_commit_hooks.get() is None:
-        token = _post_commit_hooks.set([])
+    local_hooks: list[Callable[..., Any]] = []
+    token = _post_commit_hooks.set(local_hooks)
+
+    async def _run_maybe_async(fn: Any) -> Any:
+        if fn and callable(fn):
+            res = fn()
+            if asyncio.iscoroutine(res):
+                return await res
+        return None
 
     if hasattr(session_candidate, "__aenter__"):
         async with session_candidate as session:
             try:
                 yield session
                 if auto_commit:
-                    commit_fn = getattr(session, "commit", None)
-                    if commit_fn and callable(commit_fn):
-                        res = commit_fn()
-                        if asyncio.iscoroutine(res):
-                            await res
-                await execute_post_commit_hooks()
+                    await _run_maybe_async(getattr(session, "commit", None))
+                    await execute_post_commit_hooks(local_hooks)
             except Exception:
-                hooks = _post_commit_hooks.get()
-                if hooks:
-                    hooks.clear()
-                rollback_fn = getattr(session, "rollback", None)
-                if rollback_fn and callable(rollback_fn):
-                    try:
-                        res = rollback_fn()
-                        if asyncio.iscoroutine(res):
-                            await res
-                    except Exception:
-                        pass
+                local_hooks.clear()
+                try:
+                    await _run_maybe_async(getattr(session, "rollback", None))
+                except Exception as rb_exc:
+                    logger.debug("UoW rollback failed: %s", rb_exc)
                 raise
             finally:
-                if token is not None:
-                    _post_commit_hooks.reset(token)
+                _post_commit_hooks.reset(token)
         return
 
     session = session_candidate
     try:
         yield session
         if auto_commit:
-            commit_fn = getattr(session, "commit", None)
-            if commit_fn and callable(commit_fn):
-                res = commit_fn()
-                if asyncio.iscoroutine(res):
-                    await res
-        await execute_post_commit_hooks()
+            await _run_maybe_async(getattr(session, "commit", None))
+            await execute_post_commit_hooks(local_hooks)
     except Exception:
-        hooks = _post_commit_hooks.get()
-        if hooks:
-            hooks.clear()
-        rollback_fn = getattr(session, "rollback", None)
-        if rollback_fn and callable(rollback_fn):
-            try:
-                res = rollback_fn()
-                if asyncio.iscoroutine(res):
-                    await res
-            except Exception:
-                pass
+        local_hooks.clear()
+        try:
+            await _run_maybe_async(getattr(session, "rollback", None))
+        except Exception as rb_exc:
+            logger.debug("UoW rollback failed: %s", rb_exc)
         raise
     finally:
-        if token is not None:
-            _post_commit_hooks.reset(token)
-        close_fn = getattr(session, "close", None)
-        if close_fn and callable(close_fn):
-            try:
-                res = close_fn()
-                if asyncio.iscoroutine(res):
-                    await res
-            except Exception:
-                pass
+        _post_commit_hooks.reset(token)
+        try:
+            await _run_maybe_async(getattr(session, "close", None))
+        except Exception as close_exc:
+            logger.debug("UoW close failed: %s", close_exc)
 
 
 def with_uow(func: Callable[..., Any]) -> Callable[..., Any]:
     """
     Decorator for service/repository functions accepting `db: AsyncSession | None = None`.
-    Ensures that if `db` is None, a new unit_of_work session is created, passed,
-    and committed upon successful completion.
+    Ensures that if `db` is None (passed positionally or by keyword), a new unit_of_work
+    session is created, passed, and committed upon successful completion.
     """
+    sig = inspect.signature(func)
 
     @functools.wraps(func)
     async def wrapper(*args: Any, **kwargs: Any) -> Any:
-        db = kwargs.get("db")
-        if db is not None:
+        bound = sig.bind_partial(*args, **kwargs)
+        if bound.arguments.get("db") is not None:
             return await func(*args, **kwargs)
         async with unit_of_work() as session:
-            kwargs["db"] = session
-            return await func(*args, **kwargs)
+            bound.arguments["db"] = session
+            return await func(*bound.args, **bound.kwargs)
 
     return wrapper

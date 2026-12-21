@@ -142,7 +142,6 @@ async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
             raise
         finally:
             _post_commit_hooks.reset(token)
-            await session.close()
 
 
 async def create_db_and_tables():
@@ -152,23 +151,29 @@ async def create_db_and_tables():
         await conn.run_sync(SQLModel.metadata.create_all)
 
 
-async def query_sql_async(statement_str: str, params: dict | tuple = ()):
+async def query_sql_async(statement_str: str, params: dict | None = None):
     """Executes a raw SQL statement asynchronously using SQLAlchemy 2.0 AsyncSession."""
     from sqlalchemy import text
 
+    if params is not None and not isinstance(params, dict):
+        raise TypeError("query_sql_async expects a dict of named parameters for SQLAlchemy 2.0 text().")
+
     session_local = get_async_sessionmaker()
     async with session_local() as session:
-        result = await session.execute(text(statement_str), params)
+        result = await session.execute(text(statement_str), params or {})
         return result.mappings().all()
 
 
-async def execute_sql_async(statement_str: str, params: dict | tuple = ()):
+async def execute_sql_async(statement_str: str, params: dict | None = None):
     """Executes a raw DML statement asynchronously using SQLAlchemy 2.0 AsyncSession."""
     from sqlalchemy import text
 
+    if params is not None and not isinstance(params, dict):
+        raise TypeError("execute_sql_async expects a dict of named parameters for SQLAlchemy 2.0 text().")
+
     session_local = get_async_sessionmaker()
     async with session_local() as session:
-        result = await session.execute(text(statement_str), params)
+        result = await session.execute(text(statement_str), params or {})
         await session.commit()
         return result.rowcount
 

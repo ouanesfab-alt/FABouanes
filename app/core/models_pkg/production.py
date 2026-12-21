@@ -50,12 +50,22 @@ class ProductionBatch(SQLModel, table=True):
             return date.fromisoformat(v)
         return v
 
-    @field_validator("output_quantity", "production_cost", "unit_cost", "total_raw_quantity", "waste_quantity", "yield_rate", mode="before")
+    @field_validator("output_quantity", "production_cost", "unit_cost", mode="before")
     @classmethod
-    def _coerce_decimals(cls, v: Any) -> Decimal:
-        """Coerce float/str retournés par SQLite/Postgres en Decimal."""
+    def _coerce_required_decimals(cls, v: Any) -> Decimal:
+        """Coerce float/str retournés par Postgres en Decimal sur les colonnes requises."""
         if v is None:
             return Decimal("0.00")
+        if not isinstance(v, Decimal):
+            return Decimal(str(v))
+        return v
+
+    @field_validator("total_raw_quantity", "waste_quantity", "yield_rate", mode="before")
+    @classmethod
+    def _coerce_optional_decimals(cls, v: Any) -> Optional[Decimal]:
+        """Préserve None sur les colonnes nullables de rendement/freinte."""
+        if v is None:
+            return None
         if not isinstance(v, Decimal):
             return Decimal(str(v))
         return v

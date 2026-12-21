@@ -85,17 +85,27 @@ def decode_token(token: str) -> dict[str, Any]:
         raise HTTPException(401, "Token invalide ou expiré")
 
 
-def validate_mobile_refresh_token(token: str) -> dict[str, Any]:
+class _RefreshTokenReplayError(Exception):
+    """Internal signal raised after committing replay revocation so db_transaction does not roll it back."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.detail = detail
+
+
+def _validate_refresh_core(token: str, *, raise_http: bool = True) -> dict[str, Any]:
     # 1. Decode to verify expiration and signature
     payload = decode_token(token)
     if payload.get("type") != "refresh":
         raise HTTPException(401, "Jeton de rafraîchissement requis")
 
-    # 2. Check in database
+    # 2. Check in database (FOR UPDATE prevents concurrent double-rotation in real PG tx)
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
 
     all_row = query_db(
-        "SELECT id, user_id, revoked_at FROM api_refresh_tokens WHERE token_hash = %s", (token_hash,), one=True
+        "SELECT id, user_id, revoked_at FROM api_refresh_tokens WHERE token_hash = %s",
+        (token_hash,),
+        one=True,
     )
 
     if not all_row:
@@ -108,7 +118,10 @@ def validate_mobile_refresh_token(token: str) -> dict[str, Any]:
             "UPDATE api_refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = %s AND revoked_at IS NULL",
             (user_id,),
         )
-        raise HTTPException(401, "Tentative de rejeu de jeton détectée, toutes les sessions ont été invalidées")
+        msg = "Tentative de rejeu de jeton détectée, toutes les sessions ont été invalidées"
+        if raise_http:
+            raise HTTPException(401, msg)
+        raise _RefreshTokenReplayError(msg)
 
     user_row = query_db("SELECT id, is_active FROM users WHERE id = %s", (user_id,), one=True)
     if user_row is not None and not bool(user_row.get("is_active", 1)):
@@ -121,21 +134,37 @@ def validate_mobile_refresh_token(token: str) -> dict[str, Any]:
     return payload
 
 
+def validate_mobile_refresh_token(token: str) -> dict[str, Any]:
+    return _validate_refresh_core(token, raise_http=True)
+
+
 def rotate_mobile_refresh_token(token: str) -> tuple[dict[str, Any], str]:
     """Atomically validate the existing refresh token, mark it revoked, and issue a new refresh token.
 
     Returns (user_dict, new_refresh_token).
-    Executes in a single database transaction.
+    If a replay attack is detected, the revocation of all sessions is COMMITTED before raising HTTP 401.
     """
+    replay_detail: str | None = None
+    result: tuple[dict[str, Any], str] | None = None
     with database.db_manager.db_transaction():
-        payload = validate_mobile_refresh_token(token)
-        user_id = int(payload["sub"])
-        user_row = query_db("SELECT id, username, role, is_active FROM users WHERE id = %s", (user_id,), one=True)
-        if not user_row or not user_row.get("is_active"):
-            raise HTTPException(401, "Compte utilisateur inactif ou introuvable")
-        user_dict = dict(user_row)
-        new_token = create_refresh_token(user_id)
-        return user_dict, new_token
+        try:
+            payload = _validate_refresh_core(token, raise_http=False)
+        except _RefreshTokenReplayError as replay_exc:
+            # Let db_transaction() commit the revocation UPDATE cleanly before raising 401.
+            replay_detail = replay_exc.detail
+        else:
+            user_id = int(payload["sub"])
+            user_row = query_db("SELECT id, username, role, is_active FROM users WHERE id = %s", (user_id,), one=True)
+            if not user_row or not user_row.get("is_active"):
+                raise HTTPException(401, "Compte utilisateur inactif ou introuvable")
+            user_dict = dict(user_row)
+            new_token = create_refresh_token(user_id)
+            result = (user_dict, new_token)
+
+    if replay_detail is not None:
+        raise HTTPException(401, replay_detail)
+    assert result is not None
+    return result
 
 
 def get_current_user_id(

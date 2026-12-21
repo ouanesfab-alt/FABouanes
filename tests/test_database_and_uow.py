@@ -379,3 +379,93 @@ async def test_with_uow_decorator():
     with mock.patch("app.core.uow.get_async_sessionmaker", return_value=fake_session_maker):
         res = await sample_service(5)
         assert res == 50
+
+
+@pytest.mark.asyncio
+async def test_uow_skips_post_commit_hooks_when_auto_commit_false():
+    from app.core.uow import register_post_commit_hook
+
+    fake_session = mock.AsyncMock()
+    fake_session.commit = mock.AsyncMock()
+    fake_session.rollback = mock.AsyncMock()
+    fake_session_maker = mock.MagicMock()
+    fake_session_maker.return_value.__aenter__.return_value = fake_session
+    fake_session_maker.return_value.__aexit__.return_value = None
+
+    called = []
+    with mock.patch("app.core.uow.get_async_sessionmaker", return_value=fake_session_maker):
+        async with unit_of_work(auto_commit=False):
+            register_post_commit_hook(lambda: called.append(1))
+
+    assert called == []
+    fake_session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_with_uow_accepts_positional_db():
+    sentinel_db = mock.AsyncMock()
+
+    @with_uow
+    async def sample_service(x: int, db=None):
+        return x, db
+
+    with mock.patch("app.core.uow.get_async_sessionmaker") as mock_maker:
+        val, used_db = await sample_service(7, sentinel_db)
+        assert val == 7
+        assert used_db is sentinel_db
+        mock_maker.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_execute_post_commit_hooks_accepts_explicit_list():
+    from app.core.uow import execute_post_commit_hooks
+
+    ran = []
+
+    async def hook():
+        ran.append("ok")
+
+    hooks = [hook]
+    await execute_post_commit_hooks(hooks)
+    assert ran == ["ok"]
+    assert hooks == []
+
+
+def test_compat_connection_does_not_reconnect_mid_transaction():
+    from sqlalchemy.exc import OperationalError
+
+    from app.core.request_state import ensure_request_state
+
+    mock_raw = mock.MagicMock()
+    mock_cur = mock.MagicMock()
+    mock_cur.execute.side_effect = OperationalError("SELECT 1", {}, Exception("Connection closed"))
+    mock_raw.cursor.return_value = mock_cur
+    reconnect = mock.MagicMock()
+
+    state = ensure_request_state()
+    prev = getattr(state, "db_tx_depth", 0)
+    state.db_tx_depth = 1
+    try:
+        conn = CompatConnection(mock_raw, reconnect=reconnect)
+        with pytest.raises(OperationalError):
+            conn.execute("SELECT 1")
+        reconnect.assert_not_called()
+    finally:
+        state.db_tx_depth = prev
+
+
+def test_production_batch_optional_decimals_preserve_none():
+    from app.core.models_pkg.production import ProductionBatch
+
+    batch = ProductionBatch(
+        finished_product_id=1,
+        output_quantity=10,
+        production_cost=100,
+        unit_cost=10,
+        total_raw_quantity=None,
+        waste_quantity=None,
+        yield_rate=None,
+    )
+    assert batch.total_raw_quantity is None
+    assert batch.waste_quantity is None
+    assert batch.yield_rate is None

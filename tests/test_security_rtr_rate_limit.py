@@ -116,45 +116,92 @@ async def test_validate_refresh_token_web_replay(mock_query, mock_execute):
 
 def test_redis_rate_limit_store_consume_under_limit():
     mock_redis = MagicMock()
-    mock_pipeline = MagicMock()
-    mock_redis.pipeline.return_value = mock_pipeline
-    # zremrangebyscore, zcard, zadd, expire
-    # zcard is at index 1 in pipeline execute results, return 2 (under limit 5)
-    mock_pipeline.execute.return_value = [0, 2, 1, True]
-    
+    mock_redis.eval.return_value = 1
+
     store = _RedisRateLimitStore("redis://localhost:6379")
     store.client = mock_redis
-    
+
     assert store.consume("test_key", limit=5, window_seconds=60) is True
-    
-    # Verify pipeline operations
-    mock_pipeline.zremrangebyscore.assert_called_once()
-    mock_pipeline.zcard.assert_called_once()
-    mock_pipeline.zadd.assert_called_once()
-    mock_pipeline.expire.assert_called_once()
+    mock_redis.eval.assert_called_once()
 
 
 def test_redis_rate_limit_store_consume_over_limit():
     mock_redis = MagicMock()
-    mock_pipeline = MagicMock()
-    mock_redis.pipeline.return_value = mock_pipeline
-    # zcard returns 5 (equal to limit 5)
-    mock_pipeline.execute.return_value = [0, 5, 1, True]
-    
+    mock_redis.eval.return_value = 0
+
     store = _RedisRateLimitStore("redis://localhost:6379")
     store.client = mock_redis
-    
+
     assert store.consume("test_key", limit=5, window_seconds=60) is False
 
 
 @patch("app.core.rate_limit_store._fallback_in_memory")
 def test_redis_rate_limit_store_fallback_on_exception(mock_fallback):
     mock_redis = MagicMock()
-    mock_redis.pipeline.side_effect = Exception("Redis connection lost")
+    mock_redis.eval.side_effect = Exception("Redis connection lost")
     mock_fallback.consume.return_value = True
-    
+
     store = _RedisRateLimitStore("redis://localhost:6379")
     store.client = mock_redis
-    
+
     assert store.consume("test_key", limit=5, window_seconds=60) is True
     mock_fallback.consume.assert_called_once_with("test_key", 5, 60)
+
+
+def test_in_memory_clear_user_is_exact():
+    from app.core.rate_limit_store import _InMemoryRateLimitStore
+
+    store = _InMemoryRateLimitStore()
+    store.record_failure("admin")
+    store.record_failure("a")
+    store.record_failure("192.168.1.10")
+    store.record_failure("user:a")
+
+    store.clear_user("a")
+    assert len(store._attempts.get("admin", [])) == 1
+    assert len(store._attempts.get("192.168.1.10", [])) == 1
+    assert "a" not in store._attempts
+    assert "user:a" not in store._attempts
+
+
+def test_rotate_mobile_refresh_token_commits_replay_revocation():
+    from contextlib import contextmanager
+
+    from app.core.jwt_auth import rotate_mobile_refresh_token
+
+    events = []
+
+    @contextmanager
+    def fake_tx():
+        events.append("begin")
+        try:
+            yield
+            events.append("commit")
+        except Exception:
+            events.append("rollback")
+            raise
+
+    with patch("app.core.jwt_auth.execute_db") as mock_exec:
+        token = create_refresh_token(user_id=77)
+        mock_exec.reset_mock()
+        with patch("app.core.jwt_auth.database.db_manager.db_transaction", fake_tx), patch(
+            "app.core.jwt_auth.query_db",
+            return_value={"id": 9, "user_id": 77, "revoked_at": "2026-07-11 21:00:00"},
+        ):
+            with pytest.raises(HTTPException) as exc_info:
+                rotate_mobile_refresh_token(token)
+
+    assert exc_info.value.status_code == 401
+    assert "rejeu" in exc_info.value.detail
+    assert events == ["begin", "commit"]
+    mock_exec.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_idempotency_key_validation_and_scoping():
+    from app.core.idempotency import MAX_IDEMPOTENCY_KEY_LENGTH, _normalize_key
+
+    assert _normalize_key("abc-123", user_id=5) == "u5:abc-123"
+    assert _normalize_key("  ", user_id=5) is None
+    with pytest.raises(ValueError):
+        _normalize_key("x" * (MAX_IDEMPOTENCY_KEY_LENGTH + 1))

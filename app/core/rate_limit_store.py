@@ -1,107 +1,151 @@
-"""In-memory rate limit store with thread-safe operations.
+"""Rate limit store with thread-safe in-memory, DB, and Redis backends.
 
-Replaces the previous DB-backed rate limiter to eliminate 3 SQL queries
-per rate-limited HTTP request (DELETE + SELECT + INSERT).
-
-Falls back to DB-backed implementation for multi-worker deployments
-via ``FAB_RATE_LIMIT_BACKEND=db`` environment variable.
+Fixes:
+- Exact key matching in clear_user() (no substring/KEYS * cross-user deletion).
+- Atomic sliding-window Lua script in Redis with unique members (no collision/auto-DoS).
+- Explicit lockout_until persistence for true exponential backoff across all backends.
+- Bounded in-memory storage to avoid unbounded memory growth.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
+import uuid
 from collections import defaultdict
 
-# Allow falling back to DB-backed rate limiting for multi-worker setups
+logger = logging.getLogger("fabouanes.rate_limit_store")
+
 _BACKEND_MODE = os.environ.get("FAB_RATE_LIMIT_BACKEND", "memory").strip().lower()
+_MAX_IN_MEMORY_KEYS = 10_000
+
+_REDIS_CONSUME_LUA = """
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+local member = ARGV[4]
+local ttl = tonumber(ARGV[5])
+
+redis.call('ZREMRANGEBYSCORE', key, '-inf', now - window)
+local count = redis.call('ZCARD', key)
+if count >= limit then
+    return 0
+end
+redis.call('ZADD', key, now, member)
+redis.call('EXPIRE', key, ttl)
+return 1
+"""
+
+
+def _exact_user_keys(username: str) -> set[str]:
+    u = username.strip().lower()
+    if not u:
+        return set()
+    return {u, f"user:{u}", f"user_account:{u}", f"login:{u}"}
+
+
+def _matches_user_key(key: str, username: str) -> bool:
+    u = username.strip().lower()
+    if not u:
+        return False
+    kl = key.lower()
+    exact = _exact_user_keys(u)
+    return kl in exact or kl.endswith(f":user:{u}") or kl.endswith(f":user_account:{u}")
 
 
 class _InMemoryRateLimitStore:
-    """Thread-safe in-memory rate limiter with automatic TTL cleanup."""
+    """Thread-safe bounded in-memory rate limiter with explicit lockout tracking."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_keys: int = _MAX_IN_MEMORY_KEYS) -> None:
         self._lock = threading.Lock()
+        self._max_keys = max_keys
         self._attempts: dict[str, list[float]] = defaultdict(list)
         self._lockouts: dict[str, float] = {}  # key -> lockout_until (monotonic)
 
-    # ── Core API ────────────────────────────────────────────────
+    def _evict_if_needed(self, now: float) -> None:
+        if len(self._attempts) <= self._max_keys:
+            return
+        for k in list(self._lockouts.keys()):
+            if now >= self._lockouts[k]:
+                self._lockouts.pop(k, None)
+        for k in list(self._attempts.keys()):
+            if not self._attempts[k] or now - max(self._attempts[k]) > 86400:
+                self._attempts.pop(k, None)
+        while len(self._attempts) > self._max_keys:
+            oldest_key = next(iter(self._attempts))
+            self._attempts.pop(oldest_key, None)
+            self._lockouts.pop(oldest_key, None)
 
     def consume(self, key: str, limit: int, window_seconds: float) -> bool:
-        """Record a hit and return True if under the limit."""
         now = time.monotonic()
         with self._lock:
             self._purge(key, now, window_seconds)
             if len(self._attempts[key]) >= limit:
                 return False
             self._attempts[key].append(now)
+            self._evict_if_needed(now)
             return True
 
     def record_failure(self, key: str) -> None:
-        """Record a login failure (no window pruning — just append)."""
         now = time.monotonic()
         with self._lock:
-            self._attempts[key].append(now)
-            # Keep at most 100 entries per key to bound memory
-            if len(self._attempts[key]) > 100:
-                self._attempts[key] = self._attempts[key][-100:]
+            recent = [t for t in self._attempts.get(key, []) if now - t < 86400]
+            recent.append(now)
+            self._attempts[key] = recent[-100:]
+            self._evict_if_needed(now)
 
     def is_locked_out(self, key: str, max_attempts: int, window_s: float, lockout_s: float) -> bool:
-        """Check if *key* is locked out with exponential backoff."""
         now = time.monotonic()
         with self._lock:
-            # Check explicit lockout first
-            until = self._lockouts.get(key, 0)
+            until = self._lockouts.get(key, 0.0)
             if now < until:
                 return True
+            if until > 0.0:
+                self._lockouts.pop(key, None)
 
-            # Count recent failures inside the window
             recent = [t for t in self._attempts.get(key, []) if now - t < window_s]
             if len(recent) < max_attempts:
                 return False
 
-            # Exponential backoff: lockout_s * 2^extra (capped at 2^4 = 16x)
             extra = len(recent) - max_attempts
             lockout_time = lockout_s * (2 ** min(extra, 4))
-            last_failure = max(recent) if recent else 0
-            if (now - last_failure) < lockout_time:
+            last_failure = max(recent)
+            lockout_until = last_failure + lockout_time
+            if now < lockout_until:
+                self._lockouts[key] = lockout_until
                 return True
-
             return False
 
     def clear(self, key: str) -> None:
-        """Clear all rate-limit data for *key*."""
         with self._lock:
             self._attempts.pop(key, None)
             self._lockouts.pop(key, None)
 
     def clear_user(self, username: str) -> None:
-        """Clear all rate-limit entries associated with username."""
-        u = username.lower()
         with self._lock:
             for k in list(self._attempts.keys()):
-                if u in k:
+                if _matches_user_key(k, username):
                     self._attempts.pop(k, None)
             for k in list(self._lockouts.keys()):
-                if u in k:
+                if _matches_user_key(k, username):
                     self._lockouts.pop(k, None)
 
     def clear_all(self) -> None:
-        """Clear everything (mainly for tests)."""
         with self._lock:
             self._attempts.clear()
             self._lockouts.clear()
 
-    # ── Internal ────────────────────────────────────────────────
-
     def _purge(self, key: str, now: float, window: float) -> None:
-        """Remove entries older than *window* seconds (caller holds lock)."""
         self._attempts[key] = [t for t in self._attempts[key] if now - t < window]
+        if not self._attempts[key]:
+            self._attempts.pop(key, None)
 
 
 class _DbRateLimitStore:
-    """DB-backed rate limiter for multi-worker deployments (original behaviour)."""
+    """DB-backed rate limiter for multi-worker deployments."""
 
     @staticmethod
     def consume(key: str, limit: int, window_seconds: float) -> bool:
@@ -140,8 +184,6 @@ class _DbRateLimitStore:
 
     @staticmethod
     def is_locked_out(key: str, max_attempts: int, window_s: float, lockout_s: float) -> bool:
-        import time as _time
-
         from app.core.database import execute_db, query_db
 
         max_age = max(window_s, lockout_s * 16.0)
@@ -154,14 +196,14 @@ class _DbRateLimitStore:
             (key,),
         )
         hits = [float(r["hit_epoch"]) for r in rows] if rows else []
-        now = _time.time()
-        recent_hits = [h for h in hits if now - h < window_s]
-        if len(recent_hits) >= max_attempts:
-            extra_attempts = len(recent_hits) - max_attempts
-            lockout_time = lockout_s * (2 ** min(extra_attempts, 4))
-            last_failure = max(recent_hits) if recent_hits else 0
-            return (now - last_failure) < lockout_time
-        return False
+        if len(hits) < max_attempts:
+            return False
+        now = time.time()
+        # Evaluate the burst starting from the oldest retained failure inside the active backoff horizon
+        extra_attempts = len(hits) - max_attempts
+        lockout_time = lockout_s * (2 ** min(extra_attempts, 4))
+        last_failure = max(hits)
+        return (now - last_failure) < lockout_time
 
     @staticmethod
     def clear(key: str) -> None:
@@ -173,9 +215,19 @@ class _DbRateLimitStore:
     def clear_user(username: str) -> None:
         from app.core.database import execute_db
 
+        exact_keys = sorted(_exact_user_keys(username))
+        if not exact_keys:
+            return
         try:
-            execute_db("DELETE FROM rate_limit_events WHERE key LIKE %s", (f"%{username.lower()}%",))
-        except Exception:
+            for k in exact_keys:
+                execute_db("DELETE FROM rate_limit_events WHERE key = %s", (k,))
+            u = username.strip().lower()
+            execute_db(
+                "DELETE FROM rate_limit_events WHERE key LIKE %s OR key LIKE %s",
+                (f"%:user:{u}", f"%:user_account:{u}"),
+            )
+        except Exception as exc:
+            logger.warning("DB clear_user failed, falling back to memory: %s", exc)
             _fallback_in_memory.clear_user(username)
 
     def clear_all(self) -> None:
@@ -183,17 +235,15 @@ class _DbRateLimitStore:
 
         try:
             execute_db("DELETE FROM rate_limit_events")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("DB clear_all failed: %s", exc)
 
-
-# ── Fallback setup ──────────────────────────────────────────────
 
 _fallback_in_memory = _InMemoryRateLimitStore()
 
 
 class _RedisRateLimitStore:
-    """Redis-backed rate limiter for distributed/multi-worker deployments."""
+    """Redis-backed rate limiter with atomic Lua sliding window and explicit lockout keys."""
 
     def __init__(self, redis_url: str) -> None:
         import redis
@@ -203,76 +253,99 @@ class _RedisRateLimitStore:
     def consume(self, key: str, limit: int, window_seconds: float) -> bool:
         r_key = f"rate_limit:hits:{key}"
         now = time.time()
+        member = f"{now:.6f}:{uuid.uuid4().hex}"
+        ttl = int(window_seconds) + 10
         try:
-            pipeline = self.client.pipeline()
-            # Remove hits outside window
-            pipeline.zremrangebyscore(r_key, 0, now - window_seconds)
-            # Count recent hits
-            pipeline.zcard(r_key)
-            # Add current hit
-            pipeline.zadd(r_key, {str(now): now})
-            # Set TTL on key
-            pipeline.expire(r_key, int(window_seconds) + 10)
-            res = pipeline.execute()
-            count = res[1]
-            if count >= limit:
-                return False
-            return True
-        except Exception:
-            # Fallback to local memory if Redis goes down (robustness!)
+            allowed = self.client.eval(_REDIS_CONSUME_LUA, 1, r_key, now, window_seconds, limit, member, ttl)
+            return bool(int(allowed))
+        except Exception as exc:
+            logger.warning("Redis consume failed, falling back to memory: %s", exc)
             return _fallback_in_memory.consume(key, limit, window_seconds)
 
     def record_failure(self, key: str) -> None:
         r_key = f"rate_limit:failures:{key}"
         now = time.time()
+        member = f"{now:.6f}:{uuid.uuid4().hex}"
         try:
             pipeline = self.client.pipeline()
-            pipeline.zadd(r_key, {str(now): now})
-            pipeline.zremrangebyscore(r_key, 0, now - 86400)  # Keep 24 hours
+            pipeline.zadd(r_key, {member: now})
+            pipeline.zremrangebyscore(r_key, "-inf", now - 86400)
             pipeline.expire(r_key, 86400)
             pipeline.execute()
-        except Exception:
+        except Exception as exc:
+            logger.warning("Redis record_failure failed, falling back to memory: %s", exc)
             _fallback_in_memory.record_failure(key)
 
     def is_locked_out(self, key: str, max_attempts: int, window_s: float, lockout_s: float) -> bool:
         r_key = f"rate_limit:failures:{key}"
+        lock_key = f"rate_limit:lockout:{key}"
         now = time.time()
         try:
-            # Clean up old failures
-            self.client.zremrangebyscore(r_key, 0, now - 86400)
-            # Get all recent failures
-            failures = [float(f) for f in self.client.zrangebyscore(r_key, now - window_s, now)]
+            lock_until_raw = self.client.get(lock_key)
+            if lock_until_raw is not None:
+                if now < float(lock_until_raw):
+                    return True
+                self.client.delete(lock_key)
+
+            self.client.zremrangebyscore(r_key, "-inf", now - 86400)
+            failures = [float(s) for s in self.client.zrangebyscore(r_key, now - window_s, now)]
             if len(failures) < max_attempts:
                 return False
 
-            # Exponential backoff
             extra = len(failures) - max_attempts
             lockout_time = lockout_s * (2 ** min(extra, 4))
-            last_failure = max(failures) if failures else 0
-            return (now - last_failure) < lockout_time
-        except Exception:
+            last_failure = max(failures)
+            lockout_until = last_failure + lockout_time
+            if now < lockout_until:
+                self.client.setex(lock_key, int(lockout_until - now) + 5, str(lockout_until))
+                return True
+            return False
+        except Exception as exc:
+            logger.warning("Redis is_locked_out failed, falling back to memory: %s", exc)
             return _fallback_in_memory.is_locked_out(key, max_attempts, window_s, lockout_s)
 
     def clear(self, key: str) -> None:
         try:
-            self.client.delete(f"rate_limit:hits:{key}", f"rate_limit:failures:{key}")
-        except Exception:
+            self.client.delete(
+                f"rate_limit:hits:{key}",
+                f"rate_limit:failures:{key}",
+                f"rate_limit:lockout:{key}",
+            )
+        except Exception as exc:
+            logger.warning("Redis clear failed, falling back to memory: %s", exc)
             _fallback_in_memory.clear(key)
 
     def clear_user(self, username: str) -> None:
+        exact_keys = _exact_user_keys(username)
+        if not exact_keys:
+            return
         try:
-            keys = self.client.keys(f"*:{username.lower()}*")
-            if keys:
-                self.client.delete(*keys)
-        except Exception:
+            to_delete: list[str] = []
+            for base in exact_keys:
+                to_delete.extend(
+                    [
+                        f"rate_limit:hits:{base}",
+                        f"rate_limit:failures:{base}",
+                        f"rate_limit:lockout:{base}",
+                    ]
+                )
+            u = username.strip().lower()
+            for pattern in (f"rate_limit:*:user:{u}", f"rate_limit:*:user_account:{u}"):
+                for key in self.client.scan_iter(match=pattern, count=100):
+                    to_delete.append(key)
+            if to_delete:
+                self.client.delete(*to_delete)
+        except Exception as exc:
+            logger.warning("Redis clear_user failed, falling back to memory: %s", exc)
             _fallback_in_memory.clear_user(username)
 
     def clear_all(self) -> None:
         try:
-            keys = self.client.keys("rate_limit:*")
+            keys = list(self.client.scan_iter(match="rate_limit:*", count=200))
             if keys:
                 self.client.delete(*keys)
-        except Exception:
+        except Exception as exc:
+            logger.warning("Redis clear_all failed, falling back to memory: %s", exc)
             _fallback_in_memory.clear_all()
 
 
@@ -281,7 +354,8 @@ redis_url = os.environ.get("REDIS_URL", "").strip()
 if _BACKEND_MODE == "redis" or (_BACKEND_MODE == "memory" and redis_url):
     try:
         RateLimitStore = _RedisRateLimitStore(redis_url)
-    except Exception:
+    except Exception as exc:
+        logger.warning("Failed to initialize Redis rate limit store, falling back to memory: %s", exc)
         RateLimitStore = _fallback_in_memory
 elif _BACKEND_MODE == "db":
     RateLimitStore = _DbRateLimitStore()

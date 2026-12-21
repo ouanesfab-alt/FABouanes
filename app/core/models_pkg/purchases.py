@@ -12,7 +12,6 @@ from sqlmodel import Field, Relationship, SQLModel
 
 if TYPE_CHECKING:
     from app.core.models_pkg.catalog import FinishedProduct, RawMaterial
-    from app.core.models_pkg.clients import Supplier
 
 
 from app.core.model_utils import _now
