@@ -591,14 +591,14 @@ def test_model_selection_not_overridden():
 def test_schema_context_exports():
     """Verify that schemas and prompt formatting functions are exported correctly from schema_context."""
     from app.modules.assistant.schema_context import TABLE_SCHEMAS, get_schema, get_sabrina_system_prompt
-    
+
     assert "clients" in TABLE_SCHEMAS
     assert "sales" in TABLE_SCHEMAS
-    
+
     schema = get_schema()
     assert "schema" in schema
     assert "clients" in schema["schema"]
-    
+
     prompt = get_sabrina_system_prompt("gemini-3.1-flash-lite")
     assert "Sabrina" in prompt
     assert "DZD" in prompt
@@ -656,13 +656,13 @@ def test_sql_tools_read_only_strictly_enforced():
 def test_classify_intent():
     """Verify that classify_intent correctly identifies lite and full (complex) user queries."""
     from app.modules.assistant.intent import classify_intent
-    
+
     # Lite queries
     assert classify_intent("bonjour") == "lite"
     assert classify_intent("salut") == "lite"
     assert classify_intent("") == "lite"
     assert classify_intent("merci beaucoup") == "lite"
-    
+
     # Complex (full) queries
     assert classify_intent("crée un nouveau client nommé Massi") == "full"
     assert classify_intent("supprimer la vente avec ID 5412") == "full"
@@ -674,10 +674,10 @@ def test_classify_intent():
 @pytest.mark.asyncio
 async def test_delete_operation_tool_action():
     from unittest.mock import MagicMock
-    
+
     mock_sales_service = MagicMock()
     mock_sales_service.delete_sale_by_id = AsyncMock(return_value=True)
-    
+
     mock_purchase_service = MagicMock()
     mock_purchase_service.delete_purchase_by_id = AsyncMock(return_value=True)
 
@@ -718,7 +718,7 @@ async def test_delete_operation_tool_action():
 async def test_admin_tools_role_security():
     from app.modules.assistant.tool_actions import execute_tool_action
     from unittest.mock import MagicMock, AsyncMock, patch
-    
+
     # 1. An operator attempting to call create_app_user should be blocked
     res_blocked = await execute_tool_action(
         "create_app_user",
@@ -806,7 +806,7 @@ async def test_new_specialized_assistant_tools():
     # 2. Test get_stock_status
     fake_session = AsyncMock()
     from app.core.models import FinishedProduct, RawMaterial
-    
+
     mock_finished = FinishedProduct(id=1, name="Finished A", stock_qty=5.0, default_unit="kg", avg_cost=100.0, sale_price=150.0, alert_threshold=10.0)
     mock_raw = RawMaterial(id=1, name="Raw A", stock_qty=20.0, unit="kg", avg_cost=50.0, alert_threshold=5.0)
 
@@ -815,7 +815,7 @@ async def test_new_specialized_assistant_tools():
             self._items = items
         def all(self):
             return self._items
-    
+
     class FakeExecution:
         def __init__(self, result):
             self._result = result
@@ -827,7 +827,7 @@ async def test_new_specialized_assistant_tools():
         FakeExecution(FakeResult([mock_finished])),
         FakeExecution(FakeResult([mock_raw]))
     ]
-    
+
     fake_cm = MagicMock()
     fake_cm.__aenter__ = AsyncMock(return_value=fake_session)
     fake_cm.__aexit__ = AsyncMock(return_value=None)
@@ -847,7 +847,7 @@ async def test_new_specialized_assistant_tools():
             self._val = val
         def scalar(self):
             return self._val
-            
+
     fake_session.execute = AsyncMock()
     fake_session.execute.side_effect = [
         ScalarResult(50000.0),
@@ -886,7 +886,7 @@ def test_rag_user_document_search():
 
     paths.pdf_reader_dir.mkdir(parents=True, exist_ok=True)
     test_pdf_path = paths.pdf_reader_dir / "test_user_contract.pdf"
-    
+
     # Create dummy PDF
     c = canvas.Canvas(str(test_pdf_path))
     c.drawString(100, 750, "Ceci est un contrat commercial important concernant les ventes de marchandise.")

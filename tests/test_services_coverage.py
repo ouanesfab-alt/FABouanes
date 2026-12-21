@@ -145,11 +145,11 @@ def mock_dbapi_rows_for_sql(sql: str, params: tuple | dict = (), *args, **kwargs
     # Cash history
     if "sum(" in q and "payment_date" in q and "payments" in q and "client" not in q and "cash_today" not in q:
         return [("payment_date",), ("amount",)], [("2026-05-31", 200.0)]
-    
+
     # 0_metadata. Column information schema
     if "information_schema.columns" in q or "column_name" in q:
         return [("column_name",)], [("id",), ("created_at",), ("updated_at",)]
-        
+
     # 0. Client keys query check first (very specific)
     if "client_keys" in q or "encryption_key" in q:
         cols = [("client_id",), ("encryption_key",)]
@@ -272,7 +272,7 @@ def mock_dbapi_rows_for_sql(sql: str, params: tuple | dict = (), *args, **kwargs
     # 1. Lock queries
     if "pg_try_advisory" in q or "locked" in q:
         return [("locked",)], [(1,)]
-        
+
     # 3. Settings
     if "app_settings" in q:
         val = "1"
@@ -281,7 +281,7 @@ def mock_dbapi_rows_for_sql(sql: str, params: tuple | dict = (), *args, **kwargs
             param_val = params.get("key", "")
         elif isinstance(params, (list, tuple)) and params:
             param_val = params[0]
-            
+
         if param_val == "diagnostic_last_write":
             val = datetime.now().isoformat()
         return [("key",), ("value",)], [(param_val, val)]
@@ -353,18 +353,18 @@ def mock_dbapi_rows_for_sql(sql: str, params: tuple | dict = (), *args, **kwargs
     # 14. Sales / Purchases
     if ("sale" in q and "sale_price" not in q) or "purchase" in q or "document" in q:
         cols = [
-            ("id",), ("client_id",), ("supplier_id",), ("amount",), ("sale_date",), 
-            ("purchase_date",), ("notes",), ("client_name",), ("supplier_name",), 
-            ("doc_number",), ("total",), ("amount_paid",), ("balance_due",), ("qty",), ("quantity",), 
-            ("unit",), ("unit_price",), ("total_price",), ("item_kind",), ("item_id",), 
+            ("id",), ("client_id",), ("supplier_id",), ("amount",), ("sale_date",),
+            ("purchase_date",), ("notes",), ("client_name",), ("supplier_name",),
+            ("doc_number",), ("total",), ("amount_paid",), ("balance_due",), ("qty",), ("quantity",),
+            ("unit",), ("unit_price",), ("total_price",), ("item_kind",), ("item_id",),
             ("sale_type",), ("sale_kind",), ("total_amount",), ("document_id",),
             ("row_kind",), ("item_name",), ("item_key",), ("material_name",), ("material_unit",)
         ]
         rows = [(
-            1, 1, 1, 300.0, "2026-05-31", 
-            "2026-05-31", "", "Client Dupont", "Fournisseur A", 
-            "V-2026-0001", 300.0, 100.0, 200.0, 10.0, 10.0, 
-            "kg", 30.0, 300.0, "finished", 1, 
+            1, 1, 1, 300.0, "2026-05-31",
+            "2026-05-31", "", "Client Dupont", "Fournisseur A",
+            "V-2026-0001", 300.0, 100.0, 200.0, 10.0, 10.0,
+            "kg", 30.0, 300.0, "finished", 1,
             "credit", "finished", 300.0, 1,
             "finished", "Product X", "finished:1", "Raw Mat Y", "kg"
         )]
@@ -396,7 +396,7 @@ def mock_dbapi_rows_for_sql(sql: str, params: tuple | dict = (), *args, **kwargs
 def mock_orm_rows_for_sql(sql: str, params=(), *args, **kwargs):
     cols, rows = mock_dbapi_rows_for_sql(sql, params, *args, **kwargs)
     col_names = [c[0] for c in cols]
-    
+
     rows_list = [list(r) for r in rows]
     q = sql.lower()
     if "_total_count" in q or "over()" in q:
@@ -404,7 +404,7 @@ def mock_orm_rows_for_sql(sql: str, params=(), *args, **kwargs):
             col_names.append("_total_count")
             for i in range(len(rows_list)):
                 rows_list[i].append(1)
-                
+
     return [dict(zip(col_names, r)) for r in rows_list]
 
 class MockDBCursor:
@@ -879,12 +879,12 @@ class TestHTTPRoutes:
         for route in ["/", "/login", "/dashboard", "/clients", "/contacts", "/operations", "/production", "/admin", "/reports", "/api/search?q=test", "/change-password"]:
             response = client.get(route)
             assert response.status_code in (200, 303)
-        
+
         # Test user manual chapter loading
         response = client.get("/manual/chapter/1-1")
         assert response.status_code == 200
         assert "1-1" in response.text
-        
+
         # Test non-existing manual chapter returns 404
         response = client.get("/manual/chapter/non-existing")
         assert response.status_code == 404
@@ -981,7 +981,7 @@ class TestServicesDirect:
 
 class TestCriticalServiceIntegrity:
     """Tests d'intégrité des services métier et de la couche core.
-    
+
     Ces tests vérifient que les invariants critiques de l'application sont
     respectés sans nécessiter de base de données réelle.
     """

@@ -44,13 +44,13 @@ def test_is_html_request():
 @pytest.mark.asyncio
 async def test_not_found_handler():
     exc = NotFoundError("Sale", 42)
-    
+
     # API request
     req = create_mock_request("/api/sales/42")
     res = await not_found_handler(req, exc)
     assert isinstance(res, JSONResponse)
     assert res.status_code == 404
-    
+
     # HTML request
     req = create_mock_request("/sales/42", {"accept": "text/html"})
     with mock.patch("app.web.deps.templates.TemplateResponse") as mock_tmpl, \
@@ -64,13 +64,13 @@ async def test_not_found_handler():
 @pytest.mark.asyncio
 async def test_validation_handler():
     exc = ValidationError("Invalid quantity", "qty")
-    
+
     # API request
     req = create_mock_request("/api/sales")
     res = await validation_handler(req, exc)
     assert isinstance(res, JSONResponse)
     assert res.status_code == 422
-    
+
     # HTML request
     req = create_mock_request("/sales", {"accept": "text/html"})
     with mock.patch("app.web.deps.templates.TemplateResponse") as mock_tmpl, \
@@ -83,13 +83,13 @@ async def test_validation_handler():
 @pytest.mark.asyncio
 async def test_conflict_handler():
     exc = ConflictError("Out of stock", {"available": 5})
-    
+
     # API request
     req = create_mock_request("/api/sales")
     res = await conflict_handler(req, exc)
     assert isinstance(res, JSONResponse)
     assert res.status_code == 409
-    
+
     # HTML request
     req = create_mock_request("/sales", {"accept": "text/html"})
     with mock.patch("app.web.deps.templates.TemplateResponse") as mock_tmpl, \
@@ -103,7 +103,7 @@ async def test_conflict_handler():
 async def test_permission_handler():
     exc = PermissionDeniedError("insufficient_funds")
     req = create_mock_request("/api/sales")
-    
+
     with mock.patch("app.core.permissions.permission_denied_response") as mock_denied:
         mock_denied.return_value = "denied-response"
         res = await permission_handler(req, exc)
@@ -114,7 +114,7 @@ async def test_permission_handler():
 async def test_auth_required_handler():
     exc = AuthenticationRequiredError()
     req = create_mock_request("/api/sales")
-    
+
     with mock.patch("app.core.permissions.permission_denied_response") as mock_denied:
         mock_denied.return_value = "denied-response"
         res = await auth_required_handler(req, exc)
@@ -125,13 +125,13 @@ async def test_auth_required_handler():
 async def test_http_exception_handler():
     # API requests
     req = create_mock_request("/api/test")
-    
+
     # Simple string detail
     exc = HTTPException(status_code=400, detail="Malformed payload")
     res = await http_exception_handler(req, exc)
     assert isinstance(res, JSONResponse)
     assert res.status_code == 400
-    
+
     # Dict detail
     exc_dict = HTTPException(status_code=403, detail={"code": "custom_err", "message": "Custom block"})
     res_dict = await http_exception_handler(req, exc_dict)

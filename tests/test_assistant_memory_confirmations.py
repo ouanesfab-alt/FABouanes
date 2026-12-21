@@ -427,7 +427,7 @@ def test_find_past_tool_execution():
 
 def test_clean_unconfirmed_tool_calls():
     from app.modules.assistant.service import clean_unconfirmed_tool_calls
-    
+
     # 1. Test case where a tool call is followed by user message (unconfirmed)
     messages = [
         {"role": "user", "parts": [{"text": "Ajoute Alice"}]},
@@ -452,11 +452,11 @@ def test_clean_unconfirmed_tool_calls():
 
 def test_normalize_args_dict_improvements():
     from app.modules.assistant.service import normalize_args_dict
-    
+
     # Empty strings, spaces, and Nones should be ignored/excluded after normalization
     args1 = {"name": "  ", "notes": None, "amount": 100}
     args2 = {"amount": "100.0"}
-    
+
     assert normalize_args_dict(args1) == {"amount": 100.0}
     assert normalize_args_dict(args2) == {"amount": 100.0}
     assert normalize_args_dict(args1) == normalize_args_dict(args2)
@@ -464,7 +464,7 @@ def test_normalize_args_dict_improvements():
 
 def test_find_past_tool_execution_non_dict_tool_output():
     from app.modules.assistant.service import find_past_tool_execution
-    
+
     # Ollama format with a plain string output
     messages = [
         {

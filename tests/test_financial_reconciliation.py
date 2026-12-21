@@ -53,7 +53,7 @@ async def test_reconcile_client_balances_auto_heal():
     mock_result_mismatch.fetchall.return_value = [
         (42, "Client Mismatch", 15000.0, 15000.0, 12000.0)
     ]
-    
+
     mock_result_conforme = MagicMock()
     mock_result_conforme.fetchall.return_value = []
 

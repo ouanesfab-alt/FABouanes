@@ -22,7 +22,8 @@ async def test_search_vector_manual_mock_key():
     with patch("app.modules.assistant.rag.get_embedding", return_value=[0.1]*1536):
         with patch("app.core.async_db.query_sql_async", new=AsyncMock(return_value=[{"item_id": 101, "score": 0.95}])):
             res = await search_vector_manual("vente", "fake_key", limit=2)
-            assert isinstance(res, list)
+            assert len(res) == 1
+            assert res[0]["chapter_id"] == "1-1"
 
 def test_get_pdf_text_chunks_nonexistent():
     chunks = get_pdf_text_chunks(Path("non_existent_file.pdf"))
@@ -36,9 +37,7 @@ def test_db_manager_reconnect_logic():
     mgr = DatabaseManager()
     with patch.object(mgr, "create_database_engine") as mock_create:
         mock_eng = MagicMock()
-        mock_eng.raw_connection.side_effect = Exception("closed connection")
+        mock_eng.raw_connection.side_effect = RuntimeError("closed connection")
         mock_create.return_value = mock_eng
-        try:
+        with pytest.raises((RuntimeError, Exception)):
             mgr.connect_database("sqlite:///:memory:")
-        except Exception:
-            pass

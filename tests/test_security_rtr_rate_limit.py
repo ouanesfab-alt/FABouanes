@@ -28,14 +28,14 @@ def test_create_refresh_token_stores_in_db(mock_execute):
 @patch("app.core.database.query_db")
 def test_validate_mobile_refresh_token_success(mock_query, mock_execute):
     token = create_refresh_token(user_id=123)
-    
+
     # Mock database responses
     # First query for all_row: unrevoked
     mock_query.return_value = {"id": 1, "user_id": 123, "revoked_at": None}
-    
+
     payload = validate_mobile_refresh_token(token)
     assert payload["sub"] == "123"
-    
+
     # Verify execute_db was called to revoke/mark used the old token
     mock_execute.assert_any_call(
         "UPDATE api_refresh_tokens SET revoked_at = CURRENT_TIMESTAMP, last_used_at = CURRENT_TIMESTAMP WHERE id = %s",
@@ -47,22 +47,22 @@ def test_validate_mobile_refresh_token_success(mock_query, mock_execute):
 @patch("app.core.database.query_db")
 def test_validate_mobile_refresh_token_replay_attack(mock_query, mock_execute):
     token = create_refresh_token(user_id=123)
-    
+
     # Mock all_row: already revoked! (replay attack)
     mock_query.return_value = {"id": 1, "user_id": 123, "revoked_at": "2026-07-11 21:00:00"}
-    
+
     with pytest.raises(HTTPException) as exc_info:
         validate_mobile_refresh_token(token)
-        
+
     assert exc_info.value.status_code == 401
     assert "rejeu" in exc_info.value.detail
-    
+
     # Verify it revoked all tokens for user_id 123
     mock_execute.assert_any_call(
         "UPDATE api_refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = %s AND revoked_at IS NULL",
         (123,)
     )
-    
+
     # Verify it revoked all tokens for user_id 123
     mock_execute.assert_any_call(
         "UPDATE api_refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = %s AND revoked_at IS NULL",
@@ -76,7 +76,7 @@ def test_validate_mobile_refresh_token_replay_attack(mock_query, mock_execute):
 @patch("app.api.deps.get_user_by_id")
 async def test_validate_refresh_token_web_success(mock_get_user, mock_query, mock_execute):
     mock_get_user.return_value = {"id": 456, "username": "testuser", "role": "admin", "is_active": 1}
-    
+
     # query_db_async mock outputs:
     # 1. Replay check (all_row) -> active (revoked_at is None)
     # 2. Expiry check (row) -> active row details
@@ -84,11 +84,11 @@ async def test_validate_refresh_token_web_success(mock_get_user, mock_query, moc
         {"id": 2, "user_id": 456, "revoked_at": None},
         {"id": 2, "user_id": 456, "expires_at": "2026-08-11 00:00:00"}
     ]
-    
+
     user = await validate_refresh_token("dummy_token")
     assert user is not None
     assert user["id"] == 456
-    
+
     # Verify execute_db_async was called to revoke old token
     mock_execute.assert_any_call(
         "UPDATE api_refresh_tokens SET revoked_at = CURRENT_TIMESTAMP, last_used_at = CURRENT_TIMESTAMP WHERE id = %s",
@@ -103,10 +103,10 @@ async def test_validate_refresh_token_web_replay(mock_query, mock_execute):
     # query_db_async mock outputs:
     # 1. Replay check (all_row) -> already revoked!
     mock_query.return_value = {"id": 2, "user_id": 456, "revoked_at": "2026-07-11 21:00:00"}
-    
+
     user = await validate_refresh_token("dummy_token")
     assert user is None
-    
+
     # Verify execute_db_async was called to revoke all user tokens
     mock_execute.assert_any_call(
         "UPDATE api_refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = %s AND revoked_at IS NULL",

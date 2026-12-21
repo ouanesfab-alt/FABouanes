@@ -48,7 +48,7 @@ def get_mock_session_maker(session_mock):
 async def test_handle_insights():
     mock_session = AsyncMock()
     mock_session.execute = AsyncMock()
-    
+
     # Mock async_cached_result to bypass caching issues in test runs
     async def mock_async_cached_result(key, builder, ttl_seconds=None):
         return await builder()
@@ -58,7 +58,7 @@ async def test_handle_insights():
         mock_res = MagicMock()
         mock_res.fetchall.return_value = [("Jean", "0555", Decimal("15000.0"))]
         mock_session.execute.return_value = mock_res
-        
+
         session_maker = get_mock_session_maker(mock_session)
         res = await handle_insights("get_business_insights", {"insight_type": "top_debtors"}, session_maker)
         assert res is not None
@@ -70,7 +70,7 @@ async def test_handle_insights():
         mock_scalar = MagicMock()
         mock_scalar.scalar.side_effect = [Decimal("50000.0"), Decimal("40000.0")]
         mock_session.execute.return_value = mock_scalar
-        
+
         res = await handle_insights("get_business_insights", {"insight_type": "monthly_sales_comparison"}, session_maker)
         assert res is not None
         assert res["growth_rate"] == 25.0
@@ -81,7 +81,7 @@ async def test_handle_insights():
             mock_resp.status_code = 200
             mock_resp.text = "Paris: 20C"
             mock_get.return_value = mock_resp
-            
+
             res = await handle_insights("get_current_weather", {"location": "Paris"}, session_maker)
             assert res is not None
             assert "weather" in res
@@ -93,7 +93,7 @@ async def test_handle_insights():
             mock_resp.status_code = 200
             mock_resp.text = '<div class="result results_links results_links_deep web-result "><a class="result__a" href="http://test.com">Test Title</a><div class="result__snippet">Snippet info</div>'
             mock_get.return_value = mock_resp
-            
+
             res = await handle_insights("search_web", {"query": "test query"}, session_maker)
             assert res is not None
             assert "results" in res
@@ -108,7 +108,7 @@ async def test_handle_insights():
 async def test_handle_catalog():
     mock_session = AsyncMock()
     session_maker = get_mock_session_maker(mock_session)
-    
+
     # Mock async_cached_result to bypass caching issues in test runs
     async def mock_async_cached_result(key, builder, ttl_seconds=None):
         return await builder()
@@ -117,7 +117,7 @@ async def test_handle_catalog():
     mock_prod = DummyModel(id=99, name="Aliment Mouton")
     mock_catalog_service = MagicMock()
     mock_catalog_service.create_finished_product = AsyncMock(return_value=mock_prod)
-    
+
     with patch("app.modules.catalog.service.CatalogService", return_value=mock_catalog_service):
         res = await handle_catalog("add_product", {
             "name": "Aliment Mouton", "category": "finished", "price": "1400.0", "cost": "1000.0", "unit": "sac", "stock_qty": "10"
@@ -203,7 +203,7 @@ async def test_handle_catalog():
 async def test_handle_contacts():
     mock_session = AsyncMock()
     session_maker = get_mock_session_maker(mock_session)
-    
+
     # 1. add_client
     mock_cli = DummyModel(id=42)
     mock_client_service = MagicMock()
@@ -308,7 +308,7 @@ async def test_handle_production():
         return MockResult(None)
 
     mock_session.execute = mock_execute
-    
+
     # Mock stock service calls
     with patch("app.modules.catalog.stock_service.apply_raw_material_consumption", new_callable=AsyncMock) as mock_consume:
         with patch("app.modules.catalog.stock_service.apply_finished_production", new_callable=AsyncMock) as mock_produce:
@@ -391,7 +391,7 @@ async def test_handle_tools():
     # 11. get_active_alerts
     raw_material_alert = DummyModel(name="Orge", stock_qty=100.0, alert_threshold=200.0, unit="kg")
     finished_product_alert = DummyModel(name="Aliment", stock_qty=50.0, alert_threshold=100.0, default_unit="sac")
-    
+
     # Mock SQL Results
     class MockResult:
         def __init__(self, val):

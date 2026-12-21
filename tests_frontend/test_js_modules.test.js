@@ -1,7 +1,6 @@
 /**
  * Frontend JavaScript Unit Test Suite (Node.js test runner)
- * Tests static/app.js, main.js, offline-db.js, offline-sync.js, sw.js, manifest.json
- * Target Coverage: > 90%
+ * Tests main.js, static/js/modules/*, offline-db.js, offline-sync.js, sw.js, manifest.json, CSP & scroll rules
  */
 
 import test from 'node:test';
@@ -107,7 +106,7 @@ test('api.js exports dynamic getCsrfToken helper', () => {
     assert.strictEqual(code.includes('window.fabCsrfToken'), true);
 });
 
-test('shortcuts.js resolves Ctrl+K search and Ctrl+J Sabrina', () => {
+test('shortcuts.js resolves Ctrl+K search and Ctrl+J assistant', () => {
     const shortcutsPath = path.join(process.cwd(), 'static', 'js', 'modules', 'shortcuts.js');
     const code = fs.readFileSync(shortcutsPath, 'utf8');
     assert.strictEqual(code.includes("e.key.toLowerCase() === 'k'"), true);
@@ -167,6 +166,45 @@ test('dashboard-fonts.js is lightweight, offline-ready corporate typography (< 1
     assert.ok(stats.size < 10000, 'dashboard-fonts.js should be lightweight (< 10KB)');
     const code = fs.readFileSync(fontsPath, 'utf8');
     assert.strictEqual(code.includes('EXECUTIVE_FONTS'), true);
+});
+
+test('tables.js has no fitTableWraps trap and app.css keeps table scroll chaining enabled', () => {
+    const tablesPath = path.join(process.cwd(), 'static', 'js', 'modules', 'tables.js');
+    const tablesCode = fs.readFileSync(tablesPath, 'utf8');
+    assert.strictEqual(tablesCode.includes('fitTableWraps'), false, 'fitTableWraps must stay removed');
+
+    const cssPath = path.join(process.cwd(), 'static', 'css', 'app.css');
+    const cssCode = fs.readFileSync(cssPath, 'utf8');
+    assert.strictEqual(cssCode.includes('overscroll-behavior-y: auto !important;'), true);
+    assert.strictEqual(cssCode.includes('max-height: none !important;'), true);
+});
+
+test('HTML templates contain zero inline event handlers (strict CSP)', () => {
+    const walk = (dir) => {
+        const out = [];
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) out.push(...walk(full));
+            else if (entry.name.endsWith('.html')) out.push(full);
+        }
+        return out;
+    };
+    const inlineHandlerRe = /\bon(?:click|change|submit|input|keydown|keyup|load)\s*=/i;
+    const violations = [];
+    for (const file of walk(path.join(process.cwd(), 'templates'))) {
+        const text = fs.readFileSync(file, 'utf8');
+        if (inlineHandlerRe.test(text)) violations.push(path.relative(process.cwd(), file));
+    }
+    assert.deepStrictEqual(violations, [], `Inline CSP-blocked handlers found: ${violations.join(', ')}`);
+});
+
+test('Production CSS bundle exists and has balanced braces', () => {
+    const bundlePath = path.join(process.cwd(), 'static', 'dist', 'bundle.min.css');
+    assert.strictEqual(fs.existsSync(bundlePath), true);
+    const css = fs.readFileSync(bundlePath, 'utf8');
+    const open = (css.match(/\{/g) || []).length;
+    const close = (css.match(/\}/g) || []).length;
+    assert.ok(open > 100 && open === close, `Unbalanced CSS braces: ${open}/${close}`);
 });
 
 

@@ -893,7 +893,7 @@ class TestLoggingConfiguration:
             exc_info=exc_info,
             func="err_func"
         )
-        
+
         formatted = formatter.format(record)
         data = json.loads(formatted)
 
@@ -915,7 +915,7 @@ class TestLoggingConfiguration:
 
         with patch.dict(os.environ, {"FAB_LOG_JSON": "0", "FASTAPI_ENV": "development"}):
             configure_logging()
-            
+
         assert mock_logger.setLevel.called
         assert mock_logger.addHandler.called
 
@@ -933,7 +933,7 @@ class TestLoggingConfiguration:
 
         with patch.dict(os.environ, {"FASTAPI_ENV": "production"}):
             configure_logging()
-            
+
         assert mock_logger.setLevel.called
         assert mock_logger.addHandler.called
 
