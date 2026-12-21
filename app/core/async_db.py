@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import threading
+import weakref
 from typing import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlmodel import SQLModel
 
 from app.core.config import settings
+
+logger = logging.getLogger("fabouanes.async_db")
 
 
 def get_async_database_url(database_url: str) -> str:
@@ -21,80 +25,84 @@ def get_async_database_url(database_url: str) -> str:
     return url
 
 
+def _safe_int_env(name: str, default: int, *, min_value: int = 1, max_value: int = 1000) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return min(max(int(raw), min_value), max_value)
+    except ValueError:
+        logger.warning("Invalid integer for %s=%r; using default %d", name, raw, default)
+        return default
+
+
 async_database_url = get_async_database_url(settings.database_url)
 
-_async_engines: dict[asyncio.AbstractEventLoop | str, AsyncEngine] = {}
+# Use WeakKeyDictionary for loop-bound engines so closed temporary event loops do not leak pools.
+_async_engines: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, AsyncEngine] = weakref.WeakKeyDictionary()
+_default_engine: AsyncEngine | None = None
 _ENGINES_LOCK = threading.Lock()
+
+
+def _create_engine_instance() -> AsyncEngine:
+    is_termux = "com.termux" in os.environ.get("PREFIX", "") or os.path.exists("/data/data/com.termux")
+    default_pool = 5 if is_termux else 10
+    url = get_async_database_url(settings.database_url)
+
+    connect_kwargs: dict = {}
+    if "asyncpg" in url:
+        timeout_ms = _safe_int_env("FAB_PG_STATEMENT_TIMEOUT_MS", 30000, min_value=1000, max_value=600000)
+        connect_kwargs["server_settings"] = {
+            "timezone": "UTC",
+            "work_mem": os.environ.get("FAB_PG_WORK_MEM", "64MB"),
+            "statement_timeout": str(timeout_ms),
+        }
+
+    return create_async_engine(
+        url,
+        echo=False,
+        future=True,
+        pool_pre_ping=True,
+        pool_size=_safe_int_env("FAB_PG_POOL_SIZE", default_pool, min_value=1, max_value=100),
+        max_overflow=_safe_int_env("FAB_PG_POOL_MAX_OVERFLOW", default_pool, min_value=0, max_value=100),
+        pool_recycle=1800,
+        connect_args=connect_kwargs,
+    )
 
 
 def get_async_engine() -> AsyncEngine:
     """Returns an AsyncEngine instance specific to the current event loop."""
-    global _async_engines
+    global _default_engine
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
-        loop = "default"
+        with _ENGINES_LOCK:
+            if _default_engine is None:
+                _default_engine = _create_engine_instance()
+            return _default_engine
 
-    is_termux = "com.termux" in os.environ.get("PREFIX", "") or os.path.exists("/data/data/com.termux")
-    default_pool = "5" if is_termux else "10"
     with _ENGINES_LOCK:
-        if loop not in _async_engines:
-            if "sqlite" in async_database_url:
-                engine = create_async_engine(
-                    async_database_url,
-                    echo=False,
-                    future=True,
-                    pool_pre_ping=True,
-                    connect_args={"timeout": 30.0},
-                )
-                from sqlalchemy import event
-
-                @event.listens_for(engine.sync_engine, "connect")
-                def _set_sqlite_pragmas(dbapi_connection, connection_record):
-                    cursor = dbapi_connection.cursor()
-                    try:
-                        cursor.execute("PRAGMA journal_mode=WAL")
-                        cursor.execute("PRAGMA busy_timeout=10000")
-                        cursor.execute("PRAGMA foreign_keys=ON")
-                        cursor.execute("PRAGMA synchronous=NORMAL")
-                    except Exception:
-                        pass
-                    finally:
-                        cursor.close()
-
-            else:
-                connect_kwargs = {}
-                if "asyncpg" in async_database_url:
-                    connect_kwargs["server_settings"] = {
-                        "timezone": "UTC",
-                        "work_mem": os.environ.get("FAB_PG_WORK_MEM", "64MB"),
-                    }
-
-                engine = create_async_engine(
-                    async_database_url,
-                    echo=False,
-                    future=True,
-                    pool_pre_ping=True,
-                    pool_size=int(os.environ.get("FAB_PG_POOL_SIZE", default_pool)),
-                    max_overflow=int(os.environ.get("FAB_PG_POOL_MAX_OVERFLOW", default_pool)),
-                    pool_recycle=1800,
-                    connect_args=connect_kwargs,
-                )
+        engine = _async_engines.get(loop)
+        if engine is None:
+            engine = _create_engine_instance()
             _async_engines[loop] = engine
-        return _async_engines[loop]
+        return engine
 
 
 async def close_async_engine() -> None:
     """Properly closes and disposes of all global AsyncEngines."""
-    global _async_engines
+    global _default_engine
     with _ENGINES_LOCK:
         engines = list(_async_engines.values())
         _async_engines.clear()
+        if _default_engine is not None:
+            engines.append(_default_engine)
+            _default_engine = None
     for engine in engines:
         try:
             await engine.dispose()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to dispose AsyncEngine: %s", exc)
 
 
 def get_async_sessionmaker():

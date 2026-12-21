@@ -52,12 +52,16 @@ def _ensure_env_file_exists() -> None:
                 env_path.write_text(content, encoding="utf-8")
             else:
                 env_path.write_text(
-                    "DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/fabouanes\n"
+                    "DATABASE_URL=postgresql://postgres@127.0.0.1:5432/fabouanes\n"
                     f"SECRET_KEY={generated_secret}\n"
-                    "FAB_HOST=0.0.0.0\n"
+                    "FAB_HOST=127.0.0.1\n"
                     "FAB_PORT=5000\n",
                     encoding="utf-8",
                 )
+            try:
+                os.chmod(env_path, 0o600)
+            except OSError:
+                pass
         except Exception as _e:  # noqa: S110
             warnings.warn(f"[config] Impossible de créer .env : {_e}", stacklevel=2)
 
@@ -65,6 +69,16 @@ def _ensure_env_file_exists() -> None:
 _ensure_env_file_exists()
 load_dotenv(BASE_DIR / ".env")
 load_dotenv(APP_DATA_DIR / ".env", override=False)
+
+
+def _parse_int_env(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"Variable d'environnement invalide {name}={raw!r} : entier attendu.") from exc
 
 
 @dataclass(slots=True)
@@ -79,8 +93,8 @@ class Settings:
     default_admin_username: str = os.getenv("DEFAULT_ADMIN_USERNAME", "admin")
     default_admin_password: str = os.getenv("DEFAULT_ADMIN_PASSWORD", "").strip()
     host: str = os.getenv("FAB_HOST", "0.0.0.0").strip() or "0.0.0.0"
-    port: int = int(os.getenv("FAB_PORT", "5000") or "5000")
-    session_max_age: int = int(os.getenv("SESSION_MAX_AGE", str(60 * 60 * 12)))
+    port: int = _parse_int_env("FAB_PORT", 5000)
+    session_max_age: int = _parse_int_env("SESSION_MAX_AGE", 60 * 60 * 12)
     strict_csp: bool = os.getenv("FAB_STRICT_CSP", "1") == "1"
     redis_url: str | None = os.getenv("REDIS_URL", "").strip() or None
 
@@ -115,6 +129,10 @@ class Settings:
                     # on génère et stocke automatiquement une clé persistante dans le dossier de données.
                     generated_key = _secrets.token_hex(32)
                     key_file.write_text(generated_key, encoding="utf-8")
+                    try:
+                        os.chmod(key_file, 0o600)
+                    except OSError:
+                        pass
                     self.secret_key = generated_key
                 except Exception as _e:  # noqa: S110
                     warnings.warn(f"[config] Impossible d'écrire secret.key : {_e}", stacklevel=2)

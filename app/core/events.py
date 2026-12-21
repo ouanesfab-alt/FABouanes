@@ -43,7 +43,6 @@ from app.modules.admin.alert_service import broadcast_overdue_alerts, check_stoc
 logger = logging.getLogger("fabouanes.events")
 
 WORKER_ID = uuid.uuid4().hex
-_redis_client = None
 
 
 @dataclass
@@ -108,8 +107,9 @@ def _deserialize_event(json_str: str) -> tuple[DomainEvent, str] | None:  # prag
         return None
 
 
-# ── Registre global des listeners ──
+# ── Registre global des listeners (protégé par RLock) ──
 _listeners: dict[str, list[Callable]] = defaultdict(list)
+_listeners_lock = threading.RLock()
 
 
 def on(event_pattern: str, handler: Callable) -> None:
@@ -121,14 +121,16 @@ def on(event_pattern: str, handler: Callable) -> None:
         '*.client'         → tout ce qui touche aux clients
         'create.client'    → création de client uniquement
     """
-    _listeners[event_pattern].append(handler)
+    with _listeners_lock:
+        _listeners[event_pattern].append(handler)
 
 
 def off(event_pattern: str, handler: Callable) -> None:
     """Supprime un listener."""
-    handlers = _listeners.get(event_pattern, [])
-    if handler in handlers:
-        handlers.remove(handler)
+    with _listeners_lock:
+        handlers = _listeners.get(event_pattern, [])
+        if handler in handlers:
+            handlers.remove(handler)
 
 
 def _trigger_local_handlers(event: DomainEvent, skip_default: bool = False) -> None:
@@ -138,16 +140,21 @@ def _trigger_local_handlers(event: DomainEvent, skip_default: bool = False) -> N
         f"*.{event.entity_type}",
         f"{event.action}.{event.entity_type}",
     ]
-    # Check handler name to avoid duplicate DB operations when distributing events
+    # Avoid duplicate DB/background side-effects when distributing events across workers
     default_names = {
         "_auto_audit",
         "_auto_activity",
         "_auto_backup",
         "_auto_websocket",
         "_auto_refresh_balances",
+        "_auto_check_stock_alert",
+        "_auto_domain_cache_invalidation",
+        "_auto_rebuild_catalog_embeddings",
     }
     for pattern in patterns:
-        for handler in _listeners.get(pattern, []):
+        with _listeners_lock:
+            handlers_snapshot = list(_listeners.get(pattern, []))
+        for handler in handlers_snapshot:
             if skip_default and handler.__name__ in default_names:
                 continue
             try:
@@ -531,4 +538,6 @@ def shutdown():
 
     if _db_listener_running:
         _db_listener_running = False
+        if _db_listener_thread is not None and _db_listener_thread.is_alive():
+            _db_listener_thread.join(timeout=2.0)
         logger.info("DB Pub/Sub Event Bus listener arrêté.")
