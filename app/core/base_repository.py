@@ -1,51 +1,61 @@
 from __future__ import annotations
 
-import inspect
-from typing import Any, Generic, List, Optional, Type, TypeVar
+from typing import Any, Generic, TypeVar
 
-from sqlalchemy import select
+from sqlalchemy import func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import SQLModel
 
 T = TypeVar("T", bound=SQLModel)
 
+MAX_LIST_LIMIT = 1000
+
 
 class BaseRepository(Generic[T]):
-    """Standardized asynchronous Base Repository providing full CRUD operations."""
+    """Standardized asynchronous Base Repository providing safe CRUD operations."""
 
-    def __init__(self, session: AsyncSession, model_cls: Type[T]):
+    def __init__(self, session: AsyncSession, model_cls: type[T]):
         self.session = session
         self.model_cls = model_cls
 
-    async def _safe_add(self, entity: T) -> None:
-        res = self.session.add(entity)
-        if inspect.isawaitable(res):
-            await res
+    def _apply_filters(self, statement: Any, kwargs: dict[str, Any]) -> Any:
+        for key, val in kwargs.items():
+            if not hasattr(self.model_cls, key):
+                raise ValueError(f"Colonne inconnue '{key}' sur {self.model_cls.__name__}")
+            statement = statement.where(getattr(self.model_cls, key) == val)
+        return statement
 
-    async def get(self, id_val: Any) -> Optional[T]:
+    async def get(self, id_val: Any) -> T | None:
         """Fetch a single record by primary key."""
         return await self.session.get(self.model_cls, id_val)
 
-    async def list(self, offset: int = 0, limit: int = 100) -> List[T]:
-        """Fetch multiple records with optional pagination."""
-        statement = select(self.model_cls).offset(offset).limit(limit)
+    async def list(self, offset: int = 0, limit: int = 100) -> list[T]:
+        """Fetch multiple records with deterministic ordering and bounded pagination."""
+        safe_offset = max(0, int(offset))
+        safe_limit = min(max(1, int(limit)), MAX_LIST_LIMIT)
+        statement = select(self.model_cls)
+        if hasattr(self.model_cls, "id"):
+            statement = statement.order_by(getattr(self.model_cls, "id"))
+        statement = statement.offset(safe_offset).limit(safe_limit)
         results = await self.session.execute(statement)
         return list(results.scalars().all())
 
-    async def create(self, entity: T) -> T:
+    async def create(self, entity: T, *, refresh: bool = True) -> T:
         """Persist a new entity within the active Unit of Work (caller commits)."""
-        await self._safe_add(entity)
+        self.session.add(entity)
         await self.session.flush()
-        await self.session.refresh(entity)
+        if refresh:
+            await self.session.refresh(entity)
         return entity
 
-    async def update(self, entity: T) -> T:
+    async def update(self, entity: T, *, refresh: bool = True) -> T:
         """Update an existing entity within the active Unit of Work. Raises ValueError if None."""
         if entity is None:
             raise ValueError(f"Cannot update a None entity for {self.model_cls.__name__}")
-        await self._safe_add(entity)
+        self.session.add(entity)
         await self.session.flush()
-        await self.session.refresh(entity)
+        if refresh:
+            await self.session.refresh(entity)
         return entity
 
     async def delete(self, id_val: Any) -> bool:
@@ -59,44 +69,43 @@ class BaseRepository(Generic[T]):
 
     async def count(self) -> int:
         """Count the total number of records in this table."""
-        from sqlalchemy import func
-
         statement = select(func.count()).select_from(self.model_cls)
         results = await self.session.execute(statement)
-        return results.scalar() or 0
+        return int(results.scalar() or 0)
 
-    async def find_by(self, **kwargs) -> List[T]:
-        """Fetch records matching keyword criteria."""
-        statement = select(self.model_cls)
-        for key, val in kwargs.items():
-            if hasattr(self.model_cls, key):
-                statement = statement.where(getattr(self.model_cls, key) == val)
+    async def find_by(self, **kwargs: Any) -> list[T]:
+        """Fetch records matching keyword criteria (strict column validation)."""
+        statement = self._apply_filters(select(self.model_cls), kwargs)
         results = await self.session.execute(statement)
         return list(results.scalars().all())
 
-    async def create_many(self, entities: List[T]) -> List[T]:
-        """Persist multiple entities within the active Unit of Work."""
-        for entity in entities:
-            await self._safe_add(entity)
+    async def create_many(self, entities: list[T], *, refresh: bool = False) -> list[T]:
+        """Persist multiple entities in a single flush (avoids N+1 refresh queries)."""
+        if not entities:
+            return []
+        if hasattr(self.session, "add_all"):
+            self.session.add_all(entities)
+        else:
+            for entity in entities:
+                self.session.add(entity)
         await self.session.flush()
-        for entity in entities:
-            await self.session.refresh(entity)
+        if refresh:
+            for entity in entities:
+                await self.session.refresh(entity)
         return entities
 
-    async def find_one_by(self, **kwargs) -> Optional[T]:
+    async def find_one_by(self, **kwargs: Any) -> T | None:
         """Fetch the first record matching keyword criteria, or None."""
-        statement = select(self.model_cls)
-        for key, val in kwargs.items():
-            if hasattr(self.model_cls, key):
-                statement = statement.where(getattr(self.model_cls, key) == val)
-        statement = statement.limit(1)
+        statement = self._apply_filters(select(self.model_cls), kwargs).limit(1)
         results = await self.session.execute(statement)
         return results.scalars().first()
 
-    async def exists(self, **kwargs) -> bool:
-        """Check if at least one record matching criteria exists."""
-        return (await self.find_one_by(**kwargs)) is not None
+    async def exists(self, **kwargs: Any) -> bool:
+        """Check if at least one record matching criteria exists using SELECT 1."""
+        statement = self._apply_filters(select(literal(1)).select_from(self.model_cls), kwargs).limit(1)
+        results = await self.session.execute(statement)
+        return results.first() is not None
 
 
 AsyncRepository = BaseRepository
-__all__ = ["BaseRepository", "AsyncRepository"]
+__all__ = ["BaseRepository", "AsyncRepository", "MAX_LIST_LIMIT"]

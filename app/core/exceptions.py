@@ -41,6 +41,17 @@ class AuthenticationRequiredError(BusinessError):
         super().__init__(message, code="authentication_required")
 
 
+def _extract_sqlstate(exc: Exception) -> str | None:
+    orig = getattr(exc, "orig", None)
+    if orig is None:
+        return None
+    for attr in ("sqlstate", "pgcode"):
+        val = getattr(orig, attr, None)
+        if val:
+            return str(val)
+    return None
+
+
 def get_friendly_error_message(exc: Exception) -> str:
     from pydantic import ValidationError as PydanticValidationError
 
@@ -50,6 +61,14 @@ def get_friendly_error_message(exc: Exception) -> str:
         return exc.message
     if isinstance(exc, (ValueError, AssertionError)):
         return str(exc)
+
+    sqlstate = _extract_sqlstate(exc)
+    if sqlstate == "23503":
+        return "Action impossible : cet élément est lié à d'autres opérations enregistrées dans le système et ne peut pas être modifié ou supprimé."
+    if sqlstate == "23505":
+        return "Action impossible : cette valeur existe déjà. Veuillez utiliser un nom ou un identifiant unique."
+    if sqlstate == "22003":
+        return "Action impossible : un des montants ou quantités saisis dépasse les limites numériques autorisées."
 
     err_msg = str(exc).lower()
     if (

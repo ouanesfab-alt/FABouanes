@@ -10,6 +10,8 @@ from app.core.models import Client
 @pytest.mark.asyncio
 async def test_async_repository_crud():
     mock_session = AsyncMock()
+    mock_session.add = MagicMock()
+    mock_session.add_all = MagicMock()
 
     client_sample = Client(id=1, name="Client Test", phone="0550000000")
 
@@ -20,6 +22,7 @@ async def test_async_repository_crud():
     mock_res = MagicMock()
     mock_res.scalars.return_value = mock_scalars
     mock_res.scalar.return_value = 1
+    mock_res.first.return_value = (1,)
 
     mock_session.get.return_value = client_sample
     mock_session.execute = AsyncMock(return_value=mock_res)
@@ -75,3 +78,48 @@ async def test_async_repository_crud():
     mock_session.get.return_value = None
     deleted_false = await repo.delete(999)
     assert deleted_false is False
+
+
+@pytest.mark.asyncio
+async def test_base_repository_rejects_unknown_filter_column():
+    mock_session = AsyncMock()
+    repo = AsyncRepository(mock_session, Client)
+    with pytest.raises(ValueError, match="Colonne inconnue"):
+        await repo.find_one_by(nonexistent_col="x")
+    with pytest.raises(ValueError, match="Colonne inconnue"):
+        await repo.find_by(bad_field=123)
+
+
+def test_model_utils_utcnow_and_now_are_utc():
+    from datetime import datetime, timezone
+
+    from app.core.model_utils import _now, to_gmt1, utcnow
+
+    aware = utcnow()
+    assert aware.tzinfo == timezone.utc
+    naive = _now()
+    assert naive.tzinfo is None
+    delta = abs((aware.replace(tzinfo=None) - naive).total_seconds())
+    assert delta < 2.0
+
+    # 12:00 UTC converts to 13:00 GMT+1
+    converted = to_gmt1(datetime(2026, 6, 1, 12, 0, 0))
+    assert converted.hour == 13
+
+
+def test_exceptions_maps_postgres_sqlstate():
+    from app.core.exceptions import get_friendly_error_message
+
+    class FakeOrig(Exception):
+        def __init__(self, sqlstate):
+            super().__init__("raw db msg")
+            self.sqlstate = sqlstate
+
+    class FakeSAError(Exception):
+        def __init__(self, sqlstate):
+            super().__init__("opaque error")
+            self.orig = FakeOrig(sqlstate)
+
+    assert "existe déjà" in get_friendly_error_message(FakeSAError("23505"))
+    assert "lié à d'autres" in get_friendly_error_message(FakeSAError("23503"))
+    assert "limites numériques" in get_friendly_error_message(FakeSAError("22003"))
