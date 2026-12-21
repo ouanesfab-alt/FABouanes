@@ -153,8 +153,8 @@ async def reports_page(request: Request, reports_service: ReportsService = Depen
             try:
                 for cell in ws[idx]:
                     cell.font = bold_font
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped Excel section header styling for row %s: %s", idx, exc)
 
         for col in ws.columns:
             max_len = max(len(str(cell.value or "")) for cell in col)

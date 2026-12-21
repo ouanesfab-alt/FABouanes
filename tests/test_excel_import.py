@@ -128,3 +128,9 @@ def test_preview_single_template_sums_totals_with_namespace(bad_credit):
     )
     assert "15000.00 DA" in rendered
     assert "3500.00 DA" in rendered
+
+
+def test_mobile_connect_tailscale_banner_uses_namespace():
+    content = Path("templates/mobile_connect.html").read_text(encoding="utf-8")
+    assert "namespace(has_tailscale=false)" in content
+    assert "{% if net_flags.has_tailscale %}" in content
