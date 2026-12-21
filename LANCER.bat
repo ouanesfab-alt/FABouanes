@@ -1,4 +1,5 @@
 @echo off
+chcp 65001 >nul
 setlocal EnableExtensions
 title FABOuanes ERP - Application Desktop Windows
 cd /d "%~dp0"
@@ -11,9 +12,9 @@ echo  ===========================================================
 echo  Lancement de l'environnement natif Windows 10 / 11...
 echo.
 
-set PY_CMD=python
+set "PY_CMD=python"
 py -3 --version >nul 2>&1
-if not errorlevel 1 set PY_CMD=py -3
+if not errorlevel 1 set "PY_CMD=py -3"
 
 rem Auto-génération du fichier .env si absent
 if not exist ".env" (
@@ -23,5 +24,11 @@ if not exist ".env" (
 
 rem Lancement en mode Fenêtre Desktop Windows
 %PY_CMD% launcher.py %*
+if errorlevel 1 (
+    echo.
+    echo [ERREUR] Le lancement a échoué (code %errorlevel%).
+    echo Lancez DIAGNOSTIC.bat pour vérifier la configuration Windows.
+    pause
+)
 
 endlocal

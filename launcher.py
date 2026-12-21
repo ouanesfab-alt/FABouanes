@@ -35,8 +35,19 @@ def detect_and_apply_adaptive_hardware_profile():
     if sys.platform == "win32":
         try:
             import subprocess
-            cmd = 'wmic path win32_videocard get name,adapterram'
-            out = subprocess.check_output(cmd, shell=True, text=True, stderr=subprocess.DEVNULL)
+            creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            out = subprocess.check_output(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name",
+                ],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                creationflags=creation_flags,
+            )
             out_lower = out.lower()
             if any(brand in out_lower for brand in ("nvidia", "geforce", "rtx", "gtx", "radeon", "arc")):
                 has_dedicated_gpu = True
@@ -153,7 +164,7 @@ LOG_DIR = DATA_DIR / "logs"
 STATE_FILE = DATA_DIR / "desktop_install_state.json"
 DESKTOP_ICON_PATH = STATIC_DIR / "FABOuanes.ico"
 FALLBACK_ICON_PATH = STATIC_DIR / "FABOuanes.ico"
-SPLASH_LOGO_PATH = STATIC_DIR / "desktop_logo_shield.webp"
+SPLASH_LOGO_PATH = STATIC_DIR / "icon-192.png"
 os.chdir(BASE_DIR)
 
 try:
@@ -187,11 +198,13 @@ def ensure_desktop_paths() -> None:
         (DATA_DIR / folder_name).mkdir(parents=True, exist_ok=True)
 
 
-def clear_webview_http_cache() -> None:
-    """Supprime le cache HTTP de WebView2 (CSS, JS, images) sans toucher aux données.
-    Cela force le rechargement des fichiers statiques modifiés entre deux versions.
+def clear_webview_http_cache(force: bool = False) -> None:
+    """Supprime le cache HTTP de WebView2 uniquement lors d'un changement de version
+    ou si `--clear-cache` est demandé (démarrages suivants instantanés).
     """
-    # WebView2 stocke son cache HTTP dans EBWebView/Default/Cache
+    state = read_install_state()
+    if not force and state.get("last_webview_version") == APP_VERSION:
+        return
     cache_dirs = [
         WEBVIEW_STORAGE_DIR / "EBWebView" / "Default" / "Cache",
         WEBVIEW_STORAGE_DIR / "EBWebView" / "Default" / "Code Cache",
@@ -202,6 +215,11 @@ def clear_webview_http_cache() -> None:
                 shutil.rmtree(cache_dir, ignore_errors=True)
             except Exception:
                 pass
+    try:
+        state["last_webview_version"] = APP_VERSION
+        write_install_state(state)
+    except Exception:
+        pass
 
 
 def write_bootstrap_log(message: str) -> None:
@@ -547,7 +565,7 @@ def get_bind_host() -> str:
 def get_local_ip() -> str:
     """Discovers the best physical LAN IP address for local network/mobile access."""
     candidates = []
-    
+
     # Method 1: Hostname resolution candidates
     try:
         hostname = socket.gethostname()
@@ -632,26 +650,34 @@ def free_stale_port(port: int = 5000) -> bool:
     try:
         if os.name == "nt":
             output = subprocess.check_output(
-                f"netstat -ano | findstr :{port}", shell=True, text=True,
-                **_sub_kwargs({})
+                ["netstat", "-ano", "-p", "TCP"],
+                text=True,
+                timeout=5,
+                **_sub_kwargs({}),
             )
+            port_suffix = f":{port}"
             for line in output.strip().splitlines():
-                if "LISTENING" in line:
-                    parts = line.strip().split()
-                    pid = parts[-1]
-                    if pid and pid != "0":
-                        proc_info = subprocess.check_output(
-                            f"tasklist /fi \"PID eq {pid}\"", shell=True, text=True,
-                            **_sub_kwargs({})
+                if "LISTENING" not in line:
+                    continue
+                parts = line.strip().split()
+                if len(parts) < 5 or not parts[1].endswith(port_suffix):
+                    continue
+                pid = parts[-1]
+                if pid and pid.isdigit() and pid != "0":
+                    proc_info = subprocess.check_output(
+                        ["tasklist", "/fi", f"PID eq {pid}", "/fo", "CSV", "/nh"],
+                        text=True,
+                        timeout=5,
+                        **_sub_kwargs({}),
+                    )
+                    if "python" in proc_info.lower():
+                        subprocess.run(
+                            ["taskkill", "/f", "/pid", pid],
+                            **_sub_kwargs({"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "timeout": 5}),
                         )
-                        if "python" in proc_info.lower():
-                            subprocess.run(
-                                f"taskkill /f /pid {pid}", shell=True,
-                                **_sub_kwargs({"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL})
-                            )
-                            time.sleep(1)
-                            print(f"  [OK] Processus orphelin sur port {port} (PID {pid}) libéré.", flush=True)
-                            return port_bindable("0.0.0.0", port)
+                        time.sleep(1)
+                        print(f"  [OK] Processus orphelin sur port {port} (PID {pid}) libéré.", flush=True)
+                        return port_bindable("0.0.0.0", port)
         else:
             # POSIX / Termux / Linux port cleanup
             try:
@@ -1092,13 +1118,13 @@ def show_startup_splash(port: int, timeout: float = 45.0) -> bool:
     ).pack()
     tk.Label(
         frame,
-        text="Application desktop",
+        text="Application desktop Windows",
         bg="#F5F7FB",
         fg="#4F5E73",
         font=("Segoe UI", 11),
     ).pack(pady=(4, 14))
 
-    status_var = tk.StringVar(value="Demarrage du serveur reseau...")
+    status_var = tk.StringVar(value="Démarrage du serveur local...")
     tk.Label(
         frame,
         textvariable=status_var,
@@ -1107,7 +1133,7 @@ def show_startup_splash(port: int, timeout: float = 45.0) -> bool:
         font=("Segoe UI", 10),
     ).pack()
 
-    footer_text = f"{APP_VERSION}   |   Donnees locales: {DATA_DIR}"
+    footer_text = f"{APP_VERSION}   |   Données locales : {DATA_DIR}"
     tk.Label(
         frame,
         text=footer_text,
@@ -1130,7 +1156,7 @@ def show_startup_splash(port: int, timeout: float = 45.0) -> bool:
     try:
         while time.time() < deadline:
             remaining = int(max(0, deadline - time.time()))
-            status_var.set(f"Demarrage du serveur reseau... {remaining}s")
+            status_var.set(f"Démarrage du serveur local... {remaining}s")
             root.update_idletasks()
             root.update()
             if not port_free(port):
@@ -1175,6 +1201,15 @@ class DesktopApi:
             pass
         return False
 
+    def open_logs_folder(self):
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(LOG_DIR))
+                return True
+        except Exception:
+            pass
+        return False
+
     def toggle_fullscreen(self):
         if self._window:
             self._window.toggle_fullscreen()
@@ -1194,10 +1229,50 @@ class DesktopApi:
 def load_window_state() -> dict:
     if WINDOW_STATE_FILE.exists():
         try:
-            return json.loads(WINDOW_STATE_FILE.read_text(encoding="utf-8"))
+            data = json.loads(WINDOW_STATE_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {
+                    "width": max(1024, int(data.get("width", 1360))),
+                    "height": max(640, int(data.get("height", 860))),
+                    "maximized": bool(data.get("maximized", True)),
+                }
         except Exception:
             pass
     return {"width": 1360, "height": 860, "maximized": True}
+
+
+def save_window_state(window) -> None:
+    """Persist Windows desktop window dimensions and maximized state cleanly."""
+    try:
+        ensure_desktop_paths()
+        is_max = False
+        try:
+            if window.native is not None and hasattr(window.native, "WindowState"):
+                is_max = str(window.native.WindowState) == "Maximized"
+        except Exception:
+            is_max = False
+        payload = {
+            "width": max(1024, int(getattr(window, "width", 1360) or 1360)),
+            "height": max(640, int(getattr(window, "height", 860) or 860)),
+            "maximized": is_max,
+        }
+        WINDOW_STATE_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _apply_windows_dark_titlebar(window, dark: bool = False) -> None:
+    """Enable native Windows 10/11 immersive dark titlebar when requested."""
+    if sys.platform != "win32" or not dark:
+        return
+    try:
+        import ctypes
+        hwnd = int(window.native.Handle.ToInt64()) if window.native is not None else 0
+        if hwnd:
+            val = ctypes.c_int(1)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val))
+    except Exception:
+        pass
 
 
 def open_ui(url: str) -> None:
@@ -1214,8 +1289,8 @@ def open_ui(url: str) -> None:
         webview.settings['ALLOW_DOWNLOADS'] = True
         webview.settings['ALLOW_FILE_URLS'] = True
 
-        # Vider le cache HTTP de WebView2 pour charger les CSS/JS les plus récents
-        clear_webview_http_cache()
+        # Vider le cache HTTP de WebView2 uniquement lors d'une mise à jour ou avec --clear-cache
+        clear_webview_http_cache(force=("--clear-cache" in LAUNCH_ARGS))
 
         api = DesktopApi()
         w_state = load_window_state()
@@ -1237,6 +1312,7 @@ def open_ui(url: str) -> None:
             js_api=api
         )
         api.set_window(window)
+        window.events.closing += lambda: save_window_state(window)
         icon_path = get_window_icon()
 
         def setup_webview_permissions(win):
@@ -1278,15 +1354,20 @@ def open_ui(url: str) -> None:
 
                                 def on_permission_requested(s, e):
                                     try:
-                                        # Allow all permissions (Microphone, Camera, Clipboard, etc.)
-                                        e.State = 1  # CoreWebView2PermissionState.Allow
-                                        e.Handled = True
+                                        from urllib.parse import urlparse
+                                        origin = urlparse(str(getattr(e, "Uri", "") or ""))
+                                        app_origin = urlparse(url)
+                                        allowed_hosts = {"127.0.0.1", "localhost", app_origin.hostname}
+                                        if origin.hostname in allowed_hosts:
+                                            e.State = 1  # CoreWebView2PermissionState.Allow
+                                            e.Handled = True
                                     except Exception:
                                         pass
                                 core_wv2.PermissionRequested += on_permission_requested
                         except Exception:
                             pass
 
+                    _apply_windows_dark_titlebar(win, dark=("--dark" in LAUNCH_ARGS))
                     webview_ctrl.CoreWebView2InitializationCompleted += on_init_completed
                     if webview_ctrl.CoreWebView2 is not None:
                         on_init_completed(webview_ctrl, None)
