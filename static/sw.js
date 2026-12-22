@@ -1,5 +1,5 @@
-// FABOuanes ERP — Robust PWA Service Worker v2.17
-const CACHE_NAME = 'fabouanes-v2.17';
+// FABOuanes ERP — Robust PWA Service Worker v2.18
+const CACHE_NAME = 'fabouanes-v2.18';
 
 const STATIC_ASSETS = [
   '/static/offline.html',
@@ -34,6 +34,7 @@ const STATIC_ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       return cache.addAll(STATIC_ASSETS).catch((err) => {

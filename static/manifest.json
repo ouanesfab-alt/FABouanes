@@ -41,8 +41,8 @@
       "icons": [{ "src": "/static/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Assistant IA Sabrina",
-      "short_name": "Sabrina",
+      "name": "Assistant IA",
+      "short_name": "Assistant IA",
       "description": "Poser une question à l'assistant IA",
       "url": "/assistant",
       "icons": [{ "src": "/static/icon-192.png", "sizes": "192x192" }]

@@ -976,7 +976,7 @@
 		<!-- Logo rendered natively as HTML text -->
 		<div class="fab-logo-wrap">
 			<div class="fab-logo-text-main">fabouanes</div>
-			<div class="fab-logo-text-sub">FABRICATION D'ALIMENTS DE BETAIL</div>
+			<div class="fab-logo-text-sub">FABRICATION D'ALIMENTS DE BÉTAIL</div>
 		</div>
 
 		<!-- Mobile clock (hidden on desktop, shown on mobile via CSS) -->
@@ -1098,17 +1098,19 @@
 				'↑' if sales_delta_pct >= 0 else '↓' }} {{ '+' if sales_delta_pct > 0 else '' }}{{ sales_delta_pct }}%
 				vs J-7</div>{% endif %}
 			<!-- SVG Sparkline Ventes (Gradient Fill & Endpoint Glow) -->
-			<svg class="kpi-sparkline" viewBox="0 0 120 32" preserveAspectRatio="none" style="width:100%;height:28px;margin-top:8px;overflow:visible;">
-				<defs>
-					<linearGradient id="gradSales" x1="0" y1="0" x2="0" y2="1">
-						<stop offset="0%" stop-color="#007AFF" stop-opacity="0.32"/>
-						<stop offset="100%" stop-color="#007AFF" stop-opacity="0.01"/>
-					</linearGradient>
-				</defs>
-				<path d="M0,26 C20,24 35,16 55,20 C75,24 95,8 116,4 L116,32 L0,32 Z" fill="url(#gradSales)"/>
-				<path d="M0,26 C20,24 35,16 55,20 C75,24 95,8 116,4" fill="none" stroke="#007AFF" stroke-width="2.5" stroke-linecap="round"/>
-				<circle cx="116" cy="4" r="3.5" fill="#007AFF" stroke="#ffffff" stroke-width="1.5"/>
-			</svg>
+			<div class="kpi-sparkline-wrap">
+				<svg class="kpi-sparkline" viewBox="0 0 120 32" preserveAspectRatio="none">
+					<defs>
+						<linearGradient id="gradSales" x1="0" y1="0" x2="0" y2="1">
+							<stop offset="0%" stop-color="#007AFF" stop-opacity="0.32"/>
+							<stop offset="100%" stop-color="#007AFF" stop-opacity="0.01"/>
+						</linearGradient>
+					</defs>
+					<path d="M0,26 C20,24 35,16 55,20 C75,24 95,8 116,4 L116,32 L0,32 Z" fill="url(#gradSales)"/>
+					<path d="M0,26 C20,24 35,16 55,20 C75,24 95,8 116,4" fill="none" stroke="#007AFF" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+				</svg>
+				<span class="kpi-sparkline-dot" style="left:96.67%;top:12.5%;background:#007AFF;color:#007AFF;"></span>
+			</div>
 			<div class="kpi-date-badge"><i class="bi bi-calendar3"></i> Voir autre date</div>
 		</div>
 		<div class="card kpi-card green" role="button" tabindex="0" data-kpi-key="cash" data-kpi-label="Encaisse">
@@ -1117,17 +1119,19 @@
 			<div class="kpi-label">Encaisse du jour</div>
 			<div class="kpi-value">{{ (cash_today|money).replace(' DA','') }}</div>
 			<!-- SVG Sparkline Encaisse (Gradient Fill & Endpoint Glow) -->
-			<svg class="kpi-sparkline" viewBox="0 0 120 32" preserveAspectRatio="none" style="width:100%;height:28px;margin-top:8px;overflow:visible;">
-				<defs>
-					<linearGradient id="gradCash" x1="0" y1="0" x2="0" y2="1">
-						<stop offset="0%" stop-color="#34C759" stop-opacity="0.32"/>
-						<stop offset="100%" stop-color="#34C759" stop-opacity="0.01"/>
-					</linearGradient>
-				</defs>
-				<path d="M0,24 C25,18 45,22 70,12 C90,4 105,10 116,6 L116,32 L0,32 Z" fill="url(#gradCash)"/>
-				<path d="M0,24 C25,18 45,22 70,12 C90,4 105,10 116,6" fill="none" stroke="#34C759" stroke-width="2.5" stroke-linecap="round"/>
-				<circle cx="116" cy="6" r="3.5" fill="#34C759" stroke="#ffffff" stroke-width="1.5"/>
-			</svg>
+			<div class="kpi-sparkline-wrap">
+				<svg class="kpi-sparkline" viewBox="0 0 120 32" preserveAspectRatio="none">
+					<defs>
+						<linearGradient id="gradCash" x1="0" y1="0" x2="0" y2="1">
+							<stop offset="0%" stop-color="#34C759" stop-opacity="0.32"/>
+							<stop offset="100%" stop-color="#34C759" stop-opacity="0.01"/>
+						</linearGradient>
+					</defs>
+					<path d="M0,24 C25,18 45,22 70,12 C90,4 105,10 116,6 L116,32 L0,32 Z" fill="url(#gradCash)"/>
+					<path d="M0,24 C25,18 45,22 70,12 C90,4 105,10 116,6" fill="none" stroke="#34C759" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+				</svg>
+				<span class="kpi-sparkline-dot" style="left:96.67%;top:18.75%;background:#34C759;color:#34C759;"></span>
+			</div>
 			<div class="kpi-date-badge"><i class="bi bi-calendar3"></i> Voir autre date</div>
 		</div>
 		<div class="card kpi-card green" role="button" tabindex="0" data-kpi-key="profit" data-kpi-label="Profit">
@@ -1136,17 +1140,19 @@
 			<div class="kpi-label">Profit du jour</div>
 			<div class="kpi-value text-success">{{ (profit_today|money).replace(' DA','') }}</div>
 			<!-- SVG Sparkline Profit (Gradient Fill & Endpoint Glow) -->
-			<svg class="kpi-sparkline" viewBox="0 0 120 32" preserveAspectRatio="none" style="width:100%;height:28px;margin-top:8px;overflow:visible;">
-				<defs>
-					<linearGradient id="gradProfit" x1="0" y1="0" x2="0" y2="1">
-						<stop offset="0%" stop-color="#2563eb" stop-opacity="0.32"/>
-						<stop offset="100%" stop-color="#2563eb" stop-opacity="0.01"/>
-					</linearGradient>
-				</defs>
-				<path d="M0,28 C30,22 55,14 80,10 C95,8 108,4 116,3 L116,32 L0,32 Z" fill="url(#gradProfit)"/>
-				<path d="M0,28 C30,22 55,14 80,10 C95,8 108,4 116,3" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linecap="round"/>
-				<circle cx="116" cy="3" r="3.5" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"/>
-			</svg>
+			<div class="kpi-sparkline-wrap">
+				<svg class="kpi-sparkline" viewBox="0 0 120 32" preserveAspectRatio="none">
+					<defs>
+						<linearGradient id="gradProfit" x1="0" y1="0" x2="0" y2="1">
+							<stop offset="0%" stop-color="#2563eb" stop-opacity="0.32"/>
+							<stop offset="100%" stop-color="#2563eb" stop-opacity="0.01"/>
+						</linearGradient>
+					</defs>
+					<path d="M0,28 C30,22 55,14 80,10 C95,8 108,4 116,3 L116,32 L0,32 Z" fill="url(#gradProfit)"/>
+					<path d="M0,28 C30,22 55,14 80,10 C95,8 108,4 116,3" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+				</svg>
+				<span class="kpi-sparkline-dot" style="left:96.67%;top:9.375%;background:#2563eb;color:#2563eb;"></span>
+			</div>
 			<div class="kpi-date-badge"><i class="bi bi-calendar3"></i> Voir autre date</div>
 		</div>
 		<div class="card kpi-card red" role="button" tabindex="0" data-kpi-key="receivables" data-kpi-label="Créances">
@@ -1155,17 +1161,19 @@
 			<div class="kpi-label">Créances clients</div>
 			<div class="kpi-value text-danger">{{ (total_receivables|money).replace(' DA','') }}</div>
 			<!-- SVG Sparkline Créances (Gradient Fill & Endpoint Glow) -->
-			<svg class="kpi-sparkline" viewBox="0 0 120 32" preserveAspectRatio="none" style="width:100%;height:28px;margin-top:8px;overflow:visible;">
-				<defs>
-					<linearGradient id="gradReceivables" x1="0" y1="0" x2="0" y2="1">
-						<stop offset="0%" stop-color="#FF3B30" stop-opacity="0.32"/>
-						<stop offset="100%" stop-color="#FF3B30" stop-opacity="0.01"/>
-					</linearGradient>
-				</defs>
-				<path d="M0,8 C25,14 55,10 80,22 C95,26 108,18 116,24 L116,32 L0,32 Z" fill="url(#gradReceivables)"/>
-				<path d="M0,8 C25,14 55,10 80,22 C95,26 108,18 116,24" fill="none" stroke="#FF3B30" stroke-width="2.5" stroke-linecap="round"/>
-				<circle cx="116" cy="24" r="3.5" fill="#FF3B30" stroke="#ffffff" stroke-width="1.5"/>
-			</svg>
+			<div class="kpi-sparkline-wrap">
+				<svg class="kpi-sparkline" viewBox="0 0 120 32" preserveAspectRatio="none">
+					<defs>
+						<linearGradient id="gradReceivables" x1="0" y1="0" x2="0" y2="1">
+							<stop offset="0%" stop-color="#FF3B30" stop-opacity="0.32"/>
+							<stop offset="100%" stop-color="#FF3B30" stop-opacity="0.01"/>
+						</linearGradient>
+					</defs>
+					<path d="M0,8 C25,14 55,10 80,22 C95,26 108,18 116,24 L116,32 L0,32 Z" fill="url(#gradReceivables)"/>
+					<path d="M0,8 C25,14 55,10 80,22 C95,26 108,18 116,24" fill="none" stroke="#FF3B30" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+				</svg>
+				<span class="kpi-sparkline-dot" style="left:96.67%;top:75%;background:#FF3B30;color:#FF3B30;"></span>
+			</div>
 			<div class="kpi-date-badge"><i class="bi bi-calendar3"></i> Voir à une date</div>
 		</div>
 	</div>

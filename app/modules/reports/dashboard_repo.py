@@ -777,9 +777,11 @@ async def _list_recent_operations_impl(
         )
 
     if date_from:
-        stmt = stmt.where(union_stmt.c.event_date >= date_from)
+        d_from = date_from if isinstance(date_from, date) else date.fromisoformat(str(date_from).strip())
+        stmt = stmt.where(union_stmt.c.event_date >= d_from)
     if date_to:
-        stmt = stmt.where(union_stmt.c.event_date <= date_to)
+        d_to = date_to if isinstance(date_to, date) else date.fromisoformat(str(date_to).strip())
+        stmt = stmt.where(union_stmt.c.event_date <= d_to)
     if kind in {"sale", "payment", "purchase", "production"}:
         stmt = stmt.where(union_stmt.c.operation_type == kind)
 
