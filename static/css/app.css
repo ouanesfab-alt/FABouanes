@@ -5909,6 +5909,197 @@ body:not(.print-route) .alert {
   }
 }
 
+/* ══════════════════════════════════════════════════════════════
+   Unified Polish Layer — Typography, Focus, Tables, Buttons & Glass
+   ══════════════════════════════════════════════════════════════ */
+
+body:not(.print-route) .app-content {
+  padding-top: 24px;
+}
+
+/* Crisp tabular alignment across all financial figures & timers */
+.kpi-value,
+.rpt-kpi-value,
+.nav-clock,
+.mobile-clock-time,
+.col-money,
+.col-balance,
+.num-cell,
+.cell-num,
+td.text-end,
+th.text-end,
+.badge {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Balanced KPI cards (clean spacing without date-badge button) */
+body:not(.print-route) .kpi-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 0.24s var(--ease-spring), box-shadow 0.24s var(--ease-spring), border-color 0.2s ease, background 0.2s ease;
+}
+
+body:not(.print-route) .kpi-card:hover {
+  transform: translateY(-3px);
+}
+
+body:not(.print-route) .kpi-card:active {
+  transform: translateY(-1px) scale(0.992);
+}
+
+body:not(.print-route) .kpi-card .kpi-sparkline-wrap {
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+/* Consistent accessible keyboard focus rings */
+body:not(.print-route) :is(a, button, input, select, textarea, [role="button"], .nav-btn, .fab-switch-btn):focus-visible {
+  outline: none !important;
+  box-shadow: var(--focus-ring) !important;
+}
+
+/* Tactile buttons & frosted outlines */
+body:not(.print-route) .btn {
+  border-radius: 11px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  transition: transform 0.18s var(--ease-spring), box-shadow 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+body:not(.print-route) .btn:not(:disabled):not(.disabled):active {
+  transform: scale(0.98);
+}
+
+body:not(.print-route) .btn-primary {
+  box-shadow: var(--shadow-btn-primary);
+}
+
+body:not(.print-route) .btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-btn-primary-hover);
+}
+
+body:not(.print-route) .btn-outline-secondary,
+body:not(.print-route) .btn-outline-dark {
+  background: var(--vf-bg-subtle);
+  border-color: var(--vf-border-outer);
+  backdrop-filter: var(--vf-blur-input);
+  -webkit-backdrop-filter: var(--vf-blur-input);
+}
+
+body:not(.print-route) .btn-outline-secondary:hover,
+body:not(.print-route) .btn-outline-dark:hover {
+  background: var(--vf-bg-strong);
+  border-color: var(--vf-border);
+}
+
+[data-theme="dark"] body:not(.print-route) .btn-outline-dark,
+[data-theme="windows-dark"] body:not(.print-route) .btn-outline-dark {
+  color: #f1f5f9;
+  border-color: rgba(255, 255, 255, 0.20);
+}
+
+[data-theme="dark"] body:not(.print-route) .btn-outline-dark:hover,
+[data-theme="windows-dark"] body:not(.print-route) .btn-outline-dark:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.30);
+}
+
+/* Crisp form inputs & focus transition */
+body:not(.print-route) .form-control,
+body:not(.print-route) .form-select {
+  border-radius: 11px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+body:not(.print-route) .form-control:focus,
+body:not(.print-route) .form-select:focus {
+  box-shadow: var(--focus-ring), var(--vf-highlight) !important;
+}
+
+/* Refined table hairline dividers, hover tint & sticky header polish */
+body:not(.print-route) .table > :not(caption) > * > * {
+  border-bottom-color: var(--table-row-border);
+}
+
+body:not(.print-route) .table-hover > tbody > tr {
+  transition: background-color 0.14s ease;
+}
+
+body:not(.print-route) .table-hover > tbody > tr:hover > * {
+  background-color: var(--table-row-hover) !important;
+}
+
+body:not(.print-route) .table thead th {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--vf-border-outer) !important;
+}
+
+body:not(.print-route) .table-shell {
+  border-radius: 16px;
+  border: 1px solid var(--vf-border-outer);
+}
+
+/* Subtle polished scrollbars */
+@media (pointer: fine) {
+  body:not(.print-route) ::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+  }
+
+  body:not(.print-route) ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  body:not(.print-route) ::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.28);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  body:not(.print-route) ::-webkit-scrollbar-thumb:hover {
+    background: rgba(100, 116, 139, 0.48);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  [data-theme="dark"] body:not(.print-route) ::-webkit-scrollbar-thumb,
+  [data-theme="windows-dark"] body:not(.print-route) ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.22);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  [data-theme="dark"] body:not(.print-route) ::-webkit-scrollbar-thumb:hover,
+  [data-theme="windows-dark"] body:not(.print-route) ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.36);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+}
+
+/* Smooth glass polish for dropdown items & pagination */
+body:not(.print-route) .dropdown-menu .dropdown-item {
+  border-radius: 9px;
+  padding: 7px 11px;
+  font-weight: 500;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+body:not(.print-route) .pagination .page-link {
+  border-radius: 9px;
+  margin: 0 2px;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (prefers-reduced-transparency: reduce) {
 
   body:not(.print-route) .card,
