@@ -1182,13 +1182,13 @@
 				Opérations</button>
 			<button type="button" class="fab-switch-btn" data-fab-switch-target="dashboardTopDebtors"
 				aria-controls="dashboardTopDebtors" aria-pressed="false"><i class="bi bi-people"></i> Top
-				débiteurs</button>
+				débiteurs{% if debt_by_client %}<span class="dash-tab-count">{{ debt_by_client[:6]|length }}</span>{% endif %}</button>
 			<button type="button" class="fab-switch-btn" data-fab-switch-target="dashboardLowStock"
 				aria-controls="dashboardLowStock" aria-pressed="false"><i class="bi bi-exclamation-triangle"></i> Stocks
-				faibles</button>
+				faibles{% if low_stock %}<span class="dash-tab-count danger">{{ low_stock|length }}</span>{% endif %}</button>
 			<button type="button" class="fab-switch-btn" data-fab-switch-target="dashboardRecentSales"
 				aria-controls="dashboardRecentSales" aria-pressed="false"><i class="bi bi-receipt"></i> Ventes
-				récentes</button>
+				récentes{% if recent_sales %}<span class="dash-tab-count">{{ recent_sales|length }}</span>{% endif %}</button>
 			<button type="button" class="fab-switch-btn" data-fab-switch-target="dashboardDailySummary"
 				aria-controls="dashboardDailySummary" aria-pressed="false"><i class="bi bi-calendar3"></i> Résumé
 				journalier</button>
@@ -1201,42 +1201,83 @@
 			<strong>Choisissez un bloc</strong>
 		</div>
 
-		<section id="dashboardOperations" class="card p-3 fab-switch-panel" hidden>
-			<h5 class="dashboard-panel-title">Opérations</h5>
-			<p class="dashboard-panel-subtitle">Vue rapide des montants globaux de l'activité.</p>
-			<table class="table table-sm no-grid mb-0">
-				<tr>
-					<td class="text-muted">Revenus totaux</td>
-					<td class="fw-bold text-end">{{ profit_stats.revenue|money }}</td>
-				</tr>
-				<tr>
-					<td class="text-muted">Coût des ventes</td>
-					<td class="fw-bold text-end">{{ profit_stats.cost_of_goods|money }}</td>
-				</tr>
-				<tr>
-					<td class="text-muted">Bénéfice brut</td>
-					<td class="fw-bold text-success text-end">{{ profit_stats.gross_profit|money }}</td>
-				</tr>
-				<tr>
-					<td class="text-muted">Créances ouvertes</td>
-					<td class="fw-bold text-danger text-end">{{ total_receivables|money }}</td>
-				</tr>
-			</table>
+		<section id="dashboardOperations" class="card dash-panel fab-switch-panel" hidden>
+			<div class="dash-panel-head">
+				<div class="d-flex align-items-center gap-3">
+					<span class="dash-panel-icon blue"><i class="bi bi-graph-up-arrow"></i></span>
+					<div>
+						<h5 class="dashboard-panel-title mb-0">Opérations</h5>
+						<p class="dashboard-panel-subtitle mb-0">Vue rapide des montants globaux de l'activité.</p>
+					</div>
+				</div>
+				<a href="{{ url_for('operations') }}" class="dash-panel-link">Voir tout <i class="bi bi-arrow-right"></i></a>
+			</div>
+			<div class="dash-ops-grid">
+				<div class="dash-ops-tile">
+					<span class="dash-ops-label"><i class="bi bi-cash-coin text-primary"></i> Revenus totaux</span>
+					<span class="dash-ops-val">{{ profit_stats.revenue|money }}</span>
+				</div>
+				<div class="dash-ops-tile">
+					<span class="dash-ops-label"><i class="bi bi-cart-check text-secondary"></i> Coût des ventes</span>
+					<span class="dash-ops-val">{{ profit_stats.cost_of_goods|money }}</span>
+				</div>
+				<div class="dash-ops-tile success">
+					<span class="dash-ops-label"><i class="bi bi-graph-up text-success"></i> Bénéfice brut</span>
+					<span class="dash-ops-val text-success">{{ profit_stats.gross_profit|money }}</span>
+				</div>
+				<div class="dash-ops-tile danger">
+					<span class="dash-ops-label"><i class="bi bi-exclamation-circle text-danger"></i> Créances ouvertes</span>
+					<span class="dash-ops-val text-danger">{{ total_receivables|money }}</span>
+				</div>
+			</div>
 		</section>
 
-		<section id="dashboardTopDebtors" class="card p-3 fab-switch-panel" hidden>
-			<h5 class="dashboard-panel-title">Top débiteurs</h5>
-			<p class="dashboard-panel-subtitle">Clients avec les soldes ouverts les plus élevés.</p>
+		<section id="dashboardTopDebtors" class="card dash-panel fab-switch-panel" hidden>
+			<div class="dash-panel-head">
+				<div class="d-flex align-items-center gap-3">
+					<span class="dash-panel-icon red"><i class="bi bi-people-fill"></i></span>
+					<div>
+						<h5 class="dashboard-panel-title mb-0">Top débiteurs</h5>
+						<p class="dashboard-panel-subtitle mb-0">Clients avec les soldes ouverts les plus élevés.</p>
+					</div>
+				</div>
+				<a href="{{ url_for('contacts', type='client') }}" class="dash-panel-link">Contacts <i class="bi bi-arrow-right"></i></a>
+			</div>
 			{% if debt_by_client %}
-			<table class="table table-sm no-grid mb-0">
-				{% for d in debt_by_client[:6] %}
-				<tr>
-					<td><a href="{{ url_for('client_detail', client_id=d.id) }}" class="text-decoration-none">{{ d.name
-							}}</a></td>
-					<td class="text-danger fw-semibold text-end">{{ d.balance|money }}</td>
-				</tr>
-				{% endfor %}
-			</table>
+			{% set max_debt = (debt_by_client[0].balance|float) if (debt_by_client[0].balance|float) > 0 else 1 %}
+			<div class="table-responsive dash-table-wrap">
+				<table class="table table-hover align-middle no-grid mb-0 dash-table">
+					<thead>
+						<tr>
+							<th style="width:44px;">#</th>
+							<th>Client</th>
+							<th class="hide-mobile" style="width:32%;">Poids</th>
+							<th class="text-end">Solde dû</th>
+						</tr>
+					</thead>
+					<tbody>
+						{% for d in debt_by_client[:6] %}
+						{% set pct = ((d.balance|float) / max_debt * 100)|round(1) %}
+						<tr>
+							<td><span class="dash-rank {{ 'top' if loop.index <= 3 else '' }}">{{ loop.index }}</span></td>
+							<td>
+								<a href="{{ url_for('client_detail', client_id=d.id) }}" class="dash-entity-link">
+									{{ d.name }}
+								</a>
+							</td>
+							<td class="hide-mobile">
+								<div class="dash-meter">
+									<div class="dash-meter-fill danger" style="width:{{ [pct, 100]|min }}%;"></div>
+								</div>
+							</td>
+							<td class="text-end">
+								<span class="dash-amount text-danger">{{ d.balance|money }}</span>
+							</td>
+						</tr>
+						{% endfor %}
+					</tbody>
+				</table>
+			</div>
 			{% else %}
 			<div class="empty-state">
 				<i class="bi bi-check-circle empty-state-icon text-success" style="opacity: 0.5;"></i>
@@ -1246,19 +1287,52 @@
 			{% endif %}
 		</section>
 
-		<section id="dashboardLowStock" class="card p-3 fab-switch-panel" hidden>
-			<h5 class="dashboard-panel-title">Stocks faibles</h5>
-			<p class="dashboard-panel-subtitle">Matière première en dessous du seuil d'alerte.</p>
+		<section id="dashboardLowStock" class="card dash-panel fab-switch-panel" hidden>
+			<div class="dash-panel-head">
+				<div class="d-flex align-items-center gap-3">
+					<span class="dash-panel-icon amber"><i class="bi bi-exclamation-triangle-fill"></i></span>
+					<div>
+						<h5 class="dashboard-panel-title mb-0">Stocks faibles</h5>
+						<p class="dashboard-panel-subtitle mb-0">Matières premières en dessous du seuil d'alerte.</p>
+					</div>
+				</div>
+				<a href="{{ url_for('catalog') }}" class="dash-panel-link">Catalogue <i class="bi bi-arrow-right"></i></a>
+			</div>
 			{% if low_stock %}
-			<table class="table table-sm no-grid mb-0">
-				{% for item in low_stock[:6] %}
-				<tr>
-					<td>{{ item.name }}</td>
-					<td class="text-danger small text-end">{{ "%.2f"|format(item.stock_qty|float) }} {{ item.unit }}
-					</td>
-				</tr>
-				{% endfor %}
-			</table>
+			<div class="table-responsive dash-table-wrap">
+				<table class="table table-hover align-middle no-grid mb-0 dash-table">
+					<thead>
+						<tr>
+							<th>Article</th>
+							<th class="hide-mobile" style="width:26%;">Niveau</th>
+							<th class="text-end">Stock</th>
+							<th class="text-end hide-mobile">Seuil</th>
+							<th class="text-center" style="width:100px;">Statut</th>
+						</tr>
+					</thead>
+					<tbody>
+						{% for item in low_stock[:6] %}
+						{% set qty_f = item.stock_qty|float %}
+						{% set thr_f = (item.alert_threshold|float) if item.alert_threshold else 0 %}
+						{% set ratio = ((qty_f / thr_f * 100)|round(0)|int) if thr_f > 0 else 0 %}
+						{% set is_zero = qty_f <= 0 %}
+						<tr>
+							<td class="fw-semibold">{{ item.name }}</td>
+							<td class="hide-mobile">
+								<div class="dash-meter">
+									<div class="dash-meter-fill {{ 'danger' if is_zero or ratio < 40 else 'amber' }}" style="width:{{ [ratio, 100]|min if ratio > 0 else 0 }}%;"></div>
+								</div>
+							</td>
+							<td class="text-end num-cell {{ 'text-danger fw-bold' if is_zero else 'text-warning fw-semibold' }}">{{ "%.2f"|format(qty_f) }} {{ item.unit }}</td>
+							<td class="text-end text-muted small num-cell hide-mobile">{{ "%.2f"|format(thr_f) }} {{ item.unit }}</td>
+							<td class="text-center">
+								<span class="dash-pill {{ 'danger' if is_zero else 'amber' }}">{{ 'Rupture' if is_zero else 'Critique' }}</span>
+							</td>
+						</tr>
+						{% endfor %}
+					</tbody>
+				</table>
+			</div>
 			{% else %}
 			<div class="empty-state">
 				<i class="bi bi-box-seam empty-state-icon text-success" style="opacity: 0.5;"></i>
@@ -1268,32 +1342,45 @@
 			{% endif %}
 		</section>
 
-		<section id="dashboardRecentSales" class="card p-3 fab-switch-panel" hidden>
-			<h5 class="dashboard-panel-title">Ventes récentes</h5>
-			<p class="dashboard-panel-subtitle">Dernières ventes, produits finaux et matières premières confondues.</p>
+		<section id="dashboardRecentSales" class="card dash-panel fab-switch-panel" hidden>
+			<div class="dash-panel-head">
+				<div class="d-flex align-items-center gap-3">
+					<span class="dash-panel-icon blue"><i class="bi bi-receipt-cutoff"></i></span>
+					<div>
+						<h5 class="dashboard-panel-title mb-0">Ventes récentes</h5>
+						<p class="dashboard-panel-subtitle mb-0">Dernières ventes, produits finaux et matières premières confondues.</p>
+					</div>
+				</div>
+				<a href="{{ url_for('operations') }}" class="dash-panel-link">Opérations <i class="bi bi-arrow-right"></i></a>
+			</div>
 			{% if recent_sales %}
-			<div class="table-responsive">
-				<table class="table table-sm align-middle table-row-hover">
+			<div class="table-responsive dash-table-wrap">
+				<table class="table table-hover align-middle mb-0 dash-table">
 					<thead>
 						<tr>
 							<th>Date</th>
 							<th class="hide-mobile">Client</th>
 							<th>Article</th>
-							<th>Total</th>
-							<th>Reste</th>
-							<th class="hide-mobile">Bénéfice</th>
+							<th class="text-end">Total</th>
+							<th class="text-end">Reste</th>
+							<th class="text-end hide-mobile">Bénéfice</th>
 						</tr>
 					</thead>
 					<tbody>
 						{% for item in recent_sales %}
 						<tr>
-							<td class="text-muted small">{{ item.sale_date }}</td>
-							<td class="hide-mobile">{{ item.client_name }}</td>
+							<td class="text-muted small num-cell">{{ item.sale_date }}</td>
+							<td class="hide-mobile fw-medium">{{ item.client_name }}</td>
 							<td class="small">{{ item.item_name }}</td>
-							<td>{{ item.total|money }}</td>
-							<td class="{{ 'text-danger' if item.balance_due > 0 else 'text-muted' }}">{{
-								item.balance_due|money }}</td>
-							<td class="text-success small hide-mobile">{{ item.profit_amount|money }}</td>
+							<td class="text-end fw-semibold num-cell">{{ item.total|money }}</td>
+							<td class="text-end num-cell">
+								{% if item.balance_due > 0 %}
+								<span class="dash-pill danger">{{ item.balance_due|money }}</span>
+								{% else %}
+								<span class="dash-pill success">Payé</span>
+								{% endif %}
+							</td>
+							<td class="text-end text-success fw-semibold small num-cell hide-mobile">{{ item.profit_amount|money }}</td>
 						</tr>
 						{% endfor %}
 					</tbody>
@@ -1311,32 +1398,45 @@
 			{% endif %}
 		</section>
 
-		<section id="dashboardDailySummary" class="card p-3 fab-switch-panel" hidden>
-			<h5 class="dashboard-panel-title">Résumé journalier</h5>
-			<p class="dashboard-panel-subtitle">Synthèse quotidienne des ventes, paiements et bénéfices.</p>
+		<section id="dashboardDailySummary" class="card dash-panel fab-switch-panel" hidden>
+			<div class="dash-panel-head">
+				<div class="d-flex align-items-center gap-3">
+					<span class="dash-panel-icon green"><i class="bi bi-calendar-check-fill"></i></span>
+					<div>
+						<h5 class="dashboard-panel-title mb-0">Résumé journalier</h5>
+						<p class="dashboard-panel-subtitle mb-0">Synthèse quotidienne des ventes, paiements et bénéfices.</p>
+					</div>
+				</div>
+				<a href="{{ url_for('reports_dashboard') }}" class="dash-panel-link">Rapports <i class="bi bi-arrow-right"></i></a>
+			</div>
 			{% if sales_summary %}
-			<div class="table-responsive">
-				<table class="table table-sm align-middle">
+			<div class="table-responsive dash-table-wrap">
+				<table class="table table-hover align-middle mb-0 dash-table">
 					<thead>
 						<tr>
 							<th>Date</th>
-							<th>Ventes</th>
-							<th>Total</th>
-							<th class="hide-mobile">Payé</th>
-							<th>Reste</th>
-							<th class="hide-mobile">Bénéfice</th>
+							<th class="text-center">Ventes</th>
+							<th class="text-end">Total</th>
+							<th class="text-end hide-mobile">Payé</th>
+							<th class="text-end">Reste</th>
+							<th class="text-end hide-mobile">Bénéfice</th>
 						</tr>
 					</thead>
 					<tbody>
 						{% for r in sales_summary %}
 						<tr>
-							<td class="text-muted small">{{ r.sale_date }}</td>
-							<td class="fw-bold">{{ r.nb_sales }}</td>
-							<td>{{ r.total_sales|money }}</td>
-							<td class="hide-mobile">{{ r.total_paid|money }}</td>
-							<td class="{{ 'text-danger' if r.total_due > 0 else 'text-muted' }}">{{ r.total_due|money }}
+							<td class="text-muted small num-cell">{{ r.sale_date }}</td>
+							<td class="text-center"><span class="dash-pill neutral">{{ r.nb_sales }}</span></td>
+							<td class="text-end fw-semibold num-cell">{{ r.total_sales|money }}</td>
+							<td class="text-end num-cell hide-mobile">{{ r.total_paid|money }}</td>
+							<td class="text-end num-cell">
+								{% if r.total_due > 0 %}
+								<span class="dash-pill danger">{{ r.total_due|money }}</span>
+								{% else %}
+								<span class="dash-pill success">Soldé</span>
+								{% endif %}
 							</td>
-							<td class="text-success hide-mobile">{{ r.total_profit|money }}</td>
+							<td class="text-end text-success fw-semibold num-cell hide-mobile">{{ r.total_profit|money }}</td>
 						</tr>
 						{% endfor %}
 					</tbody>
@@ -1354,32 +1454,35 @@
 		<section id="dashboardStock" class="fab-switch-panel" hidden>
 			<div class="row g-3">
 				<div class="col-lg-6">
-					<div class="card p-3 h-100">
-						<h5 class="dashboard-panel-title">Matières premières</h5>
-						<p class="dashboard-panel-subtitle">État du stock, autonomie estimée et coût moyen.</p>
+					<div class="card dash-panel h-100">
+						<div class="dash-panel-head">
+							<div class="d-flex align-items-center gap-3">
+								<span class="dash-panel-icon amber"><i class="bi bi-box-seam-fill"></i></span>
+								<div>
+									<h5 class="dashboard-panel-title mb-0">Matières premières</h5>
+									<p class="dashboard-panel-subtitle mb-0">État du stock, autonomie estimée et coût moyen.</p>
+								</div>
+							</div>
+							<a href="{{ url_for('catalog', kind='raw') }}" class="dash-panel-link">Voir <i class="bi bi-arrow-right"></i></a>
+						</div>
 						{% if stock_materials %}
-						<div class="table-responsive">
-							<table class="table table-sm align-middle">
+						<div class="table-responsive dash-table-wrap">
+							<table class="table table-hover align-middle mb-0 dash-table">
 								<thead>
 									<tr>
 										<th>Nom</th>
-										<th>Stock</th>
-										<th>Jours</th>
-										<th>Coût</th>
+										<th class="text-end">Stock</th>
+										<th class="text-center">Jours</th>
+										<th class="text-end">Coût</th>
 									</tr>
 								</thead>
 								<tbody>
 									{% for s in stock_materials %}
 									<tr>
-										<td>{{ s.name }}</td>
-										<td
-											class="{{ 'text-danger fw-bold' if s.stock_qty <= s.alert_threshold else '' }}">
-											{{ "%.2f"|format(s.stock_qty|float) }} {{ s.unit }}</td>
-										<td>{% if s.days_left is not none %}<span
-												class="badge {{ 'bg-danger' if s.days_left < 7 else ('bg-warning text-dark' if s.days_left < 15 else 'bg-success') }} small">{{
-												s.days_left }}j</span>{% else %}<span
-												class="text-muted small">-</span>{% endif %}</td>
-										<td class="small text-muted">{{ s.avg_cost|money }}</td>
+										<td class="fw-medium">{{ s.name }}</td>
+										<td class="text-end num-cell {{ 'text-danger fw-bold' if s.stock_qty <= s.alert_threshold else '' }}">{{ "%.2f"|format(s.stock_qty|float) }} {{ s.unit }}</td>
+										<td class="text-center">{% if s.days_left is not none %}<span class="dash-pill {{ 'danger' if s.days_left < 7 else ('amber' if s.days_left < 15 else 'success') }}">{{ s.days_left }}j</span>{% else %}<span class="text-muted small">-</span>{% endif %}</td>
+										<td class="text-end small text-muted num-cell">{{ s.avg_cost|money }}</td>
 									</tr>
 									{% endfor %}
 								</tbody>
@@ -1395,28 +1498,35 @@
 					</div>
 				</div>
 				<div class="col-lg-6">
-					<div class="card p-3 h-100">
-						<h5 class="dashboard-panel-title">Produits finaux</h5>
-						<p class="dashboard-panel-subtitle">Niveaux de stock, prix de revient et prix de vente.</p>
+					<div class="card dash-panel h-100">
+						<div class="dash-panel-head">
+							<div class="d-flex align-items-center gap-3">
+								<span class="dash-panel-icon green"><i class="bi bi-bag-check-fill"></i></span>
+								<div>
+									<h5 class="dashboard-panel-title mb-0">Produits finaux</h5>
+									<p class="dashboard-panel-subtitle mb-0">Niveaux de stock, prix de revient et prix de vente.</p>
+								</div>
+							</div>
+							<a href="{{ url_for('catalog', kind='finished') }}" class="dash-panel-link">Voir <i class="bi bi-arrow-right"></i></a>
+						</div>
 						{% if stock_products %}
-						<div class="table-responsive">
-							<table class="table table-sm align-middle no-grid">
+						<div class="table-responsive dash-table-wrap">
+							<table class="table table-hover align-middle no-grid mb-0 dash-table">
 								<thead>
 									<tr>
 										<th>Nom</th>
-										<th>Stock</th>
-										<th>Revient</th>
-										<th>Vente</th>
+										<th class="text-end">Stock</th>
+										<th class="text-end">Revient</th>
+										<th class="text-end">Vente</th>
 									</tr>
 								</thead>
 								<tbody>
 									{% for s in stock_products %}
 									<tr>
-										<td>{{ s.name }}</td>
-										<td class="{{ 'text-danger fw-bold' if s.stock_qty <= 0 else '' }}">{{
-											"%.2f"|format(s.stock_qty|float) }} {{ s.default_unit }}</td>
-										<td class="small text-muted">{{ s.avg_cost|money }}</td>
-										<td class="small">{{ s.sale_price|money }}</td>
+										<td class="fw-medium">{{ s.name }}</td>
+										<td class="text-end num-cell {{ 'text-danger fw-bold' if s.stock_qty <= 0 else '' }}">{{ "%.2f"|format(s.stock_qty|float) }} {{ s.default_unit }}</td>
+										<td class="text-end small text-muted num-cell">{{ s.avg_cost|money }}</td>
+										<td class="text-end small fw-semibold num-cell">{{ s.sale_price|money }}</td>
 									</tr>
 									{% endfor %}
 								</tbody>
