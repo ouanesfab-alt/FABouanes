@@ -60,8 +60,13 @@ dev = [
 testpaths = [
   "tests",
 ]
-addopts = "-ra -q"
+addopts = "-ra -q --strict-markers --strict-config"
 asyncio_mode = "strict"
+markers = [
+  "unit: tests unitaires rapides sans dépendances externes",
+  "integration: tests d'intégration PostgreSQL / FastAPI",
+  "slow: tests lents ou complets",
+]
 filterwarnings = [
   # SQLite retourne des types primitifs (str, float, int) au lieu de date/Decimal/bool.
 

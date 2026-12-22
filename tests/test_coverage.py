@@ -509,49 +509,37 @@ class TestConfig:
         url = settings.database_url
         assert url.startswith("postgresql://") or url.startswith("postgres://")
 
-    def test_worker_count_default(self):
+    def test_worker_count_default(self, monkeypatch):
         from app.core.config import configured_worker_count
         for var in ("FAB_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS", "GUNICORN_WORKERS"):
-            os.environ.pop(var, None)
+            monkeypatch.delenv(var, raising=False)
         assert configured_worker_count() >= 1
 
-    def test_worker_count_env(self):
+    def test_worker_count_env(self, monkeypatch):
         from app.core.config import configured_worker_count
-        os.environ["FAB_WORKERS"] = "4"
-        count = configured_worker_count()
-        os.environ.pop("FAB_WORKERS")
-        assert count == 4
+        monkeypatch.setenv("FAB_WORKERS", "4")
+        assert configured_worker_count() == 4
 
-    def test_worker_count_invalid_fallback(self):
+    def test_worker_count_invalid_fallback(self, monkeypatch):
         from app.core.config import configured_worker_count
-        os.environ["FAB_WORKERS"] = "bad"
+        monkeypatch.setenv("FAB_WORKERS", "bad")
         for v in ("WEB_CONCURRENCY", "UVICORN_WORKERS", "GUNICORN_WORKERS"):
-            os.environ.pop(v, None)
-        count = configured_worker_count()
-        os.environ.pop("FAB_WORKERS")
-        assert count >= 1
+            monkeypatch.delenv(v, raising=False)
+        assert configured_worker_count() >= 1
 
-    def test_database_url_not_postgres_raises(self):
+    def test_database_url_not_postgres_raises(self, monkeypatch):
         from app.core.config import Settings
-        old = os.environ.get("DATABASE_URL")
-        os.environ["DATABASE_URL"] = "sqlite:///test.db"
-        try:
-            s = Settings()
-            with pytest.raises(RuntimeError, match="PostgreSQL"):
-                _ = s.database_url
-        finally:
-            if old: os.environ["DATABASE_URL"] = old
-            else: os.environ.pop("DATABASE_URL", None)
+        monkeypatch.setenv("DATABASE_URL", "sqlite:///test.db")
+        s = Settings()
+        with pytest.raises(RuntimeError, match="PostgreSQL"):
+            _ = s.database_url
 
-    def test_database_url_empty_raises(self):
+    def test_database_url_empty_raises(self, monkeypatch):
         from app.core.config import Settings
-        old = os.environ.pop("DATABASE_URL", None)
-        try:
-            s = Settings()
-            with pytest.raises(RuntimeError, match="DATABASE_URL"):
-                _ = s.database_url
-        finally:
-            if old: os.environ["DATABASE_URL"] = old
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        s = Settings()
+        with pytest.raises(RuntimeError, match="DATABASE_URL"):
+            _ = s.database_url
 
     def test_debug_property(self):
         from app.core.config import Settings
@@ -807,8 +795,8 @@ class TestRequestState:
 
     def teardown_method(self):
         from app.core.request_state import _request_state
-        try: _request_state.reset(self._tok)
-        except Exception: pass
+        if self._tok is not None:
+            _request_state.reset(self._tok)
 
     def test_push_and_get(self):
         from app.core.request_state import push_request_state, get_request_state

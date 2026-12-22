@@ -7,7 +7,13 @@ import pytest
 from datetime import date
 from unittest.mock import patch
 
-from tests.test_services_coverage import client, MockAsyncSession
+from tests.test_services_coverage import client, MockAsyncSession, mocked_app_context
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _isolate_expense_mocks():
+    with mocked_app_context():
+        yield
 from app.core.models import Expense
 from app.modules.expenses.repository import (
     get_all_expenses,

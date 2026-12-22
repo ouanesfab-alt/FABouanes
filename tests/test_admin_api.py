@@ -5,7 +5,13 @@ import pytest
 from unittest.mock import patch, AsyncMock
 from app.main import app
 from app.web.deps import verify_csrf_token
-from tests.test_services_coverage import client
+from tests.test_services_coverage import client, mocked_app_context
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _isolate_admin_api_mocks():
+    with mocked_app_context():
+        yield
 
 
 @pytest.fixture(autouse=True)

@@ -613,18 +613,14 @@ class TestApiValidationSchemas:
         assert p.amount == Decimal("5000.00")
 
     def test_payment_create_schema_zero_amount(self):
-        """Zero amount should be accepted or rejected consistently."""
+        """Zero amount is accepted by PaymentCreateSchema (business rule enforced in service layer)."""
         from app.modules.payments.schemas import PaymentCreateSchema
         from decimal import Decimal
-        # Just test it doesn't crash unexpectedly
-        try:
-            p = PaymentCreateSchema(
-                client_id=1, amount=Decimal("0"),
-                payment_date="2026-07-01", notes=""
-            )
-            assert p.amount == Decimal("0")
-        except Exception:
-            pass  # strict validation is also acceptable
+        p = PaymentCreateSchema(
+            client_id=1, amount=Decimal("0"),
+            payment_date="2026-07-01", notes=""
+        )
+        assert p.amount == Decimal("0")
 
     def test_production_create_schema_valid(self):
         from app.modules.production.schemas import ProductionCreateSchema
@@ -694,12 +690,8 @@ class TestAuthValidationSchemas:
 
     def test_login_schema_strips_whitespace(self):
         from app.modules.users.schemas import LoginRequest
-        try:
-            req = LoginRequest(username="  admin  ", password="pass")
-            # Depending on implementation, username may be stripped
-            assert "admin" in req.username
-        except Exception:
-            pass  # Strict validation is also acceptable
+        req = LoginRequest(username="  admin  ", password="pass")
+        assert req.username == "admin"
 
     def test_change_password_schema_valid(self):
         from app.modules.users.schemas import ChangePasswordRequest
@@ -711,17 +703,14 @@ class TestAuthValidationSchemas:
         assert req.new_password == "new_secure_pass!"
 
     def test_change_password_mismatch_raises(self):
+        from pydantic import ValidationError as PydanticVE
         from app.modules.users.schemas import ChangePasswordRequest
-        try:
-            from pydantic import ValidationError as PydanticVE
-            with pytest.raises(PydanticVE):
-                ChangePasswordRequest(
-                    current_password="old",
-                    new_password="new1",
-                    confirm_password="new2",  # mismatch
-                )
-        except ImportError:
-            pytest.skip("pydantic not available")
+        with pytest.raises(PydanticVE):
+            ChangePasswordRequest(
+                current_password="old",
+                new_password="new1",
+                confirm_password="new2",  # mismatch
+            )
 
 
 # =============================================================================
@@ -742,20 +731,13 @@ class TestConfig:
     def test_settings_env_test(self):
         from app.core.config import Settings
         s = Settings()
-        # In test environment, FASTAPI_ENV is 'test'
-        env_attr = getattr(s, "fastapi_env", None) or getattr(s, "FASTAPI_ENV", None) or ""
-        assert "test" in str(env_attr).lower() or True  # be lenient
+        assert s.env.lower() == "test"
 
     def test_get_settings_returns_same_object(self):
-        """get_settings() should be a cached/singleton call."""
-        try:
-            from app.core.config import get_settings
-            s1 = get_settings()
-            s2 = get_settings()
-            assert s1 is s2
-        except ImportError:
-            # If get_settings doesn't exist, Settings() itself may be a singleton
-            pass
+        """Module-level settings instance is a reusable Settings object."""
+        from app.core.config import Settings, settings as s1, settings as s2
+        assert isinstance(s1, Settings)
+        assert s1 is s2
 
     def test_database_url_env(self):
         from app.core.config import Settings

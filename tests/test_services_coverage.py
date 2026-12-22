@@ -85,8 +85,9 @@ mock_redis.__version__ = "5.0.1"
 mock_redis.asyncio = MagicMock()
 mock_redis.asyncio.from_url.return_value = MockAsyncRedis()
 
-sys.modules["redis"] = mock_redis
-sys.modules["redis.asyncio"] = mock_redis.asyncio
+# Keep original redis entries to avoid leaking mocks outside this module
+_ORIG_REDIS = sys.modules.get("redis")
+_ORIG_REDIS_ASYNC = sys.modules.get("redis.asyncio")
 
 # ── 2. Variables d'environnement de test ─────────────────────────────────────
 os.environ.setdefault("SECRET_KEY", "test-secret-key-services-coverage")
@@ -452,15 +453,8 @@ class MockDBConnection:
 
 mock_conn = MockDBConnection()
 
-# ── 4. Patchs des modules de base de données ─────────────────────────────────
+# ── 4. Patchs des modules de base de données (appliqués via fixture scopée) ──
 import app.core.database
-app.core.database.db_manager.connect_database = MagicMock(return_value=mock_conn)
-app.core.database.pool_manager.connect_database = MagicMock(return_value=mock_conn)
-
-import app.core.database
-app.core.database.bootstrap_and_migrate = MagicMock()
-app.core.database.healthcheck = MagicMock(return_value=True)
-app.core.database.run_alembic_upgrade = MagicMock()
 
 # ── 5. Patching de la session SQLAlchemy ORM pour les modules ────────────────
 from app.core.models import FinishedProduct, RawMaterial, Client, User, UserBadge, Sale, RawSale, Payment, ProductionBatch, SavedRecipe, Expense, StockAlert, Purchase
@@ -711,6 +705,8 @@ class MockAsyncSession:
             async def __aenter__(self): return self
             async def __aexit__(self, exc_type, exc_val, exc_tb): pass
         return MockTransaction()
+    def begin_nested(self):
+        return self.begin()
     async def execute(self, statement, *args, **kwargs):
         return MockResult(str(statement))
     async def scalar(self, statement, *args, **kwargs):
@@ -736,7 +732,6 @@ async def override_get_async_session():
     yield MockAsyncSession()
 
 import app.core.async_db
-app.core.async_db.get_async_sessionmaker = MagicMock(return_value=MockAsyncSession)
 
 # Import all API and Web routes before patching so that they are in sys.modules
 import app.main
@@ -764,31 +759,11 @@ import app.modules.admin.manual_web
 import app.modules.expenses.web
 import app.api.v1.expenses
 
-# ── 6. Mock de l'authentification et CSRF pour le TestClient ─────────────────
+# ── 6. Mock de l'authentification et CSRF pour le TestClient (isolé au module) ─
 mock_user = {"id": 1, "username": "admin", "role": "admin", "is_active": 1}
 
 async def async_noop(*args, **kwargs):
     pass
-
-# Apply patches dynamically to all imported app modules in sys.modules
-for name, module in list(sys.modules.items()):
-    if name.startswith("app.") or name == "app":
-        if hasattr(module, "require_api_user"):
-            setattr(module, "require_api_user", MagicMock(return_value=mock_user))
-        if hasattr(module, "load_user_from_session"):
-            setattr(module, "load_user_from_session", MagicMock(return_value=mock_user))
-        if hasattr(module, "get_current_user"):
-            setattr(module, "get_current_user", MagicMock(return_value=mock_user))
-        if hasattr(module, "require_user"):
-            setattr(module, "require_user", MagicMock(return_value=None))
-        if hasattr(module, "require_permission") and name != "app.core.permissions":
-            setattr(module, "require_permission", MagicMock(return_value=None))
-        if hasattr(module, "ensure_csrf_token"):
-            setattr(module, "ensure_csrf_token", MagicMock(return_value=None))
-        if hasattr(module, "csrf_protect"):
-            setattr(module, "csrf_protect", async_noop)
-        if hasattr(module, "get_async_sessionmaker"):
-            setattr(module, "get_async_sessionmaker", MagicMock(return_value=MockAsyncSession))
 
 # ── 7. Initialisation de l'application FastAPI ──────────────────────────────
 import pytest
@@ -798,12 +773,84 @@ from app.main import app
 from app.core.jwt_auth import get_current_user_id
 from app.web.deps import verify_csrf_token, get_current_user
 
-app.dependency_overrides[get_async_session] = override_get_async_session
-app.dependency_overrides[verify_csrf_token] = lambda: None
-app.dependency_overrides[get_current_user_id] = lambda: 1
-app.dependency_overrides[get_current_user] = lambda req=None: {"id": 1, "username": "admin", "role": "admin"}
-
 client = TestClient(app)
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def mocked_app_context():
+    """Apply all DB/auth/CSRF/Redis mocks for the duration of a test module and restore everything on exit."""
+    import app.core.async_db as async_db_mod
+    import app.core.database as db_mod
+
+    saved_attrs: list[tuple[object, str, object]] = []
+
+    def _set_attr(target: object, attr: str, value: object) -> None:
+        saved_attrs.append((target, attr, getattr(target, attr)))
+        setattr(target, attr, value)
+
+    # Redis sys.modules
+    sys.modules["redis"] = mock_redis
+    sys.modules["redis.asyncio"] = mock_redis.asyncio
+
+    # Core DB mocks
+    _set_attr(db_mod.db_manager, "connect_database", MagicMock(return_value=mock_conn))
+    _set_attr(db_mod.pool_manager, "connect_database", MagicMock(return_value=mock_conn))
+    _set_attr(db_mod, "bootstrap_and_migrate", MagicMock())
+    _set_attr(db_mod, "healthcheck", MagicMock(return_value=True))
+    _set_attr(db_mod, "run_alembic_upgrade", MagicMock())
+    _set_attr(async_db_mod, "get_async_sessionmaker", MagicMock(return_value=MockAsyncSession))
+
+    # Auth/CSRF/sessionmaker mocks across imported app modules
+    for name, module in list(sys.modules.items()):
+        if not (name.startswith("app.") or name == "app"):
+            continue
+        if hasattr(module, "require_api_user"):
+            _set_attr(module, "require_api_user", MagicMock(return_value=mock_user))
+        if hasattr(module, "load_user_from_session"):
+            _set_attr(module, "load_user_from_session", MagicMock(return_value=mock_user))
+        if hasattr(module, "get_current_user"):
+            _set_attr(module, "get_current_user", MagicMock(return_value=mock_user))
+        if hasattr(module, "require_user"):
+            _set_attr(module, "require_user", MagicMock(return_value=None))
+        if hasattr(module, "require_permission") and name != "app.core.permissions":
+            _set_attr(module, "require_permission", MagicMock(return_value=None))
+        if hasattr(module, "ensure_csrf_token"):
+            _set_attr(module, "ensure_csrf_token", MagicMock(return_value=None))
+        if hasattr(module, "csrf_protect"):
+            _set_attr(module, "csrf_protect", async_noop)
+        if hasattr(module, "get_async_sessionmaker"):
+            _set_attr(module, "get_async_sessionmaker", MagicMock(return_value=MockAsyncSession))
+
+    saved_overrides = dict(app.dependency_overrides)
+    app.dependency_overrides[get_async_session] = override_get_async_session
+    app.dependency_overrides[verify_csrf_token] = lambda: None
+    app.dependency_overrides[get_current_user_id] = lambda: 1
+    app.dependency_overrides[get_current_user] = lambda req=None: {"id": 1, "username": "admin", "role": "admin"}
+
+    try:
+        yield
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(saved_overrides)
+        for target, attr, orig in reversed(saved_attrs):
+            setattr(target, attr, orig)
+        if _ORIG_REDIS is None:
+            sys.modules.pop("redis", None)
+        else:
+            sys.modules["redis"] = _ORIG_REDIS
+        if _ORIG_REDIS_ASYNC is None:
+            sys.modules.pop("redis.asyncio", None)
+        else:
+            sys.modules["redis.asyncio"] = _ORIG_REDIS_ASYNC
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _isolate_services_mocks():
+    with mocked_app_context():
+        yield
 
 class TestHTTPRoutes:
     def test_health_check(self):
