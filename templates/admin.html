@@ -42,7 +42,7 @@
               <div class="small text-muted mt-1">Ajouter un compte interne et définir son rôle.</div>
             </div>
           </div>
-          <form id="createUserForm" class="row g-2">
+          <form id="createUserForm" class="row g-2" data-no-spinner="true">
             <div class="col-12">
               <label for="usernameInput" class="form-label mb-1">Nom d'utilisateur</label>
               <input name="username" id="usernameInput" class="form-control" placeholder="ex: amine" required autocomplete="off">
@@ -121,7 +121,7 @@
             </div>
           </div>
           
-          <form id="sabrinaSettingsForm" class="d-flex flex-column gap-3">
+          <form id="sabrinaSettingsForm" class="d-flex flex-column gap-3" data-no-spinner="true">
             <!-- Mode de fonctionnement -->
             <div>
               <label class="form-label fw-bold mb-2">Mode de fonctionnement</label>
@@ -294,7 +294,7 @@
             </div>
           </div>
 
-          <form id="backupSettingsForm" class="row g-2">
+          <form id="backupSettingsForm" class="row g-2" data-no-spinner="true">
             <div class="col-12">
               <label for="gdriveDirInput" class="form-label mb-1">Chemin Google Drive Desktop local</label>
               <input name="gdrive_backup_dir" id="gdriveDirInput" class="form-control form-control-sm" placeholder="ex: C:\Users\massi\Google Drive\DossierPartage">

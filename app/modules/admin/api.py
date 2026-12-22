@@ -80,9 +80,9 @@ async def api_create_user(request: Request, db: AsyncSession = Depends(get_async
         logger.warning("api_create_user invalid JSON: %s", exc)
         raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
 
-    username = data.get("username", "").strip()
-    password = data.get("password", "").strip()
-    role = data.get("role", "operator").strip()
+    username = str(data.get("username") or "").strip()
+    password = str(data.get("password") or "").strip()
+    role = str(data.get("role") or "operator").strip()
 
     if not username or not password:
         return APIResponse.error(message="Nom d'utilisateur et mot de passe requis.")
@@ -102,9 +102,9 @@ async def api_update_user(request: Request, user_id: int, db: AsyncSession = Dep
         logger.warning("api_update_user invalid JSON: %s", exc)
         raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
 
-    role = data.get("role", "operator").strip()
+    role = str(data.get("role") or "operator").strip()
     is_active = bool(data.get("is_active", True))
-    new_password = data.get("new_password", "").strip()
+    new_password = str(data.get("new_password") or "").strip()
 
     return await update_user_account(user_id, role, is_active, new_password, db=db)
 
@@ -166,7 +166,7 @@ async def api_get_backups(request: Request, db: AsyncSession = Depends(get_async
 @router.get("/backups/list")
 async def api_list_backups(request: Request):
     enforce_permission(request, PERMISSION_SETTINGS_MANAGE)
-    items = list_restore_backups()
+    items = await asyncio.to_thread(list_restore_backups)
     result = []
     for item in items:
         path = resolve_backup_path(item["value"])
@@ -204,6 +204,7 @@ async def api_upload_and_restore_backup(request: Request, file: UploadFile = Fil
     max_upload_bytes = 50 * 1024 * 1024  # 50 MB hard cap
     buf = bytearray()
     try:
+        LOCAL_BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         while chunk := await file.read(1024 * 1024):
             buf.extend(chunk)
             if len(buf) > max_upload_bytes:
@@ -232,7 +233,7 @@ async def api_restore_backup(request: Request):
         logger.warning("api_restore_backup invalid JSON: %s", exc)
         raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
 
-    backup_name = data.get("backup_name", "").strip()
+    backup_name = str(data.get("backup_name") or "").strip()
     if not backup_name:
         return {"ok": False, "message": "Nom du fichier de sauvegarde requis."}
 
@@ -289,9 +290,9 @@ async def api_save_sabrina_settings(request: Request):
         logger.warning("api_save_sabrina_settings invalid JSON: %s", exc)
         raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
 
-    api_key = data.get("gemini_api_key", "").strip()
-    selected_model = data.get("gemini_model", "").strip()
-    chat_mode = data.get("chat_mode", "").strip()
+    api_key = str(data.get("gemini_api_key") or "").strip()
+    selected_model = str(data.get("gemini_model") or "").strip()
+    chat_mode = str(data.get("chat_mode") or "").strip()
 
     if chat_mode == "local":
         db_manager.set_setting("gemini_model", "local")
@@ -337,5 +338,5 @@ async def api_get_system_status(request: Request, db: AsyncSession = Depends(get
 @router.post("/maintenance")
 async def api_run_maintenance(request: Request):
     enforce_permission(request, PERMISSION_SETTINGS_MANAGE)
-    result = run_database_maintenance()
+    result = await asyncio.to_thread(run_database_maintenance)
     return result

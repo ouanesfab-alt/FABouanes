@@ -253,6 +253,7 @@ class SaleRepository(AsyncRepository[Sale]):
             select(Payment.id, Payment.sale_id, Payment.raw_sale_id, Payment.allocation_meta)
             .where(Payment.client_id == client_id)
             .where(Payment.payment_type == "versement")
+            .where(Payment.is_initial_payment.is_(False))
         )
         result = await self.session.execute(stmt)
         payments = [dict(row._mapping) for row in result.fetchall()]

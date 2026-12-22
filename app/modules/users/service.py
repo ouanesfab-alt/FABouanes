@@ -70,15 +70,16 @@ async def attempt_login(username: str, password: str, request: Request | None = 
 
         locked_until = user.get("locked_until")
         if locked_until:
+            from datetime import timezone
+
             if isinstance(locked_until, str):
                 try:
                     locked_until = datetime.fromisoformat(locked_until)
                 except Exception:
                     locked_until = None
             if isinstance(locked_until, datetime):
-                if locked_until.tzinfo is not None:
-                    locked_until = locked_until.replace(tzinfo=None)
-                if locked_until > datetime.now():
+                now_cmp = datetime.now(timezone.utc) if locked_until.tzinfo is not None else datetime.now()
+                if locked_until > now_cmp:
                     audit_event(
                         action="account_lockout",
                         entity_type="user",
@@ -163,7 +164,7 @@ async def change_user_password(user_id: int, current_password: str, new_password
     if (new_password or "") != (confirm_password or ""):
         return {"ok": False, "message": "La confirmation du mot de passe ne correspond pas."}
     before = {"must_change_password": int(user["must_change_password"] or 0)}
-    await update_password(user_id, generate_password_hash(new_password), 0)
+    await update_password(user_id, generate_password_hash(new_password), False)
 
     try:
         await execute_sql_async(

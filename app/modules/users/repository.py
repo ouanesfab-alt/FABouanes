@@ -102,7 +102,7 @@ async def _update_password_impl(
         .where(User.id == user_id)
         .values(
             password_hash=password_hash,
-            must_change_password=must_change_password,
+            must_change_password=bool(must_change_password),
             last_password_change_at=func.current_timestamp(),
         )
     )
