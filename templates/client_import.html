@@ -163,20 +163,20 @@
     <div class="col-lg-5">
       <div class="mac-card">
         <div class="mac-card-title"><i class="bi bi-cloud-arrow-up"></i> Téléverser les fichiers</div>
-        <form method="post" enctype="multipart/form-data" id="importForm">
+        <form method="post" enctype="multipart/form-data" id="importForm" data-no-spinner="true" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <div class="mac-upload-zone mb-3" id="uploadZone">
+          <div class="mac-upload-zone mb-3" id="uploadZone" role="button" tabindex="0" aria-label="Sélectionner des fichiers Excel">
             <div class="mac-upload-icon"><i class="bi bi-folder2-open"></i></div>
             <div class="mac-upload-text">Glisser-déposer ou cliquer pour sélectionner</div>
-            <div class="mac-upload-hint">Fichiers .xlsx — un fichier par client</div>
-            <input type="file" name="excel_files" id="fileInput" accept=".xlsx,.xlsm" multiple required style="display:none">
+            <div class="mac-upload-hint">Fichiers .xlsx ou .xlsm — un fichier par client</div>
+            <input type="file" name="excel_files" id="fileInput" accept=".xlsx,.xlsm" multiple style="display:none">
           </div>
           <div id="fileLabel" class="small text-muted mb-3" style="display:none;"></div>
           <div class="d-grid gap-2">
-            <button type="submit" name="action" value="preview" class="btn btn-outline-dark">
+            <button type="submit" name="action" value="preview" id="btnPreviewImport" class="btn btn-outline-dark">
               <i class="bi bi-eye me-1"></i>Prévisualiser
             </button>
-            <button type="submit" name="action" value="import" class="btn btn-dark">
+            <button type="submit" name="action" value="import" id="btnDirectImport" class="btn btn-dark">
               <i class="bi bi-database-up me-1"></i>Importer directement
             </button>
           </div>
@@ -256,9 +256,13 @@
                         </span>
                       </td>
                       <td class="text-center">
+                        {% if preview.token %}
                         <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-bold btn-view-client" data-token="{{ preview.token }}" data-index="{{ loop.index0 }}">
                           <i class="bi bi-eye me-1"></i>Voir
                         </button>
+                        {% else %}
+                        <span class="text-muted small" title="Corrigez les erreurs ou doublons pour prévisualiser">—</span>
+                        {% endif %}
                       </td>
                     </tr>
                   {% endfor %}
@@ -395,51 +399,137 @@
 
 {% block scripts %}
 <script nonce="{{ csp_nonce }}">
-  // Drag & drop and click support
+(() => {
+  'use strict';
+
   const zone = document.getElementById('uploadZone');
   const fileInput = document.getElementById('fileInput');
-  if (zone && fileInput) {
-    zone.addEventListener('click', e => {
-      if (e.target !== fileInput) fileInput.click();
-    });
-    fileInput.addEventListener('change', () => updateFileLabel(fileInput));
-    zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
-    zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
-    zone.addEventListener('drop', e => {
-      e.preventDefault(); zone.classList.remove('dragover');
-      fileInput.files = e.dataTransfer.files;
-      updateFileLabel(fileInput);
-    });
+  const importForm = document.getElementById('importForm');
+  const fileLabel = document.getElementById('fileLabel');
+  const fallbackCsrf = '{{ csrf_token }}';
+
+  function getCsrfToken() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return (meta && meta.getAttribute('content')) || fallbackCsrf || '';
   }
-  function updateFileLabel(input) {
-    const label = document.getElementById('fileLabel');
-    if (input.files.length > 0) {
-      label.style.display = 'block';
-      label.innerHTML = '<i class="bi bi-check-circle text-success me-1"></i>' + input.files.length + ' fichier(s) sélectionné(s)';
+
+  function notify(msg, type = 'warning') {
+    if (typeof window.showToast === 'function') {
+      window.showToast(msg, type);
+    } else {
+      console.warn('[Import]', msg);
     }
   }
 
-  // Open single client iframe preview
-  function openClientPreview(token, index) {
-    const iframe = document.getElementById('previewClientIframe');
-    iframe.src = '/contacts/clients/import/preview-client?token=' + encodeURIComponent(token) + '&index=' + encodeURIComponent(index);
-    const modal = new bootstrap.Modal(document.getElementById('previewClientModal'));
-    modal.show();
+  function getModalInstance(el) {
+    if (!el || !window.bootstrap || !window.bootstrap.Modal) return null;
+    return window.bootstrap.Modal.getOrCreateInstance(el);
   }
 
-  // Windows Copy-Paste Style Modal variables
+  function resetCancelButton() {
+    const cancelBtn = document.getElementById('progressCancelBtn');
+    if (!cancelBtn) return;
+    cancelBtn.dataset.armed = '0';
+    cancelBtn.innerHTML = '<i class="bi bi-x-circle-fill"></i> Annuler';
+    cancelBtn.classList.remove('btn-danger');
+    cancelBtn.classList.add('btn-outline-danger');
+  }
+
+  function isValidExcelFile(file) {
+    const name = String(file?.name || '').toLowerCase();
+    return name.endsWith('.xlsx') || name.endsWith('.xlsm');
+  }
+
+  function updateFileLabel(input) {
+    if (!fileLabel) return;
+    const files = Array.from(input?.files || []);
+    if (files.length === 0) {
+      fileLabel.style.display = 'none';
+      fileLabel.innerHTML = '';
+      return;
+    }
+    const previewNames = files.slice(0, 3).map(f => {
+      const span = document.createElement('span');
+      span.textContent = f.name;
+      return span.innerHTML;
+    }).join(', ');
+    const more = files.length > 3 ? ` (+${files.length - 3})` : '';
+    fileLabel.style.display = 'block';
+    fileLabel.innerHTML =
+      '<div class="d-flex align-items-center justify-content-between gap-2">' +
+      `<span><i class="bi bi-check-circle text-success me-1"></i><strong>${files.length}</strong> fichier(s) : ${previewNames}${more}</span>` +
+      '<button type="button" class="btn btn-link btn-sm text-danger p-0 text-decoration-none flex-shrink-0" id="btnClearFiles">Effacer</button>' +
+      '</div>';
+    fileLabel.querySelector('#btnClearFiles')?.addEventListener('click', () => {
+      if (fileInput) fileInput.value = '';
+      updateFileLabel(fileInput);
+    });
+    zone?.classList.remove('border-danger');
+  }
+
+  function assignFilesToInput(fileList) {
+    if (!fileInput) return;
+    const valid = Array.from(fileList || []).filter(isValidExcelFile);
+    const rejected = Array.from(fileList || []).length - valid.length;
+    if (rejected > 0) {
+      notify(`${rejected} fichier(s) ignoré(s) : seuls les formats .xlsx et .xlsm sont acceptés.`, 'warning');
+    }
+    if (valid.length === 0) return;
+    try {
+      const dt = new DataTransfer();
+      valid.forEach(f => dt.items.add(f));
+      fileInput.files = dt.files;
+    } catch (_err) {
+      try { fileInput.files = fileList; } catch (_e) {}
+    }
+    updateFileLabel(fileInput);
+  }
+
+  if (zone && fileInput) {
+    zone.addEventListener('click', (e) => {
+      if (e.target !== fileInput) fileInput.click();
+    });
+    zone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+    fileInput.addEventListener('change', () => updateFileLabel(fileInput));
+    zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('dragover'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+    zone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      zone.classList.remove('dragover');
+      assignFilesToInput(e.dataTransfer?.files);
+    });
+  }
+
+  function openClientPreview(token, index) {
+    if (!token || Number.isNaN(index) || index < 0) {
+      notify('Prévisualisation indisponible pour cette ligne.', 'warning');
+      return;
+    }
+    const iframe = document.getElementById('previewClientIframe');
+    if (iframe) {
+      iframe.src = '/contacts/clients/import/preview-client?token=' + encodeURIComponent(token) + '&index=' + encodeURIComponent(index);
+    }
+    const modal = getModalInstance(document.getElementById('previewClientModal'));
+    if (modal) modal.show();
+  }
+
   let progressModal = null;
-  const csrfToken = '{{ csrf_token }}';
-  
   let isPaused = false;
   let isCanceled = false;
   let inBackground = false;
   let isTransferActive = false;
+  let lastClickedAction = '';
+  let cancelArmTimer = null;
 
-  window.addEventListener('beforeunload', function(e) {
+  window.addEventListener('beforeunload', (e) => {
     if (isTransferActive) {
       e.preventDefault();
-      e.returnValue = 'Un import ou une prévisualisation est en cours. Si vous quittez la page, le transfert sera interrompu.';
+      e.returnValue = 'Un import ou une prévisualisation est en cours.';
       return e.returnValue;
     }
   });
@@ -448,6 +538,7 @@
     const logs = document.getElementById('progressLogs');
     const icon = document.getElementById('toggleDetailsIcon');
     const text = document.getElementById('toggleDetailsText');
+    if (!logs || !icon || !text) return;
     if (logs.style.display === 'none') {
       logs.style.display = 'block';
       icon.className = 'bi bi-chevron-up me-1';
@@ -464,7 +555,8 @@
     const icon = document.getElementById('progressPauseIcon');
     const text = document.getElementById('progressPauseText');
     const pauseBtn = document.getElementById('progressPauseBtn');
-    
+    if (!icon || !text || !pauseBtn) return;
+
     if (isPaused) {
       icon.className = 'bi bi-play-fill';
       text.innerText = 'Reprendre';
@@ -481,46 +573,57 @@
   }
 
   function cancelProgress() {
-    if (confirm('Voulez-vous vraiment annuler l\'opération en cours ?')) {
-      isCanceled = true;
-      isTransferActive = false;
-      logProgress('[Système] Opération annulée par l\'utilisateur.');
-      document.getElementById('progressProgressBar').style.backgroundColor = '#dc2626';
-      document.getElementById('miniProgressProgressBar').style.backgroundColor = '#dc2626';
-      document.getElementById('progressCancelBtn').disabled = true;
-      document.getElementById('progressPauseBtn').disabled = true;
-      document.getElementById('progressBgBtn').disabled = true;
-      
-      // Hide mini widget if open
-      document.getElementById('miniProgressWidget').style.display = 'none';
-      
-      // Show close button
-      document.getElementById('progressCloseContainer').classList.remove('d-none');
+    const cancelBtn = document.getElementById('progressCancelBtn');
+    if (!cancelBtn) return;
+    if (cancelBtn.dataset.armed !== '1') {
+      cancelBtn.dataset.armed = '1';
+      cancelBtn.innerHTML = '<i class="bi bi-exclamation-triangle-fill"></i> Confirmer';
+      cancelBtn.classList.remove('btn-outline-danger');
+      cancelBtn.classList.add('btn-danger');
+      clearTimeout(cancelArmTimer);
+      cancelArmTimer = setTimeout(resetCancelButton, 3500);
+      return;
     }
+    clearTimeout(cancelArmTimer);
+    resetCancelButton();
+    isCanceled = true;
+    isTransferActive = false;
+    logProgress("[Système] Opération annulée par l'utilisateur.");
+    const mainBar = document.getElementById('progressProgressBar');
+    const miniBar = document.getElementById('miniProgressProgressBar');
+    if (mainBar) mainBar.style.backgroundColor = '#dc2626';
+    if (miniBar) miniBar.style.backgroundColor = '#dc2626';
+    cancelBtn.disabled = true;
+    const pauseBtn = document.getElementById('progressPauseBtn');
+    const bgBtn = document.getElementById('progressBgBtn');
+    if (pauseBtn) pauseBtn.disabled = true;
+    if (bgBtn) bgBtn.disabled = true;
+    const mini = document.getElementById('miniProgressWidget');
+    if (mini) mini.style.display = 'none';
+    document.getElementById('progressCloseContainer')?.classList.remove('d-none');
   }
 
   function continueInBackground() {
     inBackground = true;
-    progressModal.hide();
-    document.getElementById('miniProgressWidget').style.display = 'block';
+    progressModal?.hide();
+    const mini = document.getElementById('miniProgressWidget');
+    if (mini) mini.style.display = 'block';
   }
 
   function showMainProgressModal() {
     inBackground = false;
-    document.getElementById('miniProgressWidget').style.display = 'none';
-    progressModal.show();
+    const mini = document.getElementById('miniProgressWidget');
+    if (mini) mini.style.display = 'none';
+    progressModal = getModalInstance(document.getElementById('progressModal'));
+    progressModal?.show();
   }
 
   function checkPauseCancel() {
     return new Promise((resolve, reject) => {
       function check() {
-        if (isCanceled) {
-          reject(new Error('canceled'));
-        } else if (isPaused) {
-          setTimeout(check, 100);
-        } else {
-          resolve();
-        }
+        if (isCanceled) reject(new Error('canceled'));
+        else if (isPaused) setTimeout(check, 100);
+        else resolve();
       }
       check();
     });
@@ -528,113 +631,150 @@
 
   function logProgress(msg) {
     const logs = document.getElementById('progressLogs');
-    const div = document.createElement('div');
-    div.textContent = msg;
-    logs.appendChild(div);
-    logs.scrollTop = logs.scrollHeight;
-    
-    // Update mini widget subtitle
-    document.getElementById('miniProgressSubtitle').innerText = msg;
+    if (logs) {
+      const div = document.createElement('div');
+      div.textContent = msg;
+      logs.appendChild(div);
+      logs.scrollTop = logs.scrollHeight;
+    }
+    const miniSub = document.getElementById('miniProgressSubtitle');
+    if (miniSub) miniSub.innerText = msg;
   }
 
   function updateProgressBar(percentage, subtitle) {
-    // Main modal
-    document.getElementById('progressPercentage').innerText = percentage + '%';
-    document.getElementById('progressProgressBar').style.width = percentage + '%';
-    document.getElementById('progressModalSubtitle').innerText = subtitle;
-    
-    // Mini widget
-    document.getElementById('miniProgressPercentage').innerText = percentage + '%';
-    document.getElementById('miniProgressProgressBar').style.width = percentage + '%';
-    document.getElementById('miniProgressSubtitle').innerText = subtitle;
+    const pPct = document.getElementById('progressPercentage');
+    const pBar = document.getElementById('progressProgressBar');
+    const pSub = document.getElementById('progressModalSubtitle');
+    const mPct = document.getElementById('miniProgressPercentage');
+    const mBar = document.getElementById('miniProgressProgressBar');
+    const mSub = document.getElementById('miniProgressSubtitle');
+    if (pPct) pPct.innerText = percentage + '%';
+    if (pBar) pBar.style.width = percentage + '%';
+    if (pSub) pSub.innerText = subtitle;
+    if (mPct) mPct.innerText = percentage + '%';
+    if (mBar) mBar.style.width = percentage + '%';
+    if (mSub) mSub.innerText = subtitle;
   }
 
-  // Track clicked submit button for WebViews where e.submitter can be null
-  let lastClickedAction = '';
-  document.querySelectorAll('#importForm button[type="submit"][name="action"]').forEach(btn => {
-    btn.addEventListener('click', () => { lastClickedAction = btn.value || ''; });
-  });
+  function openProgressUi(title) {
+    isPaused = false;
+    isCanceled = false;
+    inBackground = false;
+    isTransferActive = true;
+    clearTimeout(cancelArmTimer);
+    resetCancelButton();
+    const cancelBtn = document.getElementById('progressCancelBtn');
+    const pauseBtn = document.getElementById('progressPauseBtn');
+    const bgBtn = document.getElementById('progressBgBtn');
+    if (cancelBtn) cancelBtn.disabled = false;
+    if (pauseBtn) {
+      pauseBtn.disabled = false;
+      pauseBtn.classList.remove('btn-outline-success');
+      pauseBtn.classList.add('btn-outline-secondary');
+    }
+    const pIcon = document.getElementById('progressPauseIcon');
+    const pText = document.getElementById('progressPauseText');
+    if (pIcon) pIcon.className = 'bi bi-pause-fill';
+    if (pText) pText.innerText = 'Pause';
+    if (bgBtn) bgBtn.disabled = false;
+    document.getElementById('progressCloseContainer')?.classList.add('d-none');
+    const mainBar = document.getElementById('progressProgressBar');
+    const miniBar = document.getElementById('miniProgressProgressBar');
+    if (mainBar) mainBar.style.backgroundColor = '#2563eb';
+    if (miniBar) miniBar.style.backgroundColor = '#2563eb';
+    const mini = document.getElementById('miniProgressWidget');
+    if (mini) mini.style.display = 'none';
+    const logs = document.getElementById('progressLogs');
+    if (logs) logs.innerHTML = '';
+    const mTitle = document.getElementById('progressModalTitle');
+    const miniTitle = document.getElementById('miniProgressTitle');
+    if (mTitle) mTitle.innerText = title;
+    if (miniTitle) miniTitle.innerText = title;
+    progressModal = getModalInstance(document.getElementById('progressModal'));
+    progressModal?.show();
+  }
 
-  // AJAX file-by-file upload or preview flow
-  document.getElementById('importForm').addEventListener('submit', function(e) {
+  function finishWithClose() {
+    isTransferActive = false;
+    const cancelBtn = document.getElementById('progressCancelBtn');
+    const pauseBtn = document.getElementById('progressPauseBtn');
+    const bgBtn = document.getElementById('progressBgBtn');
+    if (cancelBtn) cancelBtn.disabled = true;
+    if (pauseBtn) pauseBtn.disabled = true;
+    if (bgBtn) bgBtn.disabled = true;
+    const mini = document.getElementById('miniProgressWidget');
+    if (mini) mini.style.display = 'none';
+    document.getElementById('progressCloseContainer')?.classList.remove('d-none');
+  }
+
+  async function safeFetchJson(url, options = {}) {
+    const res = await fetch(url, options);
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      throw new Error(`HTTP ${res.status} (${res.statusText || 'Réponse invalide'})`);
+    }
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || (Array.isArray(data.errors) ? data.errors.join(', ') : `HTTP ${res.status}`));
+    }
+    return data;
+  }
+
+  function handleImportFormSubmit(e) {
     const action = (e.submitter && e.submitter.value) || lastClickedAction || '';
     if (action !== 'import' && action !== 'preview') return;
 
     e.preventDefault();
 
-    const files = fileInput.files;
-    if (files.length === 0) return;
-
-    // Reset controls
-    isPaused = false;
-    isCanceled = false;
-    inBackground = false;
-    isTransferActive = true;
-    document.getElementById('progressCancelBtn').disabled = false;
-    document.getElementById('progressPauseBtn').disabled = false;
-    document.getElementById('progressBgBtn').disabled = false;
-    document.getElementById('progressCloseContainer').classList.add('d-none');
-    document.getElementById('progressProgressBar').style.backgroundColor = '#2563eb';
-    document.getElementById('miniProgressProgressBar').style.backgroundColor = '#2563eb';
-    document.getElementById('miniProgressWidget').style.display = 'none';
-
-    progressModal = new bootstrap.Modal(document.getElementById('progressModal'));
-    progressModal.show();
-    
-    document.getElementById('progressLogs').innerHTML = '';
+    const files = Array.from(fileInput?.files || []).filter(isValidExcelFile);
+    if (files.length === 0) {
+      zone?.classList.add('border-danger');
+      notify('Sélectionnez au moins un fichier Excel (.xlsx ou .xlsm).', 'warning');
+      return;
+    }
 
     if (action === 'preview') {
-      logProgress('[Système] Démarrage de l\'analyse des fichiers...');
-      document.getElementById('progressModalTitle').innerText = 'Analyse des fichiers...';
-      document.getElementById('miniProgressTitle').innerText = 'Analyse des fichiers...';
+      openProgressUi('Analyse des fichiers...');
+      logProgress("[Système] Démarrage de l'analyse des fichiers...");
       updateProgressBar(0, 'Préparation...');
-      
+
       let completed = 0;
       const total = files.length;
       const previewRows = [];
 
       async function previewNext() {
-        try {
-          await checkPauseCancel();
-        } catch(err) {
-          return; // Aborted
-        }
+        try { await checkPauseCancel(); } catch (_err) { return; }
 
         if (completed >= total) {
           if (previewRows.length === 0) {
-            isTransferActive = false;
             logProgress('[Système] Aucun fichier valide à prévisualiser.');
             updateProgressBar(100, 'Aucun fichier valide');
-            document.getElementById('miniProgressWidget').style.display = 'none';
-            document.getElementById('progressCloseContainer').classList.remove('d-none');
+            finishWithClose();
             return;
           }
           logProgress('[Système] Analyse complétée. Génération du rendu...');
           updateProgressBar(100, 'Génération...');
-
           try {
-            const res = await fetch('/contacts/clients/import/save-preview-token', {
+            const data = await safeFetchJson('/contacts/clients/import/save-preview-token', {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                'X-CSRFToken': csrfToken
+                'X-CSRF-Token': getCsrfToken(),
               },
-              body: JSON.stringify({ rows: previewRows })
+              body: JSON.stringify({ rows: previewRows }),
             });
-            const data = await res.json();
-            if (data.success) {
+            if (data.success && data.token) {
               isTransferActive = false;
-              document.getElementById('miniProgressWidget').style.display = 'none';
+              const mini = document.getElementById('miniProgressWidget');
+              if (mini) mini.style.display = 'none';
               window.location.href = '/contacts/clients/import-excel?preview_token=' + encodeURIComponent(data.token);
             } else {
-              isTransferActive = false;
-              logProgress('  ❌ Erreur de génération: ' + data.error);
-              document.getElementById('progressCloseContainer').classList.remove('d-none');
+              logProgress('  ❌ Erreur de génération: ' + (data.error || 'inconnue'));
+              finishWithClose();
             }
-          } catch(err) {
-            isTransferActive = false;
-            logProgress('  ❌ Erreur réseau lors de la génération');
-            document.getElementById('progressCloseContainer').classList.remove('d-none');
+          } catch (err) {
+            logProgress('  ❌ Erreur lors de la génération: ' + err.message);
+            finishWithClose();
           }
           return;
         }
@@ -645,145 +785,131 @@
 
         const formData = new FormData();
         formData.append('excel_file', file);
-
         try {
-          const res = await fetch('/contacts/clients/import/preview-single-file', {
+          const data = await safeFetchJson('/contacts/clients/import/preview-single-file', {
             method: 'POST',
-            headers: {
-              'X-CSRFToken': csrfToken
-            },
-            body: formData
+            headers: { 'X-CSRF-Token': getCsrfToken() },
+            body: formData,
           });
-          const data = await res.json();
-          if (data.success) {
+          if (data.success && data.row) {
             logProgress('  ✅ Fichier analysé: ' + file.name);
             previewRows.push(data.row);
           } else {
-            logProgress('  ❌ Erreur sur ' + file.name + ': ' + data.error);
+            logProgress('  ❌ Erreur sur ' + file.name + ': ' + (data.error || (data.errors || []).join(', ')));
           }
-        } catch(err) {
-          logProgress('  ❌ Échec réseau pour ' + file.name);
+        } catch (err) {
+          logProgress('  ❌ Échec pour ' + file.name + ': ' + err.message);
         }
 
         completed++;
-        setTimeout(previewNext, 200);
+        setTimeout(previewNext, 120);
       }
 
       previewNext();
-    } else {
-      // Action === 'import'
-      logProgress('[Système] Démarrage de l\'importation en lot...');
-      document.getElementById('progressModalTitle').innerText = 'Importation des clients...';
-      document.getElementById('miniProgressTitle').innerText = 'Importation des clients...';
-      updateProgressBar(0, 'Préparation...');
-
-      let completed = 0;
-      const total = files.length;
-
-      async function uploadNext() {
-        try {
-          await checkPauseCancel();
-        } catch(err) {
-          return; // Aborted
-        }
-
-        if (completed >= total) {
-          logProgress('[Système] Importation complétée avec succès !');
-          updateProgressBar(100, 'Terminé');
-          setTimeout(() => {
-            isTransferActive = false;
-            document.getElementById('miniProgressWidget').style.display = 'none';
-            window.location.href = '/contacts?type=client';
-          }, 1500);
-          return;
-        }
-
-        const file = files[completed];
-        logProgress('Importation de: ' + file.name + '...');
-        updateProgressBar(Math.round((completed / total) * 100), 'Fichier ' + (completed + 1) + '/' + total);
-
-        const formData = new FormData();
-        formData.append('excel_file', file);
-
-        try {
-          const res = await fetch('/contacts/clients/import/import-single-file', {
-            method: 'POST',
-            headers: {
-              'X-CSRFToken': csrfToken
-            },
-            body: formData
-          });
-          const data = await res.json();
-          
-          if (data.success) {
-            logProgress('  ✅ Succès: ' + file.name + ' (' + (data.status === 'create' ? 'créé' : 'mis à jour') + ')');
-          } else {
-            logProgress('  ❌ Erreur sur ' + file.name + ': ' + (data.errors ? data.errors.join(', ') : data.error));
-          }
-        } catch (err) {
-          logProgress('  ❌ Échec de connexion réseau pour ' + file.name);
-        }
-
-        completed++;
-        setTimeout(uploadNext, 200); // Léger délai visuel fluide
-      }
-
-      uploadNext();
+      return;
     }
-  });
 
-  // AJAX row-by-row batch import flow (Confirmer cet import)
-  function startBatchPreviewImport(token, rowCount) {
-    isPaused = false;
-    isCanceled = false;
-    inBackground = false;
-    isTransferActive = true;
-    document.getElementById('progressCancelBtn').disabled = false;
-    document.getElementById('progressPauseBtn').disabled = false;
-    document.getElementById('progressBgBtn').disabled = false;
-    document.getElementById('progressCloseContainer').classList.add('d-none');
-    document.getElementById('progressProgressBar').style.backgroundColor = '#2563eb';
-    document.getElementById('miniProgressProgressBar').style.backgroundColor = '#2563eb';
-    document.getElementById('miniProgressWidget').style.display = 'none';
-
-    progressModal = new bootstrap.Modal(document.getElementById('progressModal'));
-    progressModal.show();
-    
-    document.getElementById('progressLogs').innerHTML = '';
-    logProgress('[Système] Démarrage de l\'intégration de la prévisualisation...');
-    document.getElementById('progressModalTitle').innerText = 'Importation des clients...';
-    document.getElementById('miniProgressTitle').innerText = 'Importation des clients...';
+    openProgressUi('Importation des clients...');
+    logProgress("[Système] Démarrage de l'importation en lot...");
+    updateProgressBar(0, 'Préparation...');
 
     let completed = 0;
+    let okCount = 0;
+    let errCount = 0;
+    const total = files.length;
+
+    async function uploadNext() {
+      try { await checkPauseCancel(); } catch (_err) { return; }
+
+      if (completed >= total) {
+        updateProgressBar(100, 'Terminé');
+        if (errCount > 0) {
+          logProgress(`[Système] Terminé : ${okCount} réussi(s), ${errCount} erreur(s).`);
+          finishWithClose();
+        } else {
+          logProgress('[Système] Importation complétée avec succès !');
+          setTimeout(() => {
+            isTransferActive = false;
+            const mini = document.getElementById('miniProgressWidget');
+            if (mini) mini.style.display = 'none';
+            window.location.href = '/contacts?type=client';
+          }, 1200);
+        }
+        return;
+      }
+
+      const file = files[completed];
+      logProgress('Importation de: ' + file.name + '...');
+      updateProgressBar(Math.round((completed / total) * 100), 'Fichier ' + (completed + 1) + '/' + total);
+
+      const formData = new FormData();
+      formData.append('excel_file', file);
+      try {
+        const data = await safeFetchJson('/contacts/clients/import/import-single-file', {
+          method: 'POST',
+          headers: { 'X-CSRF-Token': getCsrfToken() },
+          body: formData,
+        });
+        if (data.success) {
+          okCount++;
+          logProgress('  ✅ Succès: ' + file.name + ' (' + (data.status === 'create' ? 'créé' : 'mis à jour') + ')');
+        } else {
+          errCount++;
+          logProgress('  ❌ Erreur sur ' + file.name + ': ' + (data.errors ? data.errors.join(', ') : data.error));
+        }
+      } catch (err) {
+        errCount++;
+        logProgress('  ❌ Échec pour ' + file.name + ': ' + err.message);
+      }
+
+      completed++;
+      setTimeout(uploadNext, 120);
+    }
+
+    uploadNext();
+  }
+
+  function startBatchPreviewImport(token, rowCount) {
+    if (!token || !rowCount) {
+      notify('Aucune donnée valide à importer.', 'warning');
+      return;
+    }
+    openProgressUi('Importation des clients...');
+    logProgress("[Système] Démarrage de l'intégration de la prévisualisation...");
+
+    let completed = 0;
+    let errCount = 0;
     const total = rowCount;
 
     async function importNext() {
-      try {
-        await checkPauseCancel();
-      } catch(err) {
-        return; // Aborted
-      }
+      try { await checkPauseCancel(); } catch (_err) { return; }
 
       if (completed >= total) {
         logProgress('[Système] Intégration terminée. Nettoyage...');
         updateProgressBar(100, 'Finalisation...');
-        
-        // Clean preview file
-        await fetch('/contacts/clients/import/clear-preview', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': csrfToken
-          },
-          body: JSON.stringify({ token: token })
-        });
+        try {
+          await fetch('/contacts/clients/import/clear-preview', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-Token': getCsrfToken(),
+            },
+            body: JSON.stringify({ token }),
+          });
+        } catch (_e) {}
 
-        logProgress('[Système] Importation complétée ! Redirection...');
-        setTimeout(() => {
-          isTransferActive = false;
-          document.getElementById('miniProgressWidget').style.display = 'none';
-          window.location.href = '/contacts?type=client';
-        }, 1500);
+        if (errCount > 0) {
+          logProgress(`[Système] Terminé avec ${errCount} erreur(s).`);
+          finishWithClose();
+        } else {
+          logProgress('[Système] Importation complétée ! Redirection...');
+          setTimeout(() => {
+            isTransferActive = false;
+            const mini = document.getElementById('miniProgressWidget');
+            if (mini) mini.style.display = 'none';
+            window.location.href = '/contacts?type=client';
+          }, 1200);
+        }
         return;
       }
 
@@ -791,34 +917,38 @@
       updateProgressBar(Math.round((completed / total) * 100), 'Client ' + (completed + 1) + '/' + total);
 
       try {
-        const res = await fetch('/contacts/clients/import/import-preview-single-row', {
+        const data = await safeFetchJson('/contacts/clients/import/import-preview-single-row', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'X-CSRFToken': csrfToken
+            'X-CSRF-Token': getCsrfToken(),
           },
-          body: JSON.stringify({ token: token, index: completed })
+          body: JSON.stringify({ token, index: completed }),
         });
-        const data = await res.json();
-        
         if (data.success) {
           logProgress('  ✅ ' + data.client_name + ' (' + (data.status === 'create' ? 'créé' : 'mis à jour') + ')');
         } else {
+          errCount++;
           logProgress('  ❌ Échec client #' + (completed + 1) + ': ' + (data.errors ? data.errors.join(', ') : data.error));
         }
       } catch (err) {
-        logProgress('  ❌ Erreur réseau pour le client #' + (completed + 1));
+        errCount++;
+        logProgress('  ❌ Erreur pour le client #' + (completed + 1) + ': ' + err.message);
       }
 
       completed++;
-      setTimeout(importNext, 200);
+      setTimeout(importNext, 120);
     }
 
     importNext();
   }
 
-  // Bind event listeners without inline handlers (CSP compliant)
   function initEventBindings() {
+    importForm?.querySelectorAll('button[type="submit"][name="action"]').forEach(btn => {
+      btn.addEventListener('click', () => { lastClickedAction = btn.value || ''; });
+    });
+    importForm?.addEventListener('submit', handleImportFormSubmit);
+
     document.getElementById('progressPauseBtn')?.addEventListener('click', togglePauseResume);
     document.getElementById('progressCancelBtn')?.addEventListener('click', cancelProgress);
     document.getElementById('progressBgBtn')?.addEventListener('click', continueInBackground);
@@ -826,11 +956,9 @@
     document.getElementById('miniProgressOpenBtn')?.addEventListener('click', showMainProgressModal);
 
     const confirmBtn = document.getElementById('btnConfirmBatch');
-    if (confirmBtn) {
-      confirmBtn.addEventListener('click', () => {
-        startBatchPreviewImport(confirmBtn.dataset.token, parseInt(confirmBtn.dataset.total, 10));
-      });
-    }
+    confirmBtn?.addEventListener('click', () => {
+      startBatchPreviewImport(confirmBtn.dataset.token, parseInt(confirmBtn.dataset.total, 10));
+    });
 
     document.addEventListener('click', (e) => {
       const btn = e.target.closest('.btn-view-client');
@@ -845,5 +973,6 @@
   } else {
     initEventBindings();
   }
+})();
 </script>
 {% endblock %}

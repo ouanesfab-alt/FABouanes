@@ -5,6 +5,7 @@ import logging
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -331,8 +332,11 @@ async def import_preview_single_row(request: Request, db: AsyncSession = Depends
         return JSONResponse({"success": False, "error": "Non autorisé"}, status_code=403)
     await csrf_protect(request)
 
-    body = await request.json()
-    token = body.get("token", "").strip()
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"success": False, "error": "Requête JSON invalide"}, status_code=400)
+    token = str(body.get("token", "") or "").strip() if isinstance(body, dict) else ""
     try:
         index = int(body.get("index", "-1"))
     except (TypeError, ValueError):
@@ -365,8 +369,11 @@ async def clear_preview_token(request: Request):
     if denied:
         return JSONResponse({"success": False, "error": "Non autorisé"}, status_code=403)
     await csrf_protect(request)
-    body = await request.json()
-    token = body.get("token", "").strip()
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"success": False, "error": "Requête JSON invalide"}, status_code=400)
+    token = str(body.get("token", "") or "").strip() if isinstance(body, dict) else ""
     if token:
         service = ClientService(None)
         service._discard_client_import_preview(token)
@@ -393,7 +400,7 @@ async def preview_single_client_file(request: Request, db: AsyncSession = Depend
         if not result["rows"]:
             return JSONResponse({"success": False, "error": "Fichier vide ou invalide"})
 
-        return JSONResponse({"success": True, "row": result["rows"][0]})
+        return JSONResponse(jsonable_encoder({"success": True, "row": result["rows"][0]}))
     except Exception:
         logger.exception("Failed previewing single client file")
         return JSONResponse({"success": False, "error": "Erreur interne lors de la prévisualisation."}, status_code=500)
@@ -406,8 +413,11 @@ async def save_preview_token_endpoint(request: Request):
         return JSONResponse({"success": False, "error": "Non autorisé"}, status_code=403)
     await csrf_protect(request)
 
-    body = await request.json()
-    rows = body.get("rows")
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"success": False, "error": "Requête JSON invalide"}, status_code=400)
+    rows = body.get("rows") if isinstance(body, dict) else None
     if not rows:
         return JSONResponse({"success": False, "error": "Aucune donnée de prévisualisation"}, status_code=400)
 

@@ -473,7 +473,7 @@ class ClientService:
         ensure_runtime_dirs()
         token = secrets.token_urlsafe(24)
         payload = {"created_at": time(), "rows": rows}
-        self._preview_path(token).write_text(json.dumps(payload, ensure_ascii=True), encoding="utf-8")
+        self._preview_path(token).write_text(json.dumps(payload, ensure_ascii=True, default=str), encoding="utf-8")
         return token
 
     def _load_client_import_preview(self, token: str) -> list[dict]:
