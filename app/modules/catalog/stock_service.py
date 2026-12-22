@@ -402,13 +402,21 @@ async def _create_purchase_record_impl(
         item_kind = str(item_kind_or_raw_id).strip().lower()
         real_item_id = int(item_id) if item_id is not None else 0
 
-    if purchase_date and purchase_date > date.today().isoformat():
+    if purchase_date:
+        purchase_date_obj = (
+            purchase_date if isinstance(purchase_date, date) else date.fromisoformat(str(purchase_date).strip())
+        )
+    else:
+        purchase_date_obj = date.today()
+    if purchase_date_obj > date.today():
         raise ValidationError("La date d'achat ne peut pas être dans le futur.", field="purchase_date")
 
     custom_item_name = str(custom_item_name or "").strip()
-    total = round(qty * unit_price, 2)
-    qty_kg = qty_to_kg(qty, unit)
-    unit_price_kg = unit_price_to_kg(unit_price, unit)
+    qty_dec = Decimal(str(qty or 0))
+    unit_price_dec = Decimal(str(unit_price or 0))
+    total = round(qty_dec * unit_price_dec, 2)
+    qty_kg = qty_to_kg(qty_dec, unit)
+    unit_price_kg = unit_price_to_kg(unit_price_dec, unit)
 
     if item_kind == "raw":
         material_res = await db.execute(select(RawMaterial).where(RawMaterial.id == real_item_id).with_for_update())
@@ -431,7 +439,7 @@ async def _create_purchase_record_impl(
             unit=unit,
             unit_price=Decimal(str(unit_price)),
             total=Decimal(str(total)),
-            purchase_date=purchase_date,
+            purchase_date=purchase_date_obj,
             notes=notes,
             custom_item_name=custom_item_name,
         )
@@ -441,10 +449,13 @@ async def _create_purchase_record_impl(
 
         stock_before = Decimal(str(material.stock_qty or 0))
         stock_after = round(stock_before + qty_kg, 4)
-        current_value = stock_before * Decimal(str(material.avg_cost or 0))
-        added_value = qty_kg * unit_price_kg
-        avg_cost = round((current_value + added_value) / stock_after, 4) if stock_after > Decimal("0") else Decimal("0.0")
-        sale_price = round(Decimal(str(material.sale_price or 0)) or unit_price, 2)
+        if stock_before <= Decimal("0"):
+            avg_cost = round(unit_price_kg, 4) if stock_after > Decimal("0") else Decimal("0.0")
+        else:
+            current_value = stock_before * Decimal(str(material.avg_cost or 0))
+            added_value = qty_kg * unit_price_kg
+            avg_cost = round((current_value + added_value) / stock_after, 4) if stock_after > Decimal("0") else Decimal("0.0")
+        sale_price = round(Decimal(str(material.sale_price or 0)) or unit_price_kg, 2)
 
         material.stock_qty = stock_after
         material.avg_cost = avg_cost
@@ -480,7 +491,7 @@ async def _create_purchase_record_impl(
             unit=unit,
             unit_price=Decimal(str(unit_price)),
             total=Decimal(str(total)),
-            purchase_date=purchase_date,
+            purchase_date=purchase_date_obj,
             notes=notes,
             custom_item_name=custom_item_name,
         )
@@ -490,9 +501,12 @@ async def _create_purchase_record_impl(
 
         stock_before = Decimal(str(product.stock_qty or 0))
         stock_after = round(stock_before + qty_kg, 4)
-        current_value = stock_before * Decimal(str(product.avg_cost or 0))
-        added_value = qty_kg * unit_price_kg
-        avg_cost = round((current_value + added_value) / stock_after, 4) if stock_after > Decimal("0") else Decimal("0.0")
+        if stock_before <= Decimal("0"):
+            avg_cost = round(unit_price_kg, 4) if stock_after > Decimal("0") else Decimal("0.0")
+        else:
+            current_value = stock_before * Decimal(str(product.avg_cost or 0))
+            added_value = qty_kg * unit_price_kg
+            avg_cost = round((current_value + added_value) / stock_after, 4) if stock_after > Decimal("0") else Decimal("0.0")
         sale_price = round(Decimal(str(product.sale_price or 0)) or unit_price, 2)
 
         product.stock_qty = stock_after
@@ -582,7 +596,11 @@ async def _create_sale_record_impl(
     balance_due = round(max(Decimal("0.0"), total - amount_paid), 2)
     if qty_dec <= Decimal("0"):
         raise ValidationError("La quantité doit être supérieure à zéro.", field="quantity")
-    if sale_date and sale_date > date.today().isoformat():
+    if sale_date:
+        sale_date_obj = sale_date if isinstance(sale_date, date) else date.fromisoformat(str(sale_date).strip())
+    else:
+        sale_date_obj = date.today()
+    if sale_date_obj > date.today():
         raise ValidationError("La date de vente ne peut pas être dans le futur.", field="sale_date")
 
     if item_kind == "finished":
@@ -616,7 +634,7 @@ async def _create_sale_record_impl(
             balance_due=Decimal(str(balance_due)),
             cost_price_snapshot=Decimal(str(cost_snapshot)),
             profit_amount=Decimal(str(profit_amount)),
-            sale_date=sale_date,
+            sale_date=sale_date_obj,
             notes=notes,
         )
         db.add(s)
@@ -637,8 +655,9 @@ async def _create_sale_record_impl(
                 sale_kind="finished",
                 payment_type="versement",
                 amount=Decimal(str(amount_paid)),
-                payment_date=sale_date,
+                payment_date=sale_date_obj,
                 notes="Paiement initial vente à crédit",
+                is_initial_payment=True,
             )
             db.add(p)
             await db.flush()
@@ -648,7 +667,7 @@ async def _create_sale_record_impl(
         if client_id:
             invalidate_client_cache(client_id)
         emit(DomainEvent("create", "sale", row_id, f"Vente finished {requested_sale_type}", after=None))
-        if unit_price_kg < cost_snapshot * 0.97 and cost_snapshot > 0:
+        if unit_price_kg < cost_snapshot * Decimal("0.97") and cost_snapshot > Decimal("0"):
             _flash_warning(f"Vente sous coût : {unit_price_kg:.2f} DA/kg < coût de revient {cost_snapshot:.2f} DA/kg.")
         return "finished", row_id
 
@@ -689,7 +708,7 @@ async def _create_sale_record_impl(
         balance_due=Decimal(str(balance_due)),
         cost_price_snapshot=Decimal(str(cost_snapshot)),
         profit_amount=Decimal(str(profit_amount)),
-        sale_date=sale_date,
+        sale_date=sale_date_obj,
         notes=notes,
         custom_item_name=custom_item_name,
     )
@@ -711,8 +730,9 @@ async def _create_sale_record_impl(
             sale_kind="raw",
             payment_type="versement",
             amount=Decimal(str(amount_paid)),
-            payment_date=sale_date,
+            payment_date=sale_date_obj,
             notes="Paiement initial vente à crédit",
+            is_initial_payment=True,
         )
         db.add(p)
         await db.flush()
@@ -722,7 +742,7 @@ async def _create_sale_record_impl(
     if client_id:
         invalidate_client_cache(client_id)
     emit(DomainEvent("create", "sale", row_id, f"Vente raw {requested_sale_type}", after=None))
-    if unit_price_kg < cost_snapshot * 0.97 and cost_snapshot > 0:
+    if unit_price_kg < cost_snapshot * Decimal("0.97") and cost_snapshot > Decimal("0"):
         _flash_warning(f"Vente sous coût : {unit_price_kg:.2f} DA/kg < coût de revient {cost_snapshot:.2f} DA/kg.")
     return "raw", row_id
 
