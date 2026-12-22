@@ -1769,33 +1769,6 @@ h6,
   box-shadow: 0 0 8px currentColor;
 }
 
-.kpi-date-badge {
-  position: relative;
-  left: auto;
-  bottom: auto;
-  margin-top: auto;
-  padding-top: 14px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
-  border-radius: 20px;
-  background: rgba(239, 246, 255, 0.85);
-  border: 1px solid rgba(37, 99, 235, 0.18);
-  color: #1d4ed8;
-  font-size: .82rem;
-  font-weight: 800;
-  max-width: 100%;
-  white-space: normal;
-  transition: all 0.25s ease;
-}
-
-.kpi-card:hover .kpi-date-badge {
-  background: #dbeafe;
-  transform: translateX(3px);
-  border-color: rgba(37, 99, 235, 0.35);
-}
-
 [data-theme="dark"] .kpi-card,
 [data-theme="windows-dark"] .kpi-card {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.01) 100%), var(--card) !important;
@@ -1817,20 +1790,6 @@ h6,
 [data-theme="dark"] .kpi-value,
 [data-theme="windows-dark"] .kpi-value {
   color: #f8fafc;
-}
-
-[data-theme="dark"] .kpi-date-badge,
-[data-theme="windows-dark"] .kpi-date-badge {
-  background: rgba(30, 58, 138, 0.45);
-  border-color: rgba(147, 197, 253, 0.2);
-  color: #93c5fd;
-}
-
-[data-theme="dark"] .kpi-card:hover .kpi-date-badge,
-[data-theme="windows-dark"] .kpi-card:hover .kpi-date-badge {
-  background: rgba(30, 58, 138, 0.85);
-  border-color: rgba(147, 197, 253, 0.4);
-  color: #bfdbfe;
 }
 
 .bot-tab.active::after,
@@ -5452,10 +5411,6 @@ body:not(.print-route) .alert {
     padding: 2px 6px !important;
     margin-top: 2px !important;
     border-radius: 6px !important;
-  }
-
-  .kpi-date-badge {
-    display: none !important;
   }
 
   .dashboard-shell {
