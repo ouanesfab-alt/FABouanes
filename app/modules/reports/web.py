@@ -74,10 +74,18 @@ async def reports_page(request: Request, reports_service: ReportsService = Depen
         writer.writerow([])
 
         writer.writerow(["=== BALANCES CLIENTS / RETARDS ==="])
-        writer.writerow(["Client", "Total Dû", "Dépassement", "Dernier Versement", "Retard (jours)"])
+        writer.writerow(["Client", "Total Dû", "Plafond Dépassé", "< 30j", "30-90j", "> 90j", "Délai moy. (j)"])
         for c in ctx.get("client_debts", []):
             writer.writerow(
-                [c["name"], c["debt"], c["over_threshold"], c["last_payment_date"] or "-", c["overdue_days"]]
+                [
+                    c["name"],
+                    c["debt"],
+                    "Oui" if c.get("limit_exceeded") else "Non",
+                    c.get("under_30", 0),
+                    c.get("days_30_to_90", 0),
+                    c.get("over_90", 0),
+                    c.get("avg_delay") if c.get("avg_delay") is not None else "-",
+                ]
             )
         writer.writerow([])
 
@@ -122,9 +130,19 @@ async def reports_page(request: Request, reports_service: ReportsService = Depen
         ws.append([])
 
         ws.append(["=== BALANCES CLIENTS / RETARDS ==="])
-        ws.append(["Client", "Total Dû", "Dépassement", "Dernier Versement", "Retard (jours)"])
+        ws.append(["Client", "Total Dû", "Plafond Dépassé", "< 30j", "30-90j", "> 90j", "Délai moy. (j)"])
         for c in ctx.get("client_debts", []):
-            ws.append([c["name"], c["debt"], c["over_threshold"], c["last_payment_date"] or "-", c["overdue_days"]])
+            ws.append(
+                [
+                    c["name"],
+                    c["debt"],
+                    "Oui" if c.get("limit_exceeded") else "Non",
+                    c.get("under_30", 0),
+                    c.get("days_30_to_90", 0),
+                    c.get("over_90", 0),
+                    c.get("avg_delay") if c.get("avg_delay") is not None else "-",
+                ]
+            )
         ws.append([])
 
         ws.append(["=== TOP PRODUITS ==="])

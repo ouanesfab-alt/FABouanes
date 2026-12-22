@@ -346,6 +346,7 @@ class SaleDocumentRepository(AsyncRepository[SaleDocument]):
             select(Payment.id, Payment.sale_id, Payment.raw_sale_id, Payment.allocation_meta)
             .where(Payment.client_id == client_id)
             .where(Payment.payment_type == "versement")
+            .where(Payment.is_initial_payment.is_(False))
         )
         result = await self.session.execute(stmt)
         if inspect.isawaitable(result):

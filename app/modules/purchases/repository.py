@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import Numeric, case, cast, func, or_, select
+from sqlmodel import case, func, or_, select
 
 from app.core.base_repository import AsyncRepository
 from app.core.models import FinishedProduct, Purchase, PurchaseDocument, RawMaterial, Supplier
@@ -16,8 +16,6 @@ class PurchaseRepository(AsyncRepository[Purchase]):
         super().__init__(session, Purchase)
 
     async def get_by_id(self, purchase_id: int) -> Dict[str, Any] | None:
-        unit_expr = func.coalesce(Purchase.unit, FinishedProduct.default_unit, RawMaterial.unit, "kg")
-
         material_name_expr = case(
             (Purchase.finished_product_id.is_not(None), FinishedProduct.name),
             else_=func.coalesce(func.nullif(Purchase.custom_item_name, ""), RawMaterial.name),
@@ -31,21 +29,9 @@ class PurchaseRepository(AsyncRepository[Purchase]):
             else_=func.coalesce(Purchase.unit, RawMaterial.unit, "kg"),
         )
 
-        sac_capacity_num = cast(
-            func.coalesce(func.nullif(func.regexp_replace(unit_expr, "[^0-9.]", "", "g"), ""), "50"), Numeric
-        )
-
-        display_quantity_expr = case(
-            (func.lower(unit_expr).like("sac%"), Purchase.quantity / sac_capacity_num),
-            (func.lower(unit_expr).in_(["qt", "quintal"]), Purchase.quantity / 100.0),
-            else_=Purchase.quantity,
-        )
-
-        display_unit_price_expr = case(
-            (func.lower(unit_expr).like("sac%"), Purchase.unit_price * sac_capacity_num),
-            (func.lower(unit_expr).in_(["qt", "quintal"]), Purchase.unit_price * 100.0),
-            else_=Purchase.unit_price,
-        )
+        # Purchase.quantity and Purchase.unit_price are already stored in the purchase unit.
+        display_quantity_expr = Purchase.quantity
+        display_unit_price_expr = Purchase.unit_price
 
         stmt = (
             select(
@@ -74,8 +60,6 @@ class PurchaseRepository(AsyncRepository[Purchase]):
         page: int = 1,
         page_size: int = 25,
     ) -> Tuple[List[Dict[str, Any]], int]:
-        unit_expr = func.coalesce(Purchase.unit, FinishedProduct.default_unit, RawMaterial.unit, "kg")
-
         material_name_expr = case(
             (Purchase.finished_product_id.is_not(None), FinishedProduct.name),
             else_=func.coalesce(func.nullif(Purchase.custom_item_name, ""), RawMaterial.name),
@@ -89,21 +73,9 @@ class PurchaseRepository(AsyncRepository[Purchase]):
             else_=func.coalesce(Purchase.unit, RawMaterial.unit, "kg"),
         )
 
-        sac_capacity_num = cast(
-            func.coalesce(func.nullif(func.regexp_replace(unit_expr, "[^0-9.]", "", "g"), ""), "50"), Numeric
-        )
-
-        display_quantity_expr = case(
-            (func.lower(unit_expr).like("sac%"), Purchase.quantity / sac_capacity_num),
-            (func.lower(unit_expr).in_(["qt", "quintal"]), Purchase.quantity / 100.0),
-            else_=Purchase.quantity,
-        )
-
-        display_unit_price_expr = case(
-            (func.lower(unit_expr).like("sac%"), Purchase.unit_price * sac_capacity_num),
-            (func.lower(unit_expr).in_(["qt", "quintal"]), Purchase.unit_price * 100.0),
-            else_=Purchase.unit_price,
-        )
+        # Purchase.quantity and Purchase.unit_price are already stored in the purchase unit.
+        display_quantity_expr = Purchase.quantity
+        display_unit_price_expr = Purchase.unit_price
 
         subquery_cols = [
             Purchase.id,
@@ -148,9 +120,15 @@ class PurchaseRepository(AsyncRepository[Purchase]):
             )
 
         if date_from:
-            stmt = stmt.where(subq.c.purchase_date >= date_from)
+            from datetime import date as _date
+
+            parsed_from = _date.fromisoformat(date_from) if isinstance(date_from, str) else date_from
+            stmt = stmt.where(subq.c.purchase_date >= parsed_from)
         if date_to:
-            stmt = stmt.where(subq.c.purchase_date <= date_to)
+            from datetime import date as _date
+
+            parsed_to = _date.fromisoformat(date_to) if isinstance(date_to, str) else date_to
+            stmt = stmt.where(subq.c.purchase_date <= parsed_to)
 
         # Add total count column using window function
         stmt = stmt.add_columns(func.count().over().label("_total_count"))
@@ -252,8 +230,6 @@ class PurchaseDocumentRepository(AsyncRepository[PurchaseDocument]):
         return dict(row._mapping) if row else None
 
     async def list_lines(self, doc_id: int) -> List[Dict[str, Any]]:
-        unit_expr = func.coalesce(Purchase.unit, FinishedProduct.default_unit, RawMaterial.unit, "kg")
-
         material_name_expr = case(
             (Purchase.finished_product_id.is_not(None), FinishedProduct.name),
             else_=func.coalesce(func.nullif(Purchase.custom_item_name, ""), RawMaterial.name),
@@ -267,21 +243,9 @@ class PurchaseDocumentRepository(AsyncRepository[PurchaseDocument]):
             else_=func.coalesce(Purchase.unit, RawMaterial.unit, "kg"),
         )
 
-        sac_capacity_num = cast(
-            func.coalesce(func.nullif(func.regexp_replace(unit_expr, "[^0-9.]", "", "g"), ""), "50"), Numeric
-        )
-
-        display_quantity_expr = case(
-            (func.lower(unit_expr).like("sac%"), Purchase.quantity / sac_capacity_num),
-            (func.lower(unit_expr).in_(["qt", "quintal"]), Purchase.quantity / 100.0),
-            else_=Purchase.quantity,
-        )
-
-        display_unit_price_expr = case(
-            (func.lower(unit_expr).like("sac%"), Purchase.unit_price * sac_capacity_num),
-            (func.lower(unit_expr).in_(["qt", "quintal"]), Purchase.unit_price * 100.0),
-            else_=Purchase.unit_price,
-        )
+        # Purchase.quantity and Purchase.unit_price are already stored in the purchase unit.
+        display_quantity_expr = Purchase.quantity
+        display_unit_price_expr = Purchase.unit_price
 
         stmt = (
             select(
@@ -292,6 +256,9 @@ class PurchaseDocumentRepository(AsyncRepository[PurchaseDocument]):
                 Purchase.notes,
                 Purchase.raw_material_id,
                 Purchase.finished_product_id,
+                Purchase.quantity,
+                Purchase.unit,
+                Purchase.unit_price,
                 material_name_expr.label("material_name"),
                 Purchase.custom_item_name,
                 display_unit_expr.label("display_unit"),

@@ -315,7 +315,12 @@ class PaymentsService:
 
         if sale_link and ":" in sale_link:
             sale_kind, id_str = sale_link.split(":", 1)
-            row_id = int(id_str)
+            if sale_kind not in {"finished", "raw"}:
+                raise ValidationError("Type de créance invalide.")
+            try:
+                row_id = int(id_str)
+            except ValueError as exc:
+                raise ValidationError("Identifiant de créance invalide.") from exc
             if sale_kind == "finished":
                 stmt = select(Sale.client_id).where(Sale.id == row_id)
             else:
@@ -328,7 +333,7 @@ class PaymentsService:
             applied = await self.apply_payment_to_entry(sale_kind, row_id, dec_amount)
             if applied <= Decimal("0"):
                 raise ValidationError("Aucune créance ouverte à solder pour ce client.")
-            allocations = [{"kind": sale_kind, "id": row_id, "amount": float(applied)}]
+            allocations = [{"kind": sale_kind, "id": row_id, "amount": str(applied)}]
             if sale_kind == "finished":
                 sale_id = row_id
             else:
@@ -341,7 +346,7 @@ class PaymentsService:
                     break
                 paid = await self.apply_payment_to_entry(entry["item_kind"], entry["id"], remaining)
                 if paid > Decimal("0"):
-                    allocations.append({"kind": entry["item_kind"], "id": int(entry["id"]), "amount": float(paid)})
+                    allocations.append({"kind": entry["item_kind"], "id": int(entry["id"]), "amount": str(paid)})
                     applied += paid
                     remaining -= paid
             if applied <= Decimal("0"):
@@ -460,6 +465,8 @@ class PaymentsService:
         notes = schema.notes
         payment_type = schema.payment_type
 
+        was_initial = bool(getattr(payment, "is_initial_payment", False))
+
         # Reverse previous allocations
         await self.reverse_payment_allocations(before_dict)
 
@@ -470,6 +477,11 @@ class PaymentsService:
         new_payment_id = await self.create_payment_record(
             client_id, amount, payment_date, notes, sale_link, payment_type
         )
+        if was_initial and new_payment_id:
+            new_payment = await self.payment_repo.get(new_payment_id)
+            if new_payment is not None:
+                new_payment.is_initial_payment = True
+                await self.session.flush()
         await self.session.commit()
 
         after = await self.payment_repo.get_by_id(new_payment_id)

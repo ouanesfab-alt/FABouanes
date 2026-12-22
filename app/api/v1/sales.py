@@ -105,7 +105,7 @@ async def api_sale_detail(request: Request, kind: str, row_id: int, db: AsyncSes
             payload = await request.json()
             validated = SaleFormSchema(**payload)
             service = SalesService(db)
-            result = await service.edit_sale_from_form(kind, row_id, validated)
+            result = await service.edit_single_sale_from_form(kind, row_id, validated)
         except Exception as exc:
             msg = str(exc)
             if "versements" in msg.lower():

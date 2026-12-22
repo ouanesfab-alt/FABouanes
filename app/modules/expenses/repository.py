@@ -45,15 +45,32 @@ class ExpenseRepository(AsyncRepository[Expense]):
 
 
 async def get_all_expenses(db: AsyncSession, filters: dict[str, Any] | None = None) -> list[Expense]:
+    from datetime import date as _date
+
+    def _parse_iso(val):
+        if not val:
+            return None
+        if isinstance(val, _date):
+            return val
+        s = str(val).strip()
+        if not s:
+            return None
+        try:
+            return _date.fromisoformat(s)
+        except ValueError:
+            return None
+
     stmt = select(Expense)
     conditions = []
     if filters:
         if filters.get("category"):
             conditions.append(Expense.category == filters["category"])
-        if filters.get("date_from") and str(filters["date_from"]).strip():
-            conditions.append(Expense.date >= filters["date_from"])
-        if filters.get("date_to") and str(filters["date_to"]).strip():
-            conditions.append(Expense.date <= filters["date_to"])
+        d_from = _parse_iso(filters.get("date_from"))
+        if d_from is not None:
+            conditions.append(Expense.date >= d_from)
+        d_to = _parse_iso(filters.get("date_to"))
+        if d_to is not None:
+            conditions.append(Expense.date <= d_to)
         if filters.get("q") and str(filters["q"]).strip():
             needle = f"%{filters['q']}%"
             conditions.append(or_(Expense.description.ilike(needle), Expense.category.ilike(needle)))
@@ -118,12 +135,16 @@ async def delete_expense(db: AsyncSession, expense_id: int) -> None:
 
 
 async def expenses_total(db: AsyncSession, date_from: str | None = None, date_to: str | None = None) -> float:
+    from datetime import date as _date
+
     stmt = select(func.coalesce(func.sum(Expense.amount), 0.0).label("total"))
     conditions = []
     if date_from and str(date_from).strip():
-        conditions.append(Expense.date >= date_from)
+        d_from = date_from if isinstance(date_from, _date) else _date.fromisoformat(str(date_from).strip())
+        conditions.append(Expense.date >= d_from)
     if date_to and str(date_to).strip():
-        conditions.append(Expense.date <= date_to)
+        d_to = date_to if isinstance(date_to, _date) else _date.fromisoformat(str(date_to).strip())
+        conditions.append(Expense.date <= d_to)
     if conditions:
         stmt = stmt.where(and_(*conditions))
     results = await db.execute(stmt)
@@ -133,14 +154,18 @@ async def expenses_total(db: AsyncSession, date_from: str | None = None, date_to
 async def expenses_by_category(
     db: AsyncSession, date_from: str | None = None, date_to: str | None = None
 ) -> list[dict]:
+    from datetime import date as _date
+
     stmt = select(
         Expense.category, func.coalesce(func.sum(Expense.amount), 0.0).label("total"), func.count().label("count")
     )
     conditions = []
     if date_from and str(date_from).strip():
-        conditions.append(Expense.date >= date_from)
+        d_from = date_from if isinstance(date_from, _date) else _date.fromisoformat(str(date_from).strip())
+        conditions.append(Expense.date >= d_from)
     if date_to and str(date_to).strip():
-        conditions.append(Expense.date <= date_to)
+        d_to = date_to if isinstance(date_to, _date) else _date.fromisoformat(str(date_to).strip())
+        conditions.append(Expense.date <= d_to)
     if conditions:
         stmt = stmt.where(and_(*conditions))
     stmt = stmt.group_by(Expense.category).order_by(func.sum(Expense.amount).desc())

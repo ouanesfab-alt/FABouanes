@@ -253,7 +253,10 @@ class PurchaseService:
             current_value = stock_before * Decimal(str(product.avg_cost))
             removed_value = Decimal(str(row.total))
             restored_value = current_value - removed_value
-            avg_cost_restored = max(Decimal("0.00"), restored_value / stock_after) if stock_after > Decimal("0") else Decimal(str(product.avg_cost))
+            if stock_after > Decimal("0") and restored_value > Decimal("0"):
+                avg_cost_restored = (restored_value / stock_after).quantize(Decimal("0.0001"))
+            else:
+                avg_cost_restored = Decimal(str(product.avg_cost))
 
             product.stock_qty = stock_after
             product.avg_cost = avg_cost_restored
@@ -287,7 +290,10 @@ class PurchaseService:
             current_value = stock_before * Decimal(str(material.avg_cost))
             removed_value = Decimal(str(row.total))
             restored_value = current_value - removed_value
-            avg_cost_restored = max(Decimal("0.00"), restored_value / stock_after) if stock_after > Decimal("0") else Decimal(str(material.avg_cost))
+            if stock_after > Decimal("0") and restored_value > Decimal("0"):
+                avg_cost_restored = (restored_value / stock_after).quantize(Decimal("0.0001"))
+            else:
+                avg_cost_restored = Decimal(str(material.avg_cost))
 
             material.stock_qty = stock_after
             material.avg_cost = avg_cost_restored

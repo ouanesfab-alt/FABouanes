@@ -178,12 +178,27 @@ class SCFService:
         achats_res = await session.execute(select(func.coalesce(func.sum(Purchase.total), 0)))
         total_achats = _safe_float(achats_res.scalar())
 
-        # 3. Encaisse et Caisse (Compte 530)
+        # 3. Encaisse et Caisse (Compte 530):
+        #    Encaissements = tous les Payment + ventes au comptant (sans ligne Payment)
+        #    Décaissements = dépenses + paiements fournisseurs
         payments_res = await session.execute(select(func.coalesce(func.sum(Payment.amount), 0)))
-        total_encaisse = _safe_float(payments_res.scalar())
+        cash_sales_res = await session.execute(
+            select(func.coalesce(func.sum(Sale.amount_paid), 0)).where(Sale.sale_type == "cash")
+        )
+        cash_raw_res = await session.execute(
+            select(func.coalesce(func.sum(RawSale.amount_paid), 0)).where(RawSale.sale_type == "cash")
+        )
+        total_encaisse = (
+            _safe_float(payments_res.scalar())
+            + _safe_float(cash_sales_res.scalar())
+            + _safe_float(cash_raw_res.scalar())
+        )
 
         expenses_res = await session.execute(select(func.coalesce(func.sum(Expense.amount), 0)))
-        total_depenses = _safe_float(expenses_res.scalar())
+        from app.core.models import SupplierPayment
+
+        sp_res = await session.execute(select(func.coalesce(func.sum(SupplierPayment.amount), 0)))
+        total_depenses = _safe_float(expenses_res.scalar()) + _safe_float(sp_res.scalar())
         solde_caisse = total_encaisse - total_depenses
 
         # 4. Solde Clients (Compte 411) depuis la vue clients_with_stats

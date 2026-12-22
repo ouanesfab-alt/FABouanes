@@ -380,7 +380,7 @@ class ClientService:
             )
             total_advance_dec = sum(
                 (
-                    Decimal(str(item["purchase_amount"] or 0))
+                    Decimal(str(item["payment_amount"] or 0))
                     for item in timeline
                     if item["event_type"] == "advance"
                 ),

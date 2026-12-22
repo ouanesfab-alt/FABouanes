@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 from datetime import date, datetime
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
@@ -38,11 +39,9 @@ async def accounting_dashboard(
     request: Request,
     db: AsyncSession = Depends(get_async_session),
 ):
-    user = get_current_user(request)
-    if not user:
-        from fastapi.responses import RedirectResponse
-
-        return RedirectResponse("/login", status_code=303)
+    denied = require_permission(request, PERMISSION_OPERATIONS_READ)
+    if denied:
+        return denied
 
     balance = await SCFService.get_balance_generale(db=db)
     tcr = await SCFService.get_tcr(balance=balance, db=db)
@@ -60,11 +59,9 @@ async def export_balance(
     request: Request,
     db: AsyncSession = Depends(get_async_session),
 ):
-    user = get_current_user(request)
-    if not user:
-        from fastapi.responses import RedirectResponse
-
-        return RedirectResponse("/login", status_code=303)
+    denied = require_permission(request, PERMISSION_OPERATIONS_READ)
+    if denied:
+        return denied
 
     balance = await SCFService.get_balance_generale(db=db)
 
@@ -81,26 +78,30 @@ async def export_balance(
         ]
     )
 
-    total_deb = 0.0
-    total_cred = 0.0
-    total_solde_deb = 0.0
-    total_solde_cred = 0.0
+    total_deb = Decimal("0.00")
+    total_cred = Decimal("0.00")
+    total_solde_deb = Decimal("0.00")
+    total_solde_cred = Decimal("0.00")
 
     for acc in balance:
+        d_val = Decimal(str(acc["debit"]))
+        c_val = Decimal(str(acc["credit"]))
+        sd_val = Decimal(str(acc["solde_debiteur"]))
+        sc_val = Decimal(str(acc["solde_crediteur"]))
         writer.writerow(
             [
                 acc["code"],
                 acc["label"],
-                f"{acc['debit']:.2f}",
-                f"{acc['credit']:.2f}",
-                f"{acc['solde_debiteur']:.2f}",
-                f"{acc['solde_crediteur']:.2f}",
+                f"{d_val:.2f}",
+                f"{c_val:.2f}",
+                f"{sd_val:.2f}",
+                f"{sc_val:.2f}",
             ]
         )
-        total_deb += acc["debit"]
-        total_cred += acc["credit"]
-        total_solde_deb += acc["solde_debiteur"]
-        total_solde_cred += acc["solde_crediteur"]
+        total_deb += d_val
+        total_cred += c_val
+        total_solde_deb += sd_val
+        total_solde_cred += sc_val
 
     writer.writerow([])
     writer.writerow(
@@ -130,11 +131,9 @@ async def export_scf_excel(
     request: Request,
     db: AsyncSession = Depends(get_async_session),
 ):
-    user = get_current_user(request)
-    if not user:
-        from fastapi.responses import RedirectResponse
-
-        return RedirectResponse("/login", status_code=303)
+    denied = require_permission(request, PERMISSION_OPERATIONS_READ)
+    if denied:
+        return denied
 
     import openpyxl
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -180,16 +179,23 @@ async def export_scf_excel(
         cell.font = header_font
         cell.alignment = align_center
 
-    tot_deb, tot_cred, tot_sdeb, tot_scred = 0.0, 0.0, 0.0, 0.0
+    tot_deb = Decimal("0.00")
+    tot_cred = Decimal("0.00")
+    tot_sdeb = Decimal("0.00")
+    tot_scred = Decimal("0.00")
     for row_idx, acc in enumerate(balance, start=2):
+        d_val = Decimal(str(acc["debit"]))
+        c_val = Decimal(str(acc["credit"]))
+        sd_val = Decimal(str(acc["solde_debiteur"]))
+        sc_val = Decimal(str(acc["solde_crediteur"]))
         ws_bal.append(
             [
                 acc["code"],
                 acc["label"],
-                acc["debit"],
-                acc["credit"],
-                acc["solde_debiteur"],
-                acc["solde_crediteur"],
+                float(d_val),
+                float(c_val),
+                float(sd_val),
+                float(sc_val),
             ]
         )
         for col in range(1, 7):
@@ -199,13 +205,13 @@ async def export_scf_excel(
                 c.number_format = '#,##0.00 "DA"'
                 c.alignment = align_right
 
-        tot_deb += acc["debit"]
-        tot_cred += acc["credit"]
-        tot_sdeb += acc["solde_debiteur"]
-        tot_scred += acc["solde_crediteur"]
+        tot_deb += d_val
+        tot_cred += c_val
+        tot_sdeb += sd_val
+        tot_scred += sc_val
 
     tot_row = len(balance) + 2
-    ws_bal.append(["TOTAL", "TOTAL GÉNÉRAL BALANCE", tot_deb, tot_cred, tot_sdeb, tot_scred])
+    ws_bal.append(["TOTAL", "TOTAL GÉNÉRAL BALANCE", float(tot_deb), float(tot_cred), float(tot_sdeb), float(tot_scred)])
     for col in range(1, 7):
         c = ws_bal.cell(row=tot_row, column=col)
         c.font = total_font
@@ -243,7 +249,7 @@ async def export_scf_excel(
         for col, val in ((1, a_lbl), (2, a_val), (4, p_lbl), (5, p_val)):
             c = ws_bilan.cell(row=row_num, column=col)
             c.border = thin_border
-            if col in (2, 5) and isinstance(val, (int, float)):
+            if col in (2, 5) and isinstance(val, (int, float, Decimal)):
                 c.number_format = '#,##0.00 "DA"'
                 c.alignment = align_right
 

@@ -80,9 +80,10 @@ async def test_get_balance_generale_orm():
     from unittest.mock import AsyncMock, MagicMock
 
     mock_session = AsyncMock()
-    # Ordre des 8 requêtes de get_balance_generale_orm:
-    # 1: Sales, 2: RawSales, 3: Purchases, 4: Payments, 5: Expenses, 6: Clients, 7: RawMats, 8: FinProds
-    values = [5000.0, 2000.0, 3000.0, 4000.0, 500.0, 1500.0, 1000.0, 2500.0]
+    # Ordre des 11 requêtes de _get_balance_generale_orm:
+    # 1: Sales, 2: RawSales, 3: Purchases, 4: Payments, 5: CashSales, 6: CashRaw,
+    # 7: Expenses, 8: SupplierPayments, 9: Clients, 10: RawMats, 11: FinProds
+    values = [5000.0, 2000.0, 3000.0, 4000.0, 800.0, 200.0, 500.0, 300.0, 1500.0, 1000.0, 2500.0]
     mock_results = []
     for v in values:
         m_res = MagicMock()
@@ -99,7 +100,7 @@ async def test_get_balance_generale_orm():
     assert codes["700"]["credit"] == 5000.0
     assert codes["707"]["credit"] == 2000.0
     assert codes["600"]["debit"] == 3000.0
-    assert codes["530"]["debit"] == 3500.0  # 4000 - 500
+    assert codes["530"]["debit"] == 4200.0  # (4000 + 800 + 200) - (500 + 300)
     assert codes["411"]["debit"] == 1500.0
     assert codes["300"]["debit"] == 1000.0
     assert codes["355"]["debit"] == 2500.0
@@ -180,7 +181,7 @@ async def test_export_scf_excel():
     ]
 
     with (
-        patch("app.modules.accounting.web.get_current_user", return_value={"id": 1, "username": "admin"}),
+        patch("app.modules.accounting.web.require_permission", return_value=None),
         patch.object(SCFService, "get_balance_generale", new_callable=AsyncMock, return_value=mock_balance),
     ):
         response = await export_scf_excel(mock_request)
@@ -188,8 +189,10 @@ async def test_export_scf_excel():
         assert "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" in response.media_type
         assert "etats_financiers_scf_" in response.headers["Content-Disposition"]
 
-    # Test unauthenticated redirect
-    with patch("app.modules.accounting.web.get_current_user", return_value=None):
+    # Test unauthenticated redirect (RBAC fail-closed)
+    from fastapi.responses import RedirectResponse
+
+    with patch("app.modules.accounting.web.require_permission", return_value=RedirectResponse("/login", status_code=303)):
         redirect = await export_scf_excel(mock_request)
         assert redirect.status_code == 303
         assert redirect.headers["location"] == "/login"
@@ -208,7 +211,7 @@ async def test_accounting_dashboard_web():
     mock_balance = [{"code": "700", "label": "Ventes", "debit": 0.0, "credit": 5000.0, "solde_debiteur": 0.0, "solde_crediteur": 5000.0}]
 
     with (
-        patch("app.modules.accounting.web.get_current_user", return_value={"id": 1, "username": "admin"}),
+        patch("app.modules.accounting.web.require_permission", return_value=None),
         patch.object(SCFService, "get_balance_generale", new_callable=AsyncMock, return_value=mock_balance),
         patch("app.modules.accounting.web.templates.TemplateResponse") as mock_tmpl,
     ):
@@ -231,7 +234,7 @@ async def test_export_balance_web():
     ]
 
     with (
-        patch("app.modules.accounting.web.get_current_user", return_value={"id": 1, "username": "admin"}),
+        patch("app.modules.accounting.web.require_permission", return_value=None),
         patch.object(SCFService, "get_balance_generale", new_callable=AsyncMock, return_value=mock_balance),
     ):
         res = await export_balance(mock_request)

@@ -202,7 +202,7 @@ async def edit_sale_submit(request: Request, kind: str, row_id: int, db: AsyncSe
     service = SalesService(db)
     try:
         schema = SaleFormSchema.model_validate(form)
-        await service.edit_sale_from_form(kind, row_id, schema)
+        await service.edit_single_sale_from_form(kind, row_id, schema)
         flash(request, "Vente modifiée.", "success")
     except Exception as exc:
         errors = (

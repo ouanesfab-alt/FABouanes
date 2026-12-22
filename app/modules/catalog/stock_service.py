@@ -796,8 +796,11 @@ async def _reverse_purchase_impl(purchase_id: int, db: AsyncSession) -> bool:
 
         current_value = stock_before * Decimal(str(product.avg_cost or 0))
         removed_value = Decimal(str(row.total or (Decimal(str(row.quantity or 0)) * Decimal(str(row.unit_price or 0)))))
-        restored_value = max(Decimal("0.0"), current_value - removed_value)
-        avg_cost_restored = round(restored_value / stock_after, 4) if stock_after > Decimal("0") else Decimal(str(product.avg_cost or 0))
+        restored_value = current_value - removed_value
+        if stock_after > Decimal("0") and restored_value > Decimal("0"):
+            avg_cost_restored = round(restored_value / stock_after, 4)
+        else:
+            avg_cost_restored = Decimal(str(product.avg_cost or 0))
 
         product.stock_qty = stock_after
         product.avg_cost = avg_cost_restored
@@ -829,8 +832,11 @@ async def _reverse_purchase_impl(purchase_id: int, db: AsyncSession) -> bool:
 
         current_value = stock_before * Decimal(str(material.avg_cost or 0))
         removed_value = Decimal(str(row.total or (Decimal(str(row.quantity or 0)) * Decimal(str(row.unit_price or 0)))))
-        restored_value = max(Decimal("0.0"), current_value - removed_value)
-        avg_cost_restored = round(restored_value / stock_after, 4) if stock_after > Decimal("0") else Decimal(str(material.avg_cost or 0))
+        restored_value = current_value - removed_value
+        if stock_after > Decimal("0") and restored_value > Decimal("0"):
+            avg_cost_restored = round(restored_value / stock_after, 4)
+        else:
+            avg_cost_restored = Decimal(str(material.avg_cost or 0))
 
         material.stock_qty = stock_after
         material.avg_cost = avg_cost_restored
@@ -1080,15 +1086,23 @@ async def _reverse_production_impl(batch_id: int, db: AsyncSession) -> bool:
             batch_id,
             db=db,
         )
-        await _recalc_raw_material_avg_cost_impl(int(item.raw_material_id), db)
+        # Restore raw material PMP using the batch item's own unit_cost_snapshot
+        # instead of summing all historical purchases (which corrupts PMP).
+        item_cost = Decimal(str(getattr(item, "unit_cost_snapshot", 0) or 0))
+        if item_cost > Decimal("0") and mat_stock_after > Decimal("0"):
+            mat_before_val = max(Decimal("0"), mat_stock_before) * Decimal(str(material.avg_cost or 0))
+            material.avg_cost = round((mat_before_val + item_qty_dec * item_cost) / mat_stock_after, 4)
         await db.delete(item)
     await db.flush()
 
     prod_stock_after = max(Decimal("0.0"), round(prod_stock_before - prod_output_qty, 4))
     current_value = prod_stock_before * Decimal(str(product.avg_cost or 0))
     removed_value = Decimal(str(batch.production_cost or 0))
-    restored_value = max(Decimal("0.0"), current_value - removed_value)
-    avg_cost_restored = round(restored_value / prod_stock_after, 4) if prod_stock_after > Decimal("0") else Decimal(str(product.avg_cost or 0))
+    restored_value = current_value - removed_value
+    if prod_stock_after > Decimal("0") and restored_value > Decimal("0"):
+        avg_cost_restored = round(restored_value / prod_stock_after, 4)
+    else:
+        avg_cost_restored = Decimal(str(product.avg_cost or 0))
 
     product.stock_qty = prod_stock_after
     product.avg_cost = avg_cost_restored

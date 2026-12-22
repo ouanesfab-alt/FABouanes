@@ -63,8 +63,8 @@ class ReportsService:
         net_margin_pct = round(float(net_profit / revenue) * 100.0, 1) if revenue > 0 else 0.0
         gross_margin_pct = round(float(gross_margin / revenue) * 100.0, 1) if revenue > 0 else 0.0
 
-        # Dépenses par catégorie
-        expenses_by_cat_raw = await self.repository.get_expenses_by_category()
+        # Dépenses par catégorie (filtrées sur la période sélectionnée)
+        expenses_by_cat_raw = await self.repository.get_expenses_by_category(date_from, date_to)
         expenses_by_cat_labels = [str(e["category"]) for e in expenses_by_cat_raw]
         expenses_by_cat_totals = [float(e["total"]) for e in expenses_by_cat_raw]
 
@@ -142,15 +142,21 @@ class ReportsService:
                             break
                 avg_delay = int(round(sum(delays) / len(delays))) if delays else None
 
-                # Limit check
+                # Limit check: prefer structured Client.credit_limit column, fall back to notes regex, then default
                 limit = Decimal("200000.0")
-                notes_str = str(client["notes"] or "")
-                match = re.search(r"(?i)limite\s*:\s*([\d\s]+)", notes_str)
-                if match:
-                    try:
-                        limit = Decimal(re.sub(r"[^\d]", "", match.group(1)))
-                    except Exception:
-                        pass
+                raw_limit = client.get("credit_limit") if isinstance(client, dict) else None
+                if raw_limit is not None and Decimal(str(raw_limit)) > Decimal("0"):
+                    limit = Decimal(str(raw_limit))
+                else:
+                    notes_str = str(client["notes"] or "")
+                    match = re.search(r"(?i)limite\s*:\s*([\d\s]+)", notes_str)
+                    if match:
+                        try:
+                            parsed_limit = Decimal(re.sub(r"[^\d]", "", match.group(1)))
+                            if parsed_limit > Decimal("0"):
+                                limit = parsed_limit
+                        except Exception:
+                            limit = Decimal("200000.0")
                 limit_utilized_pct = round(float(current_debt / limit) * 100.0, 1) if limit > 0 else 0.0
                 limit_utilized_pct_clamped = min(limit_utilized_pct, 100.0)
                 limit_exceeded = current_debt > limit

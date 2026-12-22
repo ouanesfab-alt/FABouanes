@@ -392,13 +392,20 @@ class ReportsRepository:
 
         return float(cogs_sales + cogs_raw)
 
-    async def get_expenses_by_category(self) -> list[dict[str, Any]]:
+    async def get_expenses_by_category(
+        self, date_from: str | None = None, date_to: str | None = None
+    ) -> list[dict[str, Any]]:
         try:
-            stmt = (
-                select(Expense.category, func.sum(Expense.amount).label("total"), func.count().label("count"))
-                .group_by(Expense.category)
-                .order_by(literal_column("total").desc())
+            stmt = select(
+                Expense.category,
+                func.sum(Expense.amount).label("total"),
+                func.count().label("count"),
             )
+            if date_from:
+                stmt = stmt.where(Expense.date >= date.fromisoformat(date_from) if isinstance(date_from, str) else date_from)
+            if date_to:
+                stmt = stmt.where(Expense.date <= date.fromisoformat(date_to) if isinstance(date_to, str) else date_to)
+            stmt = stmt.group_by(Expense.category).order_by(literal_column("total").desc())
 
             res = await self.session.execute(stmt)
             return [dict(row) for row in res.mappings().all()]
@@ -406,7 +413,7 @@ class ReportsRepository:
             return []
 
     async def get_clients(self) -> list[dict[str, Any]]:
-        stmt = select(Client.id, Client.name, Client.notes, Client.opening_credit)
+        stmt = select(Client.id, Client.name, Client.notes, Client.opening_credit, Client.credit_limit)
         res = await self.session.execute(stmt)
         return [dict(row) for row in res.mappings().all()]
 

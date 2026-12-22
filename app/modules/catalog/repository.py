@@ -64,7 +64,7 @@ class RawMaterialRepository(AsyncRepository[RawMaterial]):
             select(ProductionBatchItem.raw_material_id, ProductionBatchItem.quantity.label("qty"))
             .select_from(ProductionBatchItem)
             .join(ProductionBatch, ProductionBatch.id == ProductionBatchItem.batch_id)
-            .where(ProductionBatch.production_date >= cutoff_date_str)
+            .where(ProductionBatch.production_date >= cutoff_date)
         )
 
         source_q = union_all(stmt_sales, stmt_prod).subquery("source")

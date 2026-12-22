@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
@@ -9,7 +8,7 @@ from typing import Any, Dict, List
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events import DomainEvent, emit
-from app.modules.catalog.stock_service import refresh_sale_profits_for_item, unit_choices
+from app.modules.catalog.stock_service import unit_choices
 from app.core.models import FinishedProduct, RawMaterial, SavedRecipe, SavedRecipeItem
 from app.infra.perf_cache import async_cached_result, invalidate_cache_domains
 from app.modules.catalog.repository import FinishedProductRepository, RawMaterialRepository, SavedRecipeRepository
@@ -245,9 +244,6 @@ class CatalogService:
         updated = await self.raw_repo.update(rm)
         invalidate_cache_domains("catalog")
 
-        # Refresh profit snapshots asynchronously in a background thread
-        await asyncio.to_thread(refresh_sale_profits_for_item, "raw", material_id, schema.avg_cost, schema.sale_price)
-
         emit(
             DomainEvent(
                 "update",
@@ -276,11 +272,6 @@ class CatalogService:
 
         updated = await self.finished_repo.update(fp)
         invalidate_cache_domains("catalog")
-
-        # Refresh profit snapshots asynchronously
-        await asyncio.to_thread(
-            refresh_sale_profits_for_item, "finished", product_id, schema.avg_cost, schema.sale_price
-        )
 
         emit(
             DomainEvent(

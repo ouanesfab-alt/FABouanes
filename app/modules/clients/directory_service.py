@@ -152,11 +152,15 @@ async def has_supplier_operations(supplier_id: int, db: AsyncSession | None = No
 
 
 async def _has_supplier_operations_impl(supplier_id: int, db: AsyncSession) -> bool:
+    from app.core.models import SupplierPayment
+
     stmt1 = select(func.count()).select_from(Purchase).where(Purchase.supplier_id == supplier_id)
     stmt2 = select(func.count()).select_from(PurchaseDocument).where(PurchaseDocument.supplier_id == supplier_id)
+    stmt3 = select(func.count()).select_from(SupplierPayment).where(SupplierPayment.supplier_id == supplier_id)
     p_count = (await db.execute(stmt1)).scalar() or 0
     d_count = (await db.execute(stmt2)).scalar() or 0
-    return bool(p_count or d_count)
+    sp_count = (await db.execute(stmt3)).scalar() or 0
+    return bool(p_count or d_count or sp_count)
 
 
 async def delete_supplier_by_id(supplier_id: int, db: AsyncSession | None = None) -> None:

@@ -476,17 +476,21 @@ async def _dashboard_daily_summary(today: str, week_iso: str, db: AsyncSession) 
     )
     tp_cash = (
         select(
-            func.coalesce(select(func.sum(Sale.amount_paid)).where(Sale.sale_date == today_date).scalar_subquery(), 0)
+            func.coalesce(
+                select(func.sum(Sale.amount_paid))
+                .where(Sale.sale_date == today_date, Sale.sale_type == "cash")
+                .scalar_subquery(),
+                0,
+            )
             + func.coalesce(
-                select(func.sum(RawSale.amount_paid)).where(RawSale.sale_date == today_date).scalar_subquery(), 0
+                select(func.sum(RawSale.amount_paid))
+                .where(RawSale.sale_date == today_date, RawSale.sale_type == "cash")
+                .scalar_subquery(),
+                0,
             )
             + func.coalesce(
                 select(func.sum(Payment.amount))
-                .where(
-                    Payment.payment_date == today_date,
-                    Payment.sale_id.is_(None),
-                    Payment.raw_sale_id.is_(None),
-                )
+                .where(Payment.payment_date == today_date)
                 .scalar_subquery(),
                 0,
             )
@@ -587,7 +591,7 @@ async def _build_kpis_for_date(target_date: str, db: AsyncSession) -> dict[str, 
         select(
             func.coalesce(func.sum(Sale.total), 0).label("sales_total"),
             func.coalesce(func.sum(Sale.profit_amount), 0).label("profit"),
-            func.coalesce(func.sum(Sale.amount_paid), 0).label("paid"),
+            func.coalesce(func.sum(case((Sale.sale_type == "cash", Sale.amount_paid), else_=0)), 0).label("paid"),
         )
         .where(Sale.sale_date == target_date_obj)
         .cte("s")
@@ -596,18 +600,14 @@ async def _build_kpis_for_date(target_date: str, db: AsyncSession) -> dict[str, 
         select(
             func.coalesce(func.sum(RawSale.total), 0).label("sales_total"),
             func.coalesce(func.sum(RawSale.profit_amount), 0).label("profit"),
-            func.coalesce(func.sum(RawSale.amount_paid), 0).label("paid"),
+            func.coalesce(func.sum(case((RawSale.sale_type == "cash", RawSale.amount_paid), else_=0)), 0).label("paid"),
         )
         .where(RawSale.sale_date == target_date_obj)
         .cte("rs")
     )
     p_cte = (
         select(func.coalesce(func.sum(Payment.amount), 0).label("cash"))
-        .where(
-            Payment.payment_date == target_date_obj,
-            Payment.sale_id.is_(None),
-            Payment.raw_sale_id.is_(None),
-        )
+        .where(Payment.payment_date == target_date_obj)
         .cte("p")
     )
 
@@ -622,7 +622,7 @@ async def _build_kpis_for_date(target_date: str, db: AsyncSession) -> dict[str, 
         - select(func.coalesce(func.sum(Payment.amount), 0))
         .where(Payment.payment_type == "versement", Payment.payment_date <= target_date_obj)
         .scalar_subquery()
-        + select(func.coalesce(func.sum(Payment.amount), 0))
+        - select(func.coalesce(func.sum(Payment.amount), 0))
         .where(Payment.payment_type == "avance", Payment.payment_date <= target_date_obj)
         .scalar_subquery()
     )
@@ -835,12 +835,12 @@ async def _build_kpis_for_period(period: str, db: AsyncSession) -> dict[str, flo
 
     s_paid = (
         select(func.coalesce(func.sum(Sale.amount_paid), 0))
-        .where(Sale.sale_date >= start_date, Sale.sale_date <= today_obj)
+        .where(Sale.sale_date >= start_date, Sale.sale_date <= today_obj, Sale.sale_type == "cash")
         .scalar_subquery()
     )
     rs_paid = (
         select(func.coalesce(func.sum(RawSale.amount_paid), 0))
-        .where(RawSale.sale_date >= start_date, RawSale.sale_date <= today_obj)
+        .where(RawSale.sale_date >= start_date, RawSale.sale_date <= today_obj, RawSale.sale_type == "cash")
         .scalar_subquery()
     )
 
@@ -849,8 +849,6 @@ async def _build_kpis_for_period(period: str, db: AsyncSession) -> dict[str, flo
         .where(
             Payment.payment_date >= start_date,
             Payment.payment_date <= today_obj,
-            Payment.sale_id.is_(None),
-            Payment.raw_sale_id.is_(None),
         )
         .scalar_subquery()
     )
@@ -938,7 +936,7 @@ async def _build_kpi_history(metric: str, db: AsyncSession, days: int = 30) -> t
     elif metric == "cash":
         q1 = (
             select(Sale.sale_date, func.sum(Sale.amount_paid))
-            .where(Sale.sale_date >= start_date)
+            .where(Sale.sale_date >= start_date, Sale.sale_type == "cash")
             .group_by(Sale.sale_date)
         )
         res1 = await db.execute(q1)
@@ -948,7 +946,7 @@ async def _build_kpi_history(metric: str, db: AsyncSession, days: int = 30) -> t
 
         q2 = (
             select(RawSale.sale_date, func.sum(RawSale.amount_paid))
-            .where(RawSale.sale_date >= start_date)
+            .where(RawSale.sale_date >= start_date, RawSale.sale_type == "cash")
             .group_by(RawSale.sale_date)
         )
         res2 = await db.execute(q2)
@@ -958,11 +956,7 @@ async def _build_kpi_history(metric: str, db: AsyncSession, days: int = 30) -> t
 
         q3 = (
             select(Payment.payment_date, func.sum(Payment.amount))
-            .where(
-                Payment.payment_date >= start_date,
-                Payment.sale_id.is_(None),
-                Payment.raw_sale_id.is_(None),
-            )
+            .where(Payment.payment_date >= start_date)
             .group_by(Payment.payment_date)
         )
         res3 = await db.execute(q3)
@@ -1041,7 +1035,7 @@ async def _build_kpi_history(metric: str, db: AsyncSession, days: int = 30) -> t
             if ptype == "versement":
                 p_map[d] -= Decimal(str(amt or 0))
             elif ptype == "avance":
-                p_map[d] += Decimal(str(amt or 0))
+                p_map[d] -= Decimal(str(amt or 0))
 
         # Intégrer les crédits initiaux créés sur la période à leur date de création
         oc_changes = (

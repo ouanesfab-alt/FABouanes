@@ -220,7 +220,10 @@ class SalesCommands:
 
             # Delete only initial payment created automatically at credit sale creation
             await self.session.execute(
-                text("DELETE FROM payments WHERE sale_kind = 'finished' AND sale_id = :sale_id AND notes LIKE '%Paiement initial%'"),
+                text(
+                    "DELETE FROM payments WHERE sale_kind = 'finished' AND sale_id = :sale_id "
+                    "AND is_initial_payment = TRUE"
+                ),
                 {"sale_id": row_id},
             )
 
@@ -265,7 +268,10 @@ class SalesCommands:
 
         # Delete only initial payment created automatically at credit sale creation
         await self.session.execute(
-            text("DELETE FROM payments WHERE sale_kind = 'raw' AND raw_sale_id = :raw_sale_id AND notes LIKE '%Paiement initial%'"),
+            text(
+                "DELETE FROM payments WHERE sale_kind = 'raw' AND raw_sale_id = :raw_sale_id "
+                "AND is_initial_payment = TRUE"
+            ),
             {"raw_sale_id": row_id},
         )
 

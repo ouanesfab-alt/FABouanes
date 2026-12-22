@@ -55,11 +55,17 @@ class ClientRepository(AsyncRepository[Client]):
         return result.scalar_one_or_none()
 
     async def has_operations(self, client_id: int) -> bool:
-        """Check if client has any sales or payments (prevents deletion)."""
+        """Check if client has any opening balance, sales, documents, history, or payments (prevents deletion)."""
+        from app.core.models import ClientHistory, ImportedClientHistory, SaleDocument
+
+        stmt_oc = select(literal(1)).where(Client.id == client_id, Client.opening_credit > 0)
         stmt1 = select(literal(1)).where(Sale.client_id == client_id)
         stmt2 = select(literal(1)).where(RawSale.client_id == client_id)
         stmt3 = select(literal(1)).where(Payment.client_id == client_id)
-        union_stmt = union_all(stmt1, stmt2, stmt3).limit(1)
+        stmt4 = select(literal(1)).where(SaleDocument.client_id == client_id)
+        stmt5 = select(literal(1)).where(ClientHistory.client_id == client_id)
+        stmt6 = select(literal(1)).where(ImportedClientHistory.client_id == client_id)
+        union_stmt = union_all(stmt_oc, stmt1, stmt2, stmt3, stmt4, stmt5, stmt6).limit(1)
         result = await self.session.execute(union_stmt)
         return result.first() is not None
 
