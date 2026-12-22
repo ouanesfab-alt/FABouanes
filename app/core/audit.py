@@ -230,7 +230,7 @@ def row_to_dict(row: Any) -> Any:
             _logger.debug("row_to_dict keys() fallback: %s", exc)
     if isinstance(row, (list, tuple)):
         return [row_to_dict(item) for item in row]
-    if isinstance(row, datetime):
+    if isinstance(row, (datetime, date)):
         return row.isoformat()
     if isinstance(row, decimal.Decimal):
         return str(row)
@@ -267,7 +267,7 @@ def sanitize_payload(value: Any) -> Any:
         return [sanitize_payload(item) for item in value]
     if isinstance(value, tuple):
         return [sanitize_payload(item) for item in value]
-    if isinstance(value, (datetime,)):
+    if isinstance(value, (datetime, date)):
         return value.isoformat()
     if isinstance(value, decimal.Decimal):
         return str(value)

@@ -250,7 +250,7 @@ async def _enqueue_backup_upload_impl(
             "backup_type": backup_type,
             "local_path": str(local_path),
             "requested_by_user_id": requested_by_user_id,
-            "context_json": "" if meta is None else json.dumps(meta, ensure_ascii=True, sort_keys=True),
+            "context_json": "" if meta is None else json.dumps(meta, ensure_ascii=True, sort_keys=True, default=str),
         },
     )
     row = res.first()
@@ -320,12 +320,14 @@ async def _retention_limit_for_type(backup_type: str, db: AsyncSession) -> int:
 
 
 async def _apply_retention_to_directory(directory: Path, backup_type: str, db: AsyncSession) -> None:
+    if not directory.exists():
+        return
     # Gestion des extensions de sauvegarde (.sql.gz.enc, .sql.gz, .sql)
     all_files = []
     for pattern in ("*.sql.gz.enc", "*.sql.gz", "*.sql"):
         all_files.extend(directory.glob(pattern))
     files = sorted(set(all_files), key=lambda p: p.stat().st_mtime, reverse=True)
-    limit = await _retention_limit_for_type(backup_type, db)
+    limit = max(1, int(await _retention_limit_for_type(backup_type, db) or 1))
     for old_file in files[limit:]:
         try:
             old_file.unlink()
@@ -399,6 +401,7 @@ async def run_pending_backup_jobs(limit: int = 3) -> int:
             WHERE status = 'pending'
             ORDER BY id ASC
             LIMIT :limit
+            FOR UPDATE SKIP LOCKED
             """),
             {"limit": int(limit)},
         )

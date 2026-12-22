@@ -221,9 +221,9 @@ class _DbRateLimitStore:
         try:
             for k in exact_keys:
                 execute_db("DELETE FROM rate_limit_events WHERE key = %s", (k,))
-            u = username.strip().lower()
+            u = username.strip().lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             execute_db(
-                "DELETE FROM rate_limit_events WHERE key LIKE %s OR key LIKE %s",
+                "DELETE FROM rate_limit_events WHERE key LIKE %s ESCAPE '\\' OR key LIKE %s ESCAPE '\\'",
                 (f"%:user:{u}", f"%:user_account:{u}"),
             )
         except Exception as exc:
