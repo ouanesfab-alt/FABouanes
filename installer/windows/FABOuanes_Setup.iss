@@ -1063,7 +1063,7 @@ begin
   PageAiChoice := CreateCustomPage(
     PagePgConfig.ID,
     'Choix de l''Intelligence Artificielle',
-    'Choisissez le mode de fonctionnement de l''IA Sabrina.'
+    'Choisissez le mode de fonctionnement de l''Assistant IA.'
   );
 
   TopPos := 0;

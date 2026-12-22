@@ -770,3 +770,193 @@ def test_assistant_briefing_sync_and_async_real_db():
 
     async_res = asyncio.run(_run())
     assert isinstance(async_res, dict)
+
+
+def test_refresh_sale_profits_tonne_decimal_and_reverse_purchase_real_db():
+    from decimal import Decimal
+    from datetime import date
+    from app.core.models import Client, FinishedProduct, Purchase, RawMaterial, RawSale, Sale, Supplier
+    from app.modules.catalog import stock_service as ss
+
+    async def _run():
+        eng = _eng()
+        try:
+            async with AsyncSession(eng, expire_on_commit=False) as session:
+                suffix = uuid.uuid4().hex[:8]
+                cli = Client(name=f"CliProf_{suffix}", phone="", address="", notes="", opening_credit=Decimal("0"))
+                sup = Supplier(name=f"SupProf_{suffix}", phone="", address="", notes="")
+                fp = FinishedProduct(
+                    name=f"FPProf_{suffix}",
+                    stock_qty=Decimal("2000"),
+                    avg_cost=Decimal("50"),
+                    sale_price=Decimal("70"),
+                )
+                rm = RawMaterial(
+                    name=f"RMProf_{suffix}",
+                    stock_qty=Decimal("2000"),
+                    avg_cost=Decimal("40"),
+                    unit_price=Decimal("55"),
+                )
+                session.add_all([cli, sup, fp, rm])
+                await session.flush()
+
+                sale_fp = Sale(
+                    client_id=cli.id,
+                    finished_product_id=fp.id,
+                    quantity=Decimal("1"),
+                    unit="tonne",
+                    unit_price=Decimal("70000"),
+                    total=Decimal("70000"),
+                    amount_paid=Decimal("0"),
+                    balance_due=Decimal("70000"),
+                    sale_type="credit",
+                    sale_date=date.today(),
+                    cost_price_snapshot=Decimal("50"),
+                    profit_amount=Decimal("20000"),
+                )
+                sale_rm = RawSale(
+                    client_id=cli.id,
+                    raw_material_id=rm.id,
+                    quantity=Decimal("2"),
+                    unit="sac 50",
+                    unit_price=Decimal("2500"),
+                    total=Decimal("5000"),
+                    amount_paid=Decimal("0"),
+                    balance_due=Decimal("5000"),
+                    sale_type="credit",
+                    sale_date=date.today(),
+                    cost_price_snapshot=Decimal("40"),
+                    profit_amount=Decimal("1000"),
+                )
+                pur_fp = Purchase(
+                    supplier_id=sup.id,
+                    finished_product_id=fp.id,
+                    quantity=Decimal("500"),
+                    unit="kg",
+                    unit_price=Decimal("60"),
+                    total=Decimal("30000"),
+                    purchase_date=date.today(),
+                    notes="",
+                )
+                pur_rm = Purchase(
+                    supplier_id=sup.id,
+                    raw_material_id=rm.id,
+                    quantity=Decimal("500"),
+                    unit="kg",
+                    unit_price=Decimal("44"),
+                    total=Decimal("22000"),
+                    purchase_date=date.today(),
+                    notes="",
+                )
+                session.add_all([sale_fp, sale_rm, pur_fp, pur_rm])
+                await session.flush()
+
+                await ss._refresh_sale_profits_for_item_impl("finished", fp.id, Decimal("60"), None, session)
+                await ss._refresh_sale_profits_for_item_impl("raw", rm.id, Decimal("45"), None, session)
+                await session.refresh(sale_fp)
+                await session.refresh(sale_rm)
+                # 1 tonne = 1000 kg -> 70000 - 1000*60 = 10000 (not 69940!)
+                assert Decimal(str(sale_fp.profit_amount)) == Decimal("10000")
+                assert Decimal(str(sale_fp.cost_price_snapshot)) == Decimal("60")
+                # 2 sac 50 = 100 kg -> 5000 - 100*45 = 500
+                assert Decimal(str(sale_rm.profit_amount)) == Decimal("500")
+                assert Decimal(str(sale_rm.cost_price_snapshot)) == Decimal("45")
+
+                assert await ss._reverse_purchase_impl(pur_fp.id, session) is True
+                assert await ss._reverse_purchase_impl(pur_rm.id, session) is True
+                assert await ss._reverse_purchase_impl(99999999, session) is False
+                await session.refresh(fp)
+                await session.refresh(rm)
+                assert Decimal(str(fp.stock_qty)) == Decimal("1500")
+                assert Decimal(str(rm.stock_qty)) == Decimal("1500")
+                await session.rollback()
+        finally:
+            await eng.dispose()
+
+    asyncio.run(_run())
+
+
+def test_edit_payment_context_and_form_real_db():
+    from decimal import Decimal
+    from datetime import date
+    from app.core.models import Client, Payment
+    from app.modules.payments import service as pay_svc
+
+    async def _run():
+        eng = _eng()
+        try:
+            async with AsyncSession(eng, expire_on_commit=False) as session:
+                suffix = uuid.uuid4().hex[:8]
+                cli = Client(name=f"CliPay_{suffix}", phone="", address="", notes="", opening_credit=Decimal("10000"))
+                session.add(cli)
+                await session.flush()
+
+                pay = Payment(
+                    client_id=cli.id,
+                    amount=Decimal("2000"),
+                    payment_date=date.today(),
+                    notes="init",
+                    payment_type="versement",
+                )
+                session.add(pay)
+                await session.flush()
+
+                assert await pay_svc._get_edit_payment_context_impl(99999999, session) is None
+                ctx = await pay_svc._get_edit_payment_context_impl(pay.id, session)
+                assert ctx is not None
+                assert ctx["payment"]["id"] == pay.id
+
+                new_id = await pay_svc._edit_payment_from_form_impl(
+                    pay.id,
+                    {
+                        "client_id": str(cli.id),
+                        "amount": "2500",
+                        "payment_date": date.today().isoformat(),
+                        "payment_type": "versement",
+                        "notes": "updated",
+                        "sale_link": "",
+                    },
+                    session,
+                )
+                assert new_id > 0
+                await session.rollback()
+        finally:
+            await eng.dispose()
+
+    asyncio.run(_run())
+
+
+def test_clients_import_rejects_invalid_history_date_real_db():
+    from app.modules.clients.service import ClientService
+
+    async def _run():
+        eng = _eng()
+        try:
+            async with AsyncSession(eng, expire_on_commit=False) as session:
+                svc = ClientService(session)
+                res = await svc._import_parsed_client_rows(
+                    [
+                        {
+                            "name": f"CliBadDate_{uuid.uuid4().hex[:6]}",
+                            "phone": "",
+                            "address": "",
+                            "opening_credit": 100.0,
+                            "history_rows": [
+                                {
+                                    "date": "not-a-date",
+                                    "designation": "Test",
+                                    "montant_achat": 100.0,
+                                    "montant_verse": 0.0,
+                                    "solde_cumule": 100.0,
+                                    "ordre_import": 1,
+                                }
+                            ],
+                        }
+                    ]
+                )
+                assert res["created"] == 0
+                assert any("Date d'historique invalide" in e for e in res["errors"])
+        finally:
+            await eng.dispose()
+
+    asyncio.run(_run())

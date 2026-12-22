@@ -17,7 +17,7 @@
 
 ---
 
-**FABOuanes** est un ERP complet destiné aux PME algériennes. Il couvre la facturation, la gestion des stocks et de la production, la comptabilité conforme au Système Comptable Financier (SCF), et intègre un assistant IA conversationnel (**Sabrina**) capable d'exécuter des requêtes métier en langage naturel.
+**FABOuanes** est un ERP complet destiné aux PME algériennes. Il couvre la facturation, la gestion des stocks et de la production, la comptabilité conforme au Système Comptable Financier (SCF), et intègre un **Assistant IA** conversationnel capable d'exécuter des requêtes métier en langage naturel.
 
 Le projet se déploie en **trois modes** : application desktop Windows autonome (installateur `.exe` avec PostgreSQL embarqué), serveur réseau Linux/Termux pour accès multi-appareils, ou conteneur Docker Compose.
 
@@ -49,7 +49,7 @@ Le projet se déploie en **trois modes** : application desktop Windows autonome 
 | **Gestion commerciale** | Ventes cash ou à crédit, achats fournisseurs, facturation proforma et définitive, acomptes, créances et règlements |
 | **Stocks & Production** | Suivi matières premières / produits finis, coût moyen pondéré (CMP), alertes seuil critique, ordres de fabrication |
 | **Comptabilité SCF** | Plan comptable algérien, écritures automatiques, journal centralisateur, bilans |
-| **Assistant IA (Sabrina)** | Requêtes en langage naturel, exécution d'actions métier sécurisées, mémoire de conversation, garde-fou SQL (AST `sqlglot`) |
+| **Assistant IA** | Requêtes en langage naturel, exécution d'actions métier sécurisées, mémoire de conversation, garde-fou SQL (AST `sqlglot`) |
 | **PWA multi-plateforme** | Interface installable sans store, synchronisation hors-ligne (IndexedDB + Service Workers), API REST JWT |
 | **Desktop Windows** | Installateur `.exe` tout-en-un (Inno Setup 6 + PyInstaller + PostgreSQL 18 silencieux) |
 | **Serveur Termux** | Déploiement sur smartphone Android avec auto-heal PostgreSQL et Wake-Lock CPU |
@@ -76,7 +76,7 @@ flowchart TB
         MOD["Sales · Purchases · Catalog<br/>Clients · Payments · Expenses<br/>Production · Accounting · Reports"]
     end
 
-    subgraph IA["Assistant Sabrina"]
+    subgraph IA["Assistant IA"]
         NLP["Intent Parser · RAG<br/>SQLGuard · Gemini / Ollama"]
     end
 
@@ -176,7 +176,7 @@ Variables d'environnement dans le fichier **`.env`** :
 | `SECRET_KEY` | Clé JWT et sessions | Générée aléatoirement |
 | `FAB_HOST` | Adresse d'écoute | `0.0.0.0` |
 | `FAB_PORT` | Port TCP | `5000` |
-| `GEMINI_API_KEY` | Clé API Sabrina (Gemini) | — |
+| `GEMINI_API_KEY` | Clé API Assistant IA (Gemini) | — |
 | `OLLAMA_BASE_URL` | URL Ollama locale | `http://127.0.0.1:11434` |
 | `FAB_HTTPS` | Activer HTTPS auto-signé | `0` |
 | `FAB_SLOW_SQL_MS` | Seuil requêtes SQL lentes (ms) | `100` |
@@ -192,7 +192,7 @@ FABouanes/
 │   ├── core/             # DB async, sécurité, audit, permissions, config
 │   ├── modules/          # Domaines métier découplés
 │   │   ├── accounting/   # Comptabilité SCF
-│   │   ├── assistant/    # Sabrina IA (RAG, SQLGuard, mémoire)
+│   │   ├── assistant/    # Assistant IA (RAG, SQLGuard, mémoire)
 │   │   ├── catalog/      # Catalogue produits & matières
 │   │   ├── clients/      # Gestion des clients
 │   │   ├── expenses/     # Charges opérationnelles
@@ -230,7 +230,7 @@ FABouanes/
 | `production` | Ordres de fabrication, transformation MP → PF |
 | `accounting` | Plan comptable SCF, écritures, journaux, bilans |
 | `reports` | Synthèses financières, exports CSV/JSON |
-| `assistant` | Sabrina IA — requêtes NL, actions métier, mémoire |
+| `assistant` | Assistant IA — requêtes NL, actions métier, mémoire |
 
 ---
 

@@ -290,64 +290,66 @@ async def _recalc_sale_document_totals_impl(document_id: int, db: AsyncSession) 
     )
 
 
+def _unit_kg_factor_expr(unit_col):
+    """Expression SQL de conversion d'unité vers kg (Decimal, incluant tonne/t)."""
+    unit_lower = func.lower(func.trim(unit_col))
+    return case(
+        (
+            unit_lower.like("sac%"),
+            case(
+                (unit_lower.like("%50%"), Decimal("50")),
+                (unit_lower.like("%40%"), Decimal("40")),
+                (unit_lower.like("%25%"), Decimal("25")),
+                else_=Decimal("50"),
+            ),
+        ),
+        (unit_lower.in_(["qt", "quintal"]), Decimal("100")),
+        (unit_lower.in_(["t", "tonne", "tonnes", "ton"]), Decimal("1000")),
+        else_=Decimal("1"),
+    )
+
+
 async def refresh_sale_profits_for_item(
-    item_kind: str, item_id: int, avg_cost: float, sale_price: float | None = None, db: AsyncSession | None = None
+    item_kind: str,
+    item_id: int,
+    avg_cost: float | Decimal,
+    sale_price: float | Decimal | None = None,
+    db: AsyncSession | None = None,
 ) -> None:
     async with unit_of_work(db, auto_commit=True) as session:
         await _refresh_sale_profits_for_item_impl(item_kind, item_id, avg_cost, sale_price, session)
 
 
 async def _refresh_sale_profits_for_item_impl(
-    item_kind: str, item_id: int, avg_cost: float, sale_price: float | None, db: AsyncSession
+    item_kind: str,
+    item_id: int,
+    avg_cost: float | Decimal,
+    sale_price: float | Decimal | None,
+    db: AsyncSession,
 ) -> None:
+    avg_cost_dec = Decimal(str(avg_cost or 0))
     if item_kind == "raw":
-        unit_lower = func.lower(func.trim(RawSale.unit))
-        factor = case(
-            (
-                unit_lower.like("sac%"),
-                case(
-                    (unit_lower.like("%50%"), 50.0),
-                    (unit_lower.like("%40%"), 40.0),
-                    (unit_lower.like("%25%"), 25.0),
-                    else_=50.0,
-                ),
-            ),
-            (unit_lower.in_(["qt", "quintal"]), 100.0),
-            else_=1.0,
-        )
+        factor = _unit_kg_factor_expr(RawSale.unit)
         qty_kg = RawSale.quantity * factor
         total = RawSale.quantity * RawSale.unit_price
-        profit = total - qty_kg * avg_cost
+        profit = total - qty_kg * avg_cost_dec
 
         await db.execute(
             update(RawSale)
             .where(RawSale.raw_material_id == item_id)
-            .values(cost_price_snapshot=avg_cost, profit_amount=profit)
+            .values(cost_price_snapshot=avg_cost_dec, profit_amount=profit)
         )
         return
 
-    unit_lower = func.lower(func.trim(Sale.unit))
-    factor = case(
-        (
-            unit_lower.like("sac%"),
-            case(
-                (unit_lower.like("%50%"), 50.0),
-                (unit_lower.like("%40%"), 40.0),
-                (unit_lower.like("%25%"), 25.0),
-                else_=50.0,
-            ),
-        ),
-        (unit_lower.in_(["qt", "quintal"]), 100.0),
-        else_=1.0,
-    )
+    factor = _unit_kg_factor_expr(Sale.unit)
     qty_kg = Sale.quantity * factor
     total = Sale.quantity * Sale.unit_price
-    profit = total - qty_kg * avg_cost
+    profit = total - qty_kg * avg_cost_dec
 
     await db.execute(
         update(Sale)
         .where(Sale.finished_product_id == item_id)
-        .values(cost_price_snapshot=avg_cost, profit_amount=profit)
+        .values(cost_price_snapshot=avg_cost_dec, profit_amount=profit)
     )
 
 

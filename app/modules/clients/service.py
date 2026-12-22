@@ -515,9 +515,13 @@ class ClientService:
                 rows = data.get("rows", [])
                 # Le dernier solde cumulé de l'historique = le vrai solde actuel dû
                 # (rows[0] = solde d'ouverture historique, rows[-1] = dette finale réelle)
-                opening = rows[-1]["solde_cumule"] if rows else data.get("solde_final", 0.0)
-                if opening <= 0 and parsed.get("opening_credit", 0.0) > 0:
-                    opening = parsed["opening_credit"]
+                opening = (
+                    float(rows[-1].get("solde_cumule") or 0.0)
+                    if rows
+                    else float(data.get("solde_final") or 0.0)
+                )
+                if opening <= 0 and float(parsed.get("opening_credit") or 0.0) > 0:
+                    opening = float(parsed["opening_credit"])
 
                 client_name_val = parsed["name"] or data["client_name"] or "Client inconnu"
                 name_key = str(client_name_val).strip().casefold()
@@ -663,9 +667,14 @@ class ClientService:
                     )
                     history_objs = []
                     for r in row["history_rows"]:
-                        dt_val = r["date"]
+                        dt_val = r.get("date")
                         if isinstance(dt_val, str):
-                            op_date = date.fromisoformat(dt_val.strip())
+                            try:
+                                op_date = date.fromisoformat(dt_val.strip())
+                            except ValueError as exc:
+                                raise ValueError(f"Date d'historique invalide: {dt_val!r}") from exc
+                        elif dt_val is None:
+                            raise ValueError("Date d'historique manquante dans le fichier Excel.")
                         else:
                             op_date = dt_val
 
