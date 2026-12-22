@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, timedelta
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -14,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.async_db import get_async_session
 from app.core.database import db_manager
-from app.core.models import FinishedProduct, Sale
+from app.core.models import FinishedProduct, RawSale, Sale
 from app.modules.assistant.schema_context import get_gemini_api_key
+from app.modules.catalog.stock_service import _unit_kg_factor_expr
 from app.modules.reports.repository import (
     get_dashboard_snapshot,
     get_kpi_history_last_30_days,
@@ -84,7 +86,9 @@ async def api_kpi_date(request: Request, db: AsyncSession = Depends(get_async_se
         return JSONResponse({"error": "Authentification requise."}, status_code=401)
     target_date = request.query_params.get("date", date.today().isoformat())
     try:
-        return JSONResponse(await get_kpis_for_date(target_date, db=db))
+        kpis = await get_kpis_for_date(target_date, db=db)
+        payload = {k: float(v) if isinstance(v, Decimal) else v for k, v in kpis.items()}
+        return JSONResponse(payload)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     except Exception:
@@ -181,13 +185,14 @@ async def api_sabrina_smart_summary(
 
     try:
         cutoff_30d = date.today() - timedelta(days=30)
-        daily_rate_expr = func.coalesce(func.sum(Sale.quantity), 0.0) / 30.0
+        sold_kg_expr = func.coalesce(func.sum(Sale.quantity * _unit_kg_factor_expr(Sale.unit)), Decimal("0"))
+        daily_rate_expr = sold_kg_expr / Decimal("30")
 
         depletion_stmt = (
             select(
                 FinishedProduct.name,
                 cast(FinishedProduct.stock_qty, Float).label("stock"),
-                daily_rate_expr.label("daily_rate"),
+                cast(daily_rate_expr, Float).label("daily_rate"),
             )
             .outerjoin(
                 Sale,
@@ -205,8 +210,23 @@ async def api_sabrina_smart_summary(
         predicted_depletions = depletions_res.mappings().all()
 
         yesterday = date.today() - timedelta(days=1)
-        yesterday_stmt = select(func.coalesce(func.sum(Sale.total), 0.0)).where(Sale.sale_date == yesterday)
-        yesterday_total = float(await db.scalar(yesterday_stmt) or 0.0)
+        yesterday_fp = Decimal(
+            str(
+                await db.scalar(
+                    select(func.coalesce(func.sum(Sale.total), Decimal("0"))).where(Sale.sale_date == yesterday)
+                )
+                or 0
+            )
+        )
+        yesterday_raw = Decimal(
+            str(
+                await db.scalar(
+                    select(func.coalesce(func.sum(RawSale.total), Decimal("0"))).where(RawSale.sale_date == yesterday)
+                )
+                or 0
+            )
+        )
+        yesterday_total = float(yesterday_fp + yesterday_raw)
 
         alerts = []
         if predicted_depletions:
