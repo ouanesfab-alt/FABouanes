@@ -388,7 +388,7 @@
             </td>
             <td style="text-align: center;">
               {% if doc.pdf_url %}
-              <a href="{{ doc.pdf_url }}" target="_blank" class="btn btn-sm btn-link p-0 text-accent js-no-transition" title="Télécharger le PDF" style="font-size: 1.1rem;">
+              <a href="{{ doc.pdf_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-link p-0 text-accent js-no-transition" title="Télécharger le PDF" style="font-size: 1.1rem;">
                 <i class="bi bi-file-earmark-pdf"></i>
               </a>
               {% else %}
@@ -435,7 +435,7 @@
       </div>
       <div class="mac-modal-actions-wrap">
         <a class="btn btn-sm btn-outline-secondary js-no-transition" id="modalSourceLink" href="#" title="Aller à la source"><i class="bi bi-box-arrow-up-right"></i></a>
-        <a class="btn btn-sm btn-outline-secondary js-no-transition" id="modalPdfLink" href="#" target="_blank" title="Télécharger le PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+        <a class="btn btn-sm btn-outline-secondary js-no-transition" id="modalPdfLink" href="#" target="_blank" rel="noopener noreferrer" title="Télécharger le PDF"><i class="bi bi-file-earmark-pdf"></i></a>
         <button class="btn btn-sm btn-dark js-no-transition" id="modalPrintBtn" title="Imprimer"><i class="bi bi-printer"></i></button>
         <form method="post" action="{{ url_for('bons_space') }}" class="m-0 d-inline-block js-confirm-submit" data-confirm="Supprimer ce PDF ?" id="modalDeleteForm">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -479,7 +479,9 @@
       modalIframe.contentWindow.downloadPDF();
     } else if (this.getAttribute('href') === '#') {
       e.preventDefault();
-      alert("Le téléchargement de ce document n'est pas disponible ou est en cours de préparation.");
+      if (typeof window.showToast === 'function') {
+        window.showToast("Le téléchargement de ce document n'est pas disponible ou est en cours de préparation.", 'warning');
+      }
     }
   });
   const modalPrintBtn = document.getElementById('modalPrintBtn');

@@ -142,7 +142,7 @@ export function updateClientCreditStatus(clientSelectEl) {
       <div>Nouveau solde : <span class="text-danger fw-bold">${newProjected.toLocaleString('fr-FR', {minimumFractionDigits: 2})} DA</span> &gt; Plafond : <strong>${limit.toLocaleString('fr-FR', {minimumFractionDigits: 2})} DA</strong></div>
       <div class="form-check mt-2 pt-1 border-top border-danger-subtle">
         <input class="form-check-input" type="checkbox" name="allow_overlimit" id="allowOverlimitCheck" value="1">
-        <label class="form-check-label text-dark fw-medium" for="allowOverlimitCheck">Forcer l'autorisation de crédit exceptionnel</label>
+        <label class="form-check-label fw-medium" for="allowOverlimitCheck">Forcer l'autorisation de crédit exceptionnel</label>
       </div>
     `;
   } else if (limit !== null) {

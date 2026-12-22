@@ -207,4 +207,30 @@ test('Production CSS bundle exists and has balanced braces', () => {
     assert.ok(open > 100 && open === close, `Unbalanced CSS braces: ${open}/${close}`);
 });
 
+test('All target=_blank links include rel=noopener and templates avoid raw alert()', () => {
+    const walk = (dir) => {
+        const out = [];
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) out.push(...walk(full));
+            else if (entry.name.endsWith('.html')) out.push(full);
+        }
+        return out;
+    };
+    const blankRe = /<a\b[^>]*target=["']_blank["'][^>]*>/gi;
+    const alertRe = /(?<![a-zA-Z0-9_.])alert\s*\(/g;
+    const tabnab = [];
+    const alerts = [];
+    for (const file of walk(path.join(process.cwd(), 'templates'))) {
+        const relPath = path.relative(process.cwd(), file);
+        const text = fs.readFileSync(file, 'utf8');
+        for (const m of text.matchAll(blankRe)) {
+            if (!/noopener/i.test(m[0])) tabnab.push(relPath);
+        }
+        if (alertRe.test(text)) alerts.push(relPath);
+    }
+    assert.deepStrictEqual(tabnab, [], `target=_blank missing rel=noopener: ${tabnab.join(', ')}`);
+    assert.deepStrictEqual(alerts, [], `Raw alert() found in templates: ${alerts.join(', ')}`);
+});
+
 

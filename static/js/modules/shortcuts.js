@@ -19,7 +19,7 @@ export function initShortcutsModule() {
       return;
     }
 
-    // Ctrl + J: Focus Sabrina Assistant input
+    // Ctrl + J: Focus AI Assistant input
     if (isCmdOrCtrl && e.key.toLowerCase() === 'j') {
       e.preventDefault();
       const chatInput = document.getElementById('fabChatInput');

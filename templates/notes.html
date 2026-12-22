@@ -833,7 +833,9 @@
         setTimeout(() => noteTitle.focus(), 100);
       }
     } catch (e) {
-      alert("Erreur lors de la création de la note.");
+      if (typeof window.showToast === 'function') {
+        window.showToast("Erreur lors de la création de la note.", 'danger');
+      }
     }
   }
 
@@ -863,7 +865,9 @@
         }
       }
     } catch (e) {
-      alert("Erreur lors de la suppression.");
+      if (typeof window.showToast === 'function') {
+        window.showToast("Erreur lors de la suppression.", 'danger');
+      }
     }
   }
 

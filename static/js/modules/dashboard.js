@@ -32,8 +32,8 @@ if (typeof document !== 'undefined') {
 	});
 }
 
-	// ─── SABRINA QUICK PROMPT HELPER ───
-	window.askSabrina = function(promptText) {
+	// ─── ASSISTANT IA QUICK PROMPT HELPER ───
+	window.askAssistant = function(promptText) {
 		const chatInput = document.getElementById('fabChatInput');
 		if (chatInput) {
 			chatInput.value = promptText;
@@ -41,6 +41,7 @@ if (typeof document !== 'undefined') {
 			if (sendBtn) sendBtn.click();
 		}
 	};
+	window.askSabrina = window.askAssistant;
 
 	// ─── KPI SHEET HELPERS ───
 	let currentKpiKey = window.currentKpiKey || '';
@@ -81,7 +82,7 @@ if (typeof document !== 'undefined') {
 		}
 	});
 
-	// ─── SABRINA ASSISTANT WIDGET ───
+	// ─── ASSISTANT IA WIDGET ───
 	(function () {
 		const hero = document.getElementById('fabHero');
 		const chatArea = document.getElementById('fabChatArea');
