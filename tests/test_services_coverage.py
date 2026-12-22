@@ -1001,8 +1001,8 @@ class TestServicesDirect:
     async def test_stock_service(self):
         from app.modules.catalog.stock_service import unit_choices, qty_to_kg, unit_price_to_kg
         assert isinstance(unit_choices(), list)
-        assert qty_to_kg(10.0, "sac (50kg)") == 500.0
-        assert unit_price_to_kg(10.0, "quintal") == 0.1
+        assert qty_to_kg(10.0, "sac (50kg)") == Decimal("500")
+        assert unit_price_to_kg(10.0, "quintal") == Decimal("0.1")
 
     @pytest.mark.asyncio
     async def test_print_service(self):

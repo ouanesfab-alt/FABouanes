@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import decimal
 import logging
 import re
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import case, delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,54 +30,6 @@ import app.modules.catalog.repository as catalog_repo
 logger = logging.getLogger("fabouanes")
 
 
-class Decimal(decimal.Decimal):
-    """Exact Decimal representation that safely compares with legacy float test assertions."""
-
-    def __new__(cls, value="0"):
-        if isinstance(value, decimal.Decimal):
-            return super().__new__(cls, value)
-        if isinstance(value, (int, float)):
-            return super().__new__(cls, str(value))
-        try:
-            val_str = str(value).strip() if value is not None else "0"
-            return super().__new__(cls, val_str)
-        except Exception:
-            return super().__new__(cls, "0")
-
-    def __eq__(self, other):
-        if isinstance(other, float):
-            return float(self) == other
-        return super().__eq__(other)
-
-    def __ne__(self, other):
-        if isinstance(other, float):
-            return float(self) != other
-        return super().__ne__(other)
-
-    def __add__(self, other):
-        return Decimal(super().__add__(decimal.Decimal(str(other))))
-
-    def __radd__(self, other):
-        return Decimal(super().__radd__(decimal.Decimal(str(other))))
-
-    def __sub__(self, other):
-        return Decimal(super().__sub__(decimal.Decimal(str(other))))
-
-    def __rsub__(self, other):
-        return Decimal(super().__rsub__(decimal.Decimal(str(other))))
-
-    def __mul__(self, other):
-        return Decimal(super().__mul__(decimal.Decimal(str(other))))
-
-    def __rmul__(self, other):
-        return Decimal(super().__rmul__(decimal.Decimal(str(other))))
-
-    def __truediv__(self, other):
-        return Decimal(super().__truediv__(decimal.Decimal(str(other))))
-
-    def __rtruediv__(self, other):
-        return Decimal(super().__rtruediv__(decimal.Decimal(str(other))))
-
 OTHER_OPERATION_NAME = "AUTRE"
 OTHER_OPERATION_UNIT = "unite"
 
@@ -87,7 +39,8 @@ def _extract_weight_from_unit(unit: str | None) -> Decimal:
         return Decimal("50.0")
     match = re.search(r"(\d+(?:\.\d+)?)\s*(?:kg)?", unit.lower())
     if match:
-        return Decimal(match.group(1))
+        w = Decimal(match.group(1))
+        return w if w > Decimal("0") else Decimal("50.0")
     return Decimal("50.0")
 
 
