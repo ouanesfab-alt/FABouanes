@@ -155,3 +155,32 @@ def test_reports_expenses_by_category_accepts_date_filter():
     sig = inspect.signature(repo.get_expenses_by_category)
     assert "date_from" in sig.parameters
     assert "date_to" in sig.parameters
+
+
+def test_expense_service_rejects_invalid_amounts():
+    from app.modules.expenses.service import add_expense
+
+    for bad in (Decimal("0"), Decimal("-50"), Decimal("NaN"), Decimal("Infinity"), "not-a-number"):
+        with pytest.raises(ValueError):
+            asyncio.run(add_expense(AsyncMock(), date.today(), "general", "desc", bad))
+
+
+def test_supplier_payment_rejects_nan_and_future_date():
+    from datetime import timedelta
+    from app.core.model_utils import algiers_today
+    from app.modules.purchases.service import create_supplier_payment
+
+    for bad_amt in (Decimal("0"), Decimal("-10"), Decimal("NaN"), Decimal("Infinity")):
+        with pytest.raises(ValidationError):
+            asyncio.run(create_supplier_payment(1, bad_amt))
+
+    future = (algiers_today() + timedelta(days=5)).isoformat()
+    with pytest.raises(ValidationError, match="futur"):
+        asyncio.run(create_supplier_payment(1, Decimal("100"), payment_date=future))
+
+
+def test_admin_template_uses_assistant_ia_visible_labels():
+    src = Path("templates/admin.html").read_text(encoding="utf-8")
+    assert "Sabrina (IA)" not in src
+    assert "Sabrina — Configuration de l'IA" not in src
+    assert "Assistant IA — Configuration" in src

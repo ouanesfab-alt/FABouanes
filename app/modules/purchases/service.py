@@ -700,19 +700,28 @@ async def create_supplier_payment(
 ) -> int:
     """Enregistre un paiement/versement fournisseur via le Unit of Work."""
     from datetime import date
-    from decimal import Decimal
+    from decimal import Decimal, InvalidOperation
 
     from app.core.exceptions import NotFoundError, ValidationError
+    from app.core.model_utils import algiers_today
     from app.core.uow import unit_of_work
 
-    amt = Decimal(str(amount or 0))
-    if amt <= Decimal("0"):
+    try:
+        amt = Decimal(str(amount if amount is not None else 0))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValidationError("Le montant du versement est invalide.") from exc
+    if amt.is_nan() or amt.is_infinite() or amt <= Decimal("0"):
         raise ValidationError("Le montant du versement doit être supérieur à 0.")
 
     if payment_date:
-        p_date_obj = date.fromisoformat(str(payment_date)) if isinstance(payment_date, str) else payment_date
+        try:
+            p_date_obj = date.fromisoformat(str(payment_date).strip()) if isinstance(payment_date, str) else payment_date
+        except ValueError as exc:
+            raise ValidationError("Date de paiement invalide.") from exc
+        if p_date_obj > algiers_today():
+            raise ValidationError("La date de paiement ne peut pas être dans le futur.")
     else:
-        p_date_obj = date.today()
+        p_date_obj = algiers_today()
     async with unit_of_work(db) as session:
         supplier_exists = (
             await session.execute(select(Supplier.id).where(Supplier.id == supplier_id).with_for_update())

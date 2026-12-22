@@ -35,64 +35,87 @@ async def handle_production(
         notes = str(func_args.get("notes", "")).strip()
 
         async with unit_of_work(session_factory=lambda: session_maker) as session:
-            # 1. Fetch finished product
-            prod_res = await session.execute(select(FinishedProduct).where(FinishedProduct.id == finished_product_id))
+            # 1. Fetch & lock finished product
+            prod_res = await session.execute(
+                select(FinishedProduct).where(FinishedProduct.id == finished_product_id).with_for_update()
+            )
             db_product = prod_res.scalar_one_or_none()
             if not db_product:
                 return {"error": f"Produit final ID {finished_product_id} introuvable."}
 
-            # 2. Check for a recipe
+            quantity_dec = Decimal(str(quantity))
+            if quantity_dec <= Decimal("0"):
+                return {"error": "La quantité produite doit être supérieure à zéro."}
+
+            # 2. Check for a recipe (first match avoids MultipleResultsFound when several recipes exist)
             recipe_res = await session.execute(
-                select(SavedRecipe).where(SavedRecipe.finished_product_id == finished_product_id)
+                select(SavedRecipe)
+                .where(SavedRecipe.finished_product_id == finished_product_id)
+                .order_by(SavedRecipe.id.desc())
             )
-            db_recipe = recipe_res.scalar_one_or_none()
+            db_recipe = recipe_res.scalars().first()
+            if not db_recipe:
+                return {"error": "Aucune recette enregistrée pour ce produit final. Créez d'abord une recette."}
 
             recipe_lines = []
-            quantity_dec = Decimal(str(quantity))
             total_cost = Decimal("0")
+            total_raw_qty = Decimal("0")
 
-            if db_recipe:
-                # Fetch recipe ingredients
-                items_res = await session.execute(
-                    select(SavedRecipeItem).where(SavedRecipeItem.recipe_id == db_recipe.id)
+            # Fetch recipe ingredients
+            items_res = await session.execute(
+                select(SavedRecipeItem).where(SavedRecipeItem.recipe_id == db_recipe.id)
+            )
+            recipe_items = items_res.scalars().all()
+            if not recipe_items:
+                return {"error": "La recette sélectionnée ne contient aucune matière première."}
+
+            needed_stock: dict[int, Decimal] = defaultdict(lambda: Decimal("0"))
+            for item in recipe_items:
+                needed_stock[item.raw_material_id] += Decimal(str(item.quantity or 0)) * quantity_dec
+
+            materials_cache = {}
+            for raw_id in sorted(needed_stock.keys()):
+                total_needed = needed_stock[raw_id]
+                mat_res = await session.execute(
+                    select(RawMaterial).where(RawMaterial.id == raw_id).with_for_update()
                 )
-                recipe_items = items_res.scalars().all()
+                material = mat_res.scalar_one_or_none()
+                if not material:
+                    return {"error": f"Matière première ID {raw_id} introuvable dans la recette."}
+                current_stock = getattr(material, "stock_qty", None)
+                if current_stock is not None and Decimal(str(current_stock)) < total_needed:
+                    return {
+                        "error": (
+                            f"Stock insuffisant pour {material.name} : "
+                            f"{Decimal(str(current_stock)):.2f} kg disponibles, "
+                            f"{total_needed:.2f} kg requis pour produire {quantity_dec} unités."
+                        )
+                    }
+                materials_cache[raw_id] = material
 
-                needed_stock: dict[int, Decimal] = defaultdict(lambda: Decimal("0"))
-                for item in recipe_items:
-                    needed_stock[item.raw_material_id] += Decimal(str(item.quantity or 0)) * quantity_dec
+            for item in recipe_items:
+                material = materials_cache[item.raw_material_id]
+                req_qty = Decimal(str(item.quantity or 0)) * quantity_dec
+                unit_cost_dec = Decimal(str(material.avg_cost or 0))
+                line_cost = req_qty * unit_cost_dec
+                recipe_lines.append(
+                    {
+                        "material": material,
+                        "qty": req_qty,
+                        "unit_cost": unit_cost_dec,
+                        "line_cost": line_cost,
+                    }
+                )
+                total_cost += line_cost
+                total_raw_qty += req_qty
 
-                materials_cache = {}
-                for raw_id, total_needed in needed_stock.items():
-                    mat_res = await session.execute(select(RawMaterial).where(RawMaterial.id == raw_id))
-                    material = mat_res.scalar_one_or_none()
-                    if not material:
-                        return {"error": f"Matière première ID {raw_id} introuvable dans la recette."}
-                    current_stock = getattr(material, "stock_qty", None)
-                    if current_stock is not None and Decimal(str(current_stock)) < total_needed:
-                        return {
-                            "error": (
-                                f"Stock insuffisant pour {material.name} : "
-                                f"{Decimal(str(current_stock)):.2f} kg disponibles, "
-                                f"{total_needed:.2f} kg requis pour produire {quantity_dec} unités."
-                            )
-                        }
-                    materials_cache[raw_id] = material
-
-                for item in recipe_items:
-                    material = materials_cache[item.raw_material_id]
-                    req_qty = Decimal(str(item.quantity or 0)) * quantity_dec
-                    unit_cost_dec = Decimal(str(material.avg_cost or 0))
-                    line_cost = req_qty * unit_cost_dec
-                    recipe_lines.append(
-                        {
-                            "material": material,
-                            "qty": req_qty,
-                            "unit_cost": unit_cost_dec,
-                            "line_cost": line_cost,
-                        }
-                    )
-                    total_cost += line_cost
+            waste_qty = max(Decimal("0.00"), total_raw_qty - quantity_dec)
+            raw_yield = (
+                round((quantity_dec / total_raw_qty) * Decimal("100.00"), 2)
+                if total_raw_qty > Decimal("0")
+                else Decimal("100.00")
+            )
+            yield_rate = min(raw_yield, Decimal("9999.99"))
 
             # 3. Create the batch
             batch = ProductionBatch(
@@ -100,6 +123,9 @@ async def handle_production(
                 output_quantity=quantity_dec,
                 production_cost=total_cost,
                 unit_cost=(total_cost / quantity_dec) if quantity_dec > Decimal("0") else Decimal("0"),
+                total_raw_quantity=total_raw_qty,
+                waste_quantity=waste_qty,
+                yield_rate=yield_rate,
                 production_date=datetime.date.today(),
                 notes=notes,
             )
@@ -142,7 +168,9 @@ async def handle_production(
         batch_id = int(func_args.get("batch_id"))
 
         async with unit_of_work(session_factory=lambda: session_maker) as session:
-            await production_service.delete_production_by_id(batch_id, db=session)
+            deleted = await production_service.delete_production_by_id(batch_id, db=session)
+        if not deleted:
+            return {"success": False, "error": f"Production {batch_id} introuvable ou impossible à supprimer (stock insuffisant)."}
         return {"success": True, "message": f"Production {batch_id} supprimée."}
 
     elif func_name == "list_recipes":

@@ -289,7 +289,9 @@ class ReportsRepository:
         }
 
     async def get_daily_sales(self, days: int = 30) -> list[dict[str, Any]]:
-        cutoff = date.today() - timedelta(days=days)
+        from app.core.model_utils import algiers_today
+
+        cutoff = algiers_today() - timedelta(days=days)
         subq1 = (
             select(
                 Sale.sale_date.label("day"),
@@ -360,28 +362,33 @@ class ReportsRepository:
         except Exception:
             return 0.0
 
+    @staticmethod
+    def _qty_in_kg_expr(unit_col, qty_col):
+        unit_lower = func.lower(func.coalesce(unit_col, "kg"))
+        extracted_num = func.nullif(func.regexp_replace(func.coalesce(unit_col, ""), "[^0-9.]", "", "g"), "")
+        sac_multiplier = cast(func.coalesce(extracted_num, "50"), Numeric)
+        return case(
+            (unit_lower.like("sac%"), qty_col * sac_multiplier),
+            (unit_lower.in_(["qt", "quintal"]), qty_col * 100),
+            (unit_lower.in_(["t", "tonne", "tonnes"]), qty_col * 1000),
+            else_=qty_col,
+        )
+
     async def get_cost_of_goods(self, date_from: str | None = None, date_to: str | None = None) -> float:
         date_from_val = date.fromisoformat(date_from) if isinstance(date_from, str) else date_from
         date_to_val = date.fromisoformat(date_to) if isinstance(date_to, str) else date_to
-        # 1. Sales cost of goods
-        stmt_s = select(func.coalesce(func.sum(Sale.quantity * Sale.cost_price_snapshot), 0))
+
+        # 1. Sales cost of goods (convert Sale.unit to kg before multiplying by cost_price_snapshot/kg)
+        sale_qty_kg = self._qty_in_kg_expr(Sale.unit, Sale.quantity)
+        stmt_s = select(func.coalesce(func.sum(sale_qty_kg * Sale.cost_price_snapshot), 0))
         if date_from_val:
             stmt_s = stmt_s.where(Sale.sale_date >= date_from_val)
         if date_to_val:
             stmt_s = stmt_s.where(Sale.sale_date <= date_to_val)
 
-        # 2. Raw sales cost of goods
-        unit_lower = func.lower(RawSale.unit)
-        extracted_num = func.nullif(func.regexp_replace(RawSale.unit, "[^0-9.]", "", "g"), "")
-        sac_multiplier = cast(func.coalesce(extracted_num, "50"), Numeric)
-
-        case_expr = case(
-            (unit_lower.like("sac%"), RawSale.quantity * sac_multiplier),
-            (unit_lower.in_(["qt", "quintal"]), RawSale.quantity * 100),
-            else_=RawSale.quantity,
-        )
-
-        stmt_rs = select(func.coalesce(func.sum(case_expr * RawSale.cost_price_snapshot), 0))
+        # 2. Raw sales cost of goods (sac, qt/quintal, tonne/tonnes/t)
+        raw_qty_kg = self._qty_in_kg_expr(RawSale.unit, RawSale.quantity)
+        stmt_rs = select(func.coalesce(func.sum(raw_qty_kg * RawSale.cost_price_snapshot), 0))
         if date_from_val:
             stmt_rs = stmt_rs.where(RawSale.sale_date >= date_from_val)
         if date_to_val:
@@ -491,12 +498,14 @@ class ReportsRepository:
         return [dict(row) for row in res.mappings().all()]
 
     async def get_marge_brute_data(self) -> list[dict[str, Any]]:
-        """Agrège les ventes par produit fini pour l'analyse de marge brute."""
+        """Agrège les ventes par produit fini en utilisant les unités converties en kg et le coût historique."""
+        sale_qty_kg = self._qty_in_kg_expr(Sale.unit, Sale.quantity)
         stmt = (
             select(
                 FinishedProduct.name,
-                func.coalesce(func.sum(Sale.quantity), 0.0).label("total_qty"),
+                func.coalesce(func.sum(sale_qty_kg), 0.0).label("total_qty"),
                 func.coalesce(func.sum(Sale.total), 0.0).label("total_revenue"),
+                func.coalesce(func.sum(Sale.profit_amount), 0.0).label("total_profit"),
                 cast(FinishedProduct.avg_cost, Numeric).label("avg_cost"),
             )
             .select_from(FinishedProduct)

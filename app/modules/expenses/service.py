@@ -35,14 +35,29 @@ async def get_expense(db: AsyncSession, expense_id: int) -> Expense | None:
     return await get_expense_by_id(db, expense_id)
 
 
+def _validate_expense_amount(amount: Decimal | float) -> Decimal:
+    from decimal import InvalidOperation
+
+    try:
+        dec = Decimal(str(amount))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError("Le montant de la dépense est invalide.") from exc
+    if dec.is_nan() or dec.is_infinite() or dec <= Decimal("0"):
+        raise ValueError("Le montant de la dépense doit être strictement positif.")
+    return dec
+
+
 async def add_expense(
     db: AsyncSession, date: Any, category: str, description: str, amount: Decimal | float, method: str = "cash"
 ) -> int:
-    expense_id = await _db_create(db, date, category, description, amount, method)
+    valid_amount = _validate_expense_amount(amount)
+    expense_id = await _db_create(db, date, category, description, valid_amount, method)
     created = await get_expense_by_id(db, expense_id)
     created_dict = created.model_dump() if created else None
     emit(
-        DomainEvent("create", "expense", expense_id, f"{category}: {description or '-'} ({amount})", after=created_dict)
+        DomainEvent(
+            "create", "expense", expense_id, f"{category}: {description or '-'} ({valid_amount})", after=created_dict
+        )
     )
     invalidate_cache_domains("dashboard")
     return expense_id
@@ -51,9 +66,10 @@ async def add_expense(
 async def modify_expense(
     db: AsyncSession, expense_id: int, date: Any, category: str, description: str, amount: Decimal | float, method: str = "cash"
 ) -> None:
+    valid_amount = _validate_expense_amount(amount)
     before = await get_expense_by_id(db, expense_id)
     before_dict = before.model_dump() if before else None
-    await _db_update(db, expense_id, date, category, description, amount, method)
+    await _db_update(db, expense_id, date, category, description, valid_amount, method)
     after = await get_expense_by_id(db, expense_id)
     after_dict = after.model_dump() if after else None
     emit(
@@ -61,7 +77,7 @@ async def modify_expense(
             "update",
             "expense",
             expense_id,
-            f"{category}: {description or '-'} ({amount})",
+            f"{category}: {description or '-'} ({valid_amount})",
             before=before_dict,
             after=after_dict,
         )

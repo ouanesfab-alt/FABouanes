@@ -241,7 +241,9 @@ async def recalc_finished_product_avg_cost(product_id: int, db: AsyncSession | N
 
 
 async def _recalc_finished_product_avg_cost_impl(product_id: int, db: AsyncSession) -> None:
-    product = (await db.execute(select(FinishedProduct).where(FinishedProduct.id == product_id))).scalar_one_or_none()
+    product = (
+        await db.execute(select(FinishedProduct).where(FinishedProduct.id == product_id).with_for_update())
+    ).scalar_one_or_none()
     if not product:
         return
     stock_qty = Decimal(str(product.stock_qty or 0))
@@ -778,7 +780,7 @@ async def reverse_purchase(purchase_id: int, db: AsyncSession | None = None) -> 
 
 
 async def _reverse_purchase_impl(purchase_id: int, db: AsyncSession) -> bool:
-    row_res = await db.execute(select(Purchase).where(Purchase.id == purchase_id))
+    row_res = await db.execute(select(Purchase).where(Purchase.id == purchase_id).with_for_update())
     row = row_res.scalar_one_or_none()
     if not row:
         return False
@@ -1047,7 +1049,7 @@ async def reverse_production(batch_id: int, db: AsyncSession | None = None) -> b
 
 
 async def _reverse_production_impl(batch_id: int, db: AsyncSession) -> bool:
-    batch_res = await db.execute(select(ProductionBatch).where(ProductionBatch.id == batch_id))
+    batch_res = await db.execute(select(ProductionBatch).where(ProductionBatch.id == batch_id).with_for_update())
     batch = batch_res.scalar_one_or_none()
     if not batch:
         return False

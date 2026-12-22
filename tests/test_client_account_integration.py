@@ -129,7 +129,7 @@ async def test_apply_payment_to_entry(mock_recalc):
 
 
 @pytest.mark.asyncio
-@patch("app.modules.catalog.stock_service.recalc_sale_document_totals", new_callable=AsyncMock)
+@patch("app.modules.sales.service.SalesService.recalc_sale_document_totals", new_callable=AsyncMock)
 async def test_reverse_payment_allocations(mock_recalc):
     # Mocking payment row with metadata allocation
     allocation_meta = json.dumps([
@@ -149,8 +149,9 @@ async def test_reverse_payment_allocations(mock_recalc):
 
     session = CustomAccountMockSession(sale_obj=SaleMock())
     await reverse_payment_allocations(payment_row, db=session)
-    # Ensure update statements were executed
+    # Ensure update statements were executed and document totals recalculated
     assert len(session.executed_statements) > 0
+    mock_recalc.assert_awaited()
 
 
 @pytest.mark.asyncio

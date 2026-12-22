@@ -76,7 +76,8 @@ def generate_briefing() -> Dict[str, Any]:
         # 2. Bilan de la veille
         yesterday_summary = db_manager.query_db("""
             SELECT
-                (SELECT COALESCE(SUM(total), 0) FROM sales WHERE sale_date = CURRENT_DATE - INTERVAL '1 day') AS ventes_hier,
+                (SELECT COALESCE(SUM(total), 0) FROM sales WHERE sale_date = CURRENT_DATE - INTERVAL '1 day')
+                + (SELECT COALESCE(SUM(total), 0) FROM raw_sales WHERE sale_date = CURRENT_DATE - INTERVAL '1 day') AS ventes_hier,
                 (SELECT COALESCE(SUM(total), 0) FROM purchases WHERE purchase_date = CURRENT_DATE - INTERVAL '1 day') AS achats_hier,
                 (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE payment_date = CURRENT_DATE - INTERVAL '1 day') AS versements_hier,
                 (SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE date = CURRENT_DATE - INTERVAL '1 day') AS depenses_hier
@@ -114,8 +115,11 @@ def generate_briefing() -> Dict[str, Any]:
         # 3. Bilan du mois en cours
         month_summary = db_manager.query_db("""
             SELECT
-                (SELECT COALESCE(SUM(total), 0) FROM sales WHERE sale_date >= DATE_TRUNC('month', CURRENT_DATE)) AS ca_mois,
-                (SELECT COALESCE(SUM(profit_amount), 0) FROM sales WHERE sale_date >= DATE_TRUNC('month', CURRENT_DATE)) AS benefice_mois
+                (SELECT COALESCE(SUM(total), 0) FROM sales WHERE sale_date >= DATE_TRUNC('month', CURRENT_DATE))
+                + (SELECT COALESCE(SUM(total), 0) FROM raw_sales WHERE sale_date >= DATE_TRUNC('month', CURRENT_DATE)) AS ca_mois,
+                (SELECT COALESCE(SUM(profit_amount), 0) FROM sales WHERE sale_date >= DATE_TRUNC('month', CURRENT_DATE))
+                + (SELECT COALESCE(SUM(profit_amount), 0) FROM raw_sales WHERE sale_date >= DATE_TRUNC('month', CURRENT_DATE))
+                - (SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE date >= DATE_TRUNC('month', CURRENT_DATE)) AS benefice_mois
         """)
 
         if month_summary:
@@ -232,7 +236,8 @@ async def generate_briefing_async(db=None) -> Dict[str, Any]:
             try:
                 yesterday_stmt = text("""
                     SELECT
-                        (SELECT COALESCE(SUM(total), 0) FROM sales WHERE sale_date = CURRENT_DATE - INTERVAL '1 day') AS ventes_hier,
+                        (SELECT COALESCE(SUM(total), 0) FROM sales WHERE sale_date = CURRENT_DATE - INTERVAL '1 day')
+                        + (SELECT COALESCE(SUM(total), 0) FROM raw_sales WHERE sale_date = CURRENT_DATE - INTERVAL '1 day') AS ventes_hier,
                         (SELECT COALESCE(SUM(total), 0) FROM purchases WHERE purchase_date = CURRENT_DATE - INTERVAL '1 day') AS achats_hier,
                         (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE payment_date = CURRENT_DATE - INTERVAL '1 day') AS versements_hier,
                         (SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE date = CURRENT_DATE - INTERVAL '1 day') AS depenses_hier
@@ -266,8 +271,11 @@ async def generate_briefing_async(db=None) -> Dict[str, Any]:
             try:
                 month_stmt = text("""
                     SELECT
-                        (SELECT COALESCE(SUM(total), 0) FROM sales WHERE sale_date >= DATE_TRUNC('month', CURRENT_DATE)) AS ca_mois,
-                        (SELECT COALESCE(SUM(profit_amount), 0) FROM sales WHERE sale_date >= DATE_TRUNC('month', CURRENT_DATE)) AS benefice_mois
+                        (SELECT COALESCE(SUM(total), 0) FROM sales WHERE sale_date >= DATE_TRUNC('month', CURRENT_DATE))
+                        + (SELECT COALESCE(SUM(total), 0) FROM raw_sales WHERE sale_date >= DATE_TRUNC('month', CURRENT_DATE)) AS ca_mois,
+                        (SELECT COALESCE(SUM(profit_amount), 0) FROM sales WHERE sale_date >= DATE_TRUNC('month', CURRENT_DATE))
+                        + (SELECT COALESCE(SUM(profit_amount), 0) FROM raw_sales WHERE sale_date >= DATE_TRUNC('month', CURRENT_DATE))
+                        - (SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE date >= DATE_TRUNC('month', CURRENT_DATE)) AS benefice_mois
                 """)
                 res_month = await session.execute(month_stmt)
                 month_row = res_month.mappings().first()

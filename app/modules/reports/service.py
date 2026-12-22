@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.model_utils import algiers_today
 from app.modules.reports.dtos import (
     ClientDebtDTO,
     DebtTotalsDTO,
@@ -103,7 +104,7 @@ class ReportsService:
                 # Brackets
                 brackets = {"under_30": Decimal("0.0"), "days_30_to_90": Decimal("0.0"), "over_90": Decimal("0.0")}
                 rem = current_debt
-                today = date.today()
+                today = algiers_today()
                 c_sales_desc = sorted(c_sales, key=lambda x: x["date"], reverse=True)
                 for s in c_sales_desc:
                     if rem <= 0:
@@ -119,6 +120,9 @@ class ReportsService:
                         else:
                             brackets["over_90"] += unpaid
                     rem -= unpaid
+                # Include any remaining opening_credit debt in >90j so totals reconcile exactly
+                if rem > Decimal("0"):
+                    brackets["over_90"] += rem
 
                 # Avg delay
                 delays = []
@@ -209,7 +213,10 @@ class ReportsService:
         chart_sales = [float(sales_map.get(m, {}).get("total", 0)) for m in chart_months]
         chart_purchases = [float(purchases_map.get(m, {}).get("total", 0)) for m in chart_months]
         chart_expenses = [float(expenses_map.get(m, {}).get("total", 0)) for m in chart_months]
-        chart_profit = [s - p - e for s, p, e in zip(chart_sales, chart_purchases, chart_expenses)]
+        chart_profit = [
+            float(sales_map.get(m, {}).get("profit", 0)) - float(expenses_map.get(m, {}).get("total", 0))
+            for m in chart_months
+        ]
 
         month_names = {
             "01": "Jan",

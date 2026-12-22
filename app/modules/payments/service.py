@@ -862,44 +862,10 @@ async def apply_payment_to_entry(
 
 async def reverse_payment_allocations(payment_row, db: AsyncSession | None = None) -> None:
     p_dict = dict(payment_row) if hasattr(payment_row, "keys") and not isinstance(payment_row, dict) else payment_row
-    try:
-        alloc_meta = p_dict.get("allocation_meta")
-        if not alloc_meta:
-            return
-        allocations = json.loads(alloc_meta) if isinstance(alloc_meta, str) else alloc_meta
-        if not isinstance(allocations, list):
-            return
-    except Exception:
+    if not p_dict:
         return
     async with unit_of_work(db) as session:
-        from app.core.models import RawSale, Sale
-        from app.modules.catalog.stock_service import recalc_sale_document_totals
-
-        doc_ids_to_recalc = set()
-        for alloc in allocations:
-            kind = alloc.get("kind")
-            row_id = alloc.get("id")
-            revert_amount = _to_decimal(alloc.get("amount", 0))
-            if revert_amount <= Decimal("0") or not row_id:
-                continue
-            model = Sale if kind == "finished" else RawSale
-            sale_item = (await session.execute(select(model).where(model.id == row_id))).scalar_one_or_none()
-            if sale_item:
-                current_paid = _to_decimal(getattr(sale_item, "amount_paid", 0))
-                current_due = _to_decimal(getattr(sale_item, "balance_due", 0))
-                new_paid = max(Decimal("0"), current_paid - revert_amount)
-                new_due = current_due + (current_paid - new_paid)
-                sale_item.amount_paid = new_paid
-                sale_item.balance_due = new_due
-                session.add(sale_item)
-                if getattr(sale_item, "document_id", None):
-                    doc_ids_to_recalc.add(sale_item.document_id)
-        await session.flush()
-        for doc_id in doc_ids_to_recalc:
-            try:
-                await recalc_sale_document_totals(doc_id, db=session)
-            except Exception as exc:
-                logger.warning("Failed to recalculate sale document %s after payment reversal: %s", doc_id, exc)
+        await PaymentsService(session).reverse_payment_allocations(p_dict)
 
 
 async def create_payment_record(

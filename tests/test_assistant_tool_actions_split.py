@@ -293,6 +293,11 @@ async def test_handle_production():
                     self.items = items
                 def all(self):
                     return self.items
+
+                def first(self):
+                    if isinstance(self.items, list):
+                        return self.items[0] if self.items else None
+                    return self.items
             return Scaler(self.val)
 
     async def mock_execute(query, *args, **kwargs):
@@ -320,6 +325,15 @@ async def test_handle_production():
             assert "batch_id" in res
             mock_consume.assert_called()
             mock_produce.assert_called()
+
+    # Verify delete_production propagates False when batch cannot be deleted
+    with patch("app.modules.production.service.delete_production_by_id", new_callable=AsyncMock, return_value=False):
+        del_res = await handle_production("delete_production", {"batch_id": 999}, session_maker)
+        assert del_res["success"] is False
+
+    # Verify add_production_batch rejects non-positive quantities
+    bad_qty = await handle_production("add_production_batch", {"finished_product_id": 1, "quantity": "0"}, session_maker)
+    assert "error" in bad_qty
 
 
 # =============================================================================

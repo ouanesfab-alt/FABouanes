@@ -19,6 +19,10 @@ def test_get_plan_comptable():
 @pytest.mark.asyncio
 async def test_get_balance_generale():
     def mock_query_db(sql: str, one: bool = True):
+        if "supplier_payments" in sql:
+            return {"total": 300.0}
+        if "sale_type = 'cash'" in sql:
+            return {"total": 0.0}
         if "sales" in sql and "raw_sales" not in sql:
             return {"total": 5000.0}
         if "raw_sales" in sql:
@@ -40,13 +44,14 @@ async def test_get_balance_generale():
     with patch("app.modules.accounting.scf_service.query_db", side_effect=mock_query_db):
         balance = await SCFService.get_balance_generale()
         assert isinstance(balance, list)
-        assert len(balance) == 8
+        assert len(balance) == 9
 
         codes = {item["code"]: item for item in balance}
         assert codes["700"]["credit"] == 5000.0
         assert codes["707"]["credit"] == 2000.0
         assert codes["600"]["debit"] == 3000.0
-        assert codes["530"]["debit"] == 3500.0  # 4000 encaisse - 500 depenses
+        assert codes["401"]["credit"] == 2700.0  # 3000 achats - 300 paiements fournisseurs
+        assert codes["530"]["debit"] == 3200.0  # 4000 encaisse - 500 depenses - 300 fournisseurs
 
 
 @pytest.mark.asyncio
@@ -94,12 +99,14 @@ async def test_get_balance_generale_orm():
 
     balance = await SCFService.get_balance_generale(db=mock_session)
     assert isinstance(balance, list)
-    assert len(balance) == 8
+    assert len(balance) == 9
 
     codes = {item["code"]: item for item in balance}
     assert codes["700"]["credit"] == 5000.0
     assert codes["707"]["credit"] == 2000.0
     assert codes["600"]["debit"] == 3000.0
+    assert codes["629"]["debit"] == 500.0
+    assert codes["401"]["credit"] == 2700.0  # 3000 achats - 300 paiements fournisseurs
     assert codes["530"]["debit"] == 4200.0  # (4000 + 800 + 200) - (500 + 300)
     assert codes["411"]["debit"] == 1500.0
     assert codes["300"]["debit"] == 1000.0

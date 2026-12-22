@@ -55,6 +55,7 @@ class RawMaterialRepository(AsyncRepository[RawMaterial]):
         qty_expr = case(
             (func.lower(RawSale.unit).like("sac%"), RawSale.quantity * sac_capacity_num),
             (func.lower(RawSale.unit).in_(["qt", "quintal"]), RawSale.quantity * 100),
+            (func.lower(RawSale.unit).in_(["t", "tonne", "tonnes"]), RawSale.quantity * 1000),
             else_=RawSale.quantity,
         )
 
@@ -108,10 +109,19 @@ class FinishedProductRepository(AsyncRepository[FinishedProduct]):
         return result.first() is not None
 
     async def get_30d_velocities(self, cutoff_date_str: str) -> Dict[int, float]:
-        """Calculate 30-day sales velocity for finished products."""
+        """Calculate 30-day sales velocity (in kg/day) for finished products."""
         cutoff_date = date.fromisoformat(cutoff_date_str) if isinstance(cutoff_date_str, str) else cutoff_date_str
+        sac_capacity_num = cast(
+            func.coalesce(func.nullif(func.regexp_replace(Sale.unit, "[^0-9.]", "", "g"), ""), "50"), Numeric
+        )
+        qty_expr = case(
+            (func.lower(Sale.unit).like("sac%"), Sale.quantity * sac_capacity_num),
+            (func.lower(Sale.unit).in_(["qt", "quintal"]), Sale.quantity * 100),
+            (func.lower(Sale.unit).in_(["t", "tonne", "tonnes"]), Sale.quantity * 1000),
+            else_=Sale.quantity,
+        )
         sold_q = (
-            select(Sale.finished_product_id, func.sum(Sale.quantity).label("sold_30d"))
+            select(Sale.finished_product_id, func.sum(qty_expr).label("sold_30d"))
             .where(Sale.sale_date >= cutoff_date)
             .group_by(Sale.finished_product_id)
         ).subquery("s")

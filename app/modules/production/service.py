@@ -22,7 +22,7 @@ from app.core.models import (
 )
 from app.infra.perf_cache import async_cached_result
 from app.core.request_state import get_state_value
-from app.infra.storage import backup_database, mark_backup_needed
+from app.infra.storage import mark_backup_needed
 from app.core.uow import unit_of_work
 from app.modules.production.repository import (
     ProductionBatchItemRepository,
@@ -140,7 +140,7 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
     if output_qty <= Decimal("0"):
         raise ValueError("La quantite produite doit etre superieure a zero.")
 
-    product_res = await db.execute(select(FinishedProduct).where(FinishedProduct.id == finished_id))
+    product_res = await db.execute(select(FinishedProduct).where(FinishedProduct.id == finished_id).with_for_update())
     product_obj = product_res.scalar_one_or_none()
     if not product_obj:
         raise ValueError("Produit final introuvable.")
@@ -164,8 +164,10 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
     total_recipe_qty = Decimal("0.00")
 
     if valid_inputs:
-        ids_to_query = [x[0] for x in valid_inputs]
-        materials_res = await db.execute(select(RawMaterial).where(RawMaterial.id.in_(ids_to_query)))
+        ids_to_query = sorted({x[0] for x in valid_inputs})
+        materials_res = await db.execute(
+            select(RawMaterial).where(RawMaterial.id.in_(ids_to_query)).order_by(RawMaterial.id).with_for_update()
+        )
         materials_rows = [m.model_dump() for m in materials_res.scalars().all()]
         materials_map = {m["id"]: m for m in materials_rows}
 
@@ -195,11 +197,12 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
         raise ValueError("Ajoute au moins une matière première dans la recette.")
 
     waste_qty = max(Decimal("0.00"), total_recipe_qty - output_qty)
-    yield_rate = (
+    raw_yield = (
         round((output_qty / total_recipe_qty) * Decimal("100.00"), 2)
         if total_recipe_qty > Decimal("0.00")
         else Decimal("100.00")
     )
+    yield_rate = min(raw_yield, Decimal("9999.99"))
     unit_cost = (total_cost / output_qty) if output_qty > Decimal("0.00") else Decimal("0.00")
 
     batch = ProductionBatch(
@@ -324,7 +327,12 @@ async def _update_production_notes_impl(
 
     updates = {}
     if production_date:
-        updates["production_date"] = production_date
+        parsed_date = (
+            production_date if isinstance(production_date, date) else date.fromisoformat(str(production_date).strip())
+        )
+        if parsed_date > date.today():
+            raise ValueError("La date de production ne peut pas être dans le futur.")
+        updates["production_date"] = parsed_date
     updates["notes"] = notes
 
     # SECURITY: Only whitelisted column names are used in the SET clause.
@@ -351,7 +359,7 @@ async def _update_production_notes_impl(
 
     log_activity("edit_production_notes", "production", batch_id, f"date={production_date}")
     audit_event("edit_production_notes", "production", batch_id, before=before, after=after)
-    backup_database("edit_production_notes")
+    mark_backup_needed("edit_production_notes")
 
 
 async def save_recipe_definition(
@@ -412,7 +420,7 @@ async def _save_recipe_definition_impl(
         item = SavedRecipeItem(
             recipe_id=recipe_id,
             raw_material_id=int(line["material"]["id"]),
-            quantity=float(line["qty"]),
+            quantity=Decimal(str(line["qty"])),
             position=position,
         )
         db.add(item)

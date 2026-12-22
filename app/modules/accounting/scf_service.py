@@ -126,10 +126,12 @@ class SCFService:
         total_depenses: Decimal | float,
         total_ventes_prod: Decimal | float,
         total_ventes_raw: Decimal | float,
+        solde_fournisseurs: Decimal | float = _ZERO,
     ) -> List[Dict[str, Any]]:
         d_raw = _to_dec(val_stock_raw)
         d_fin = _to_dec(val_stock_fin)
         d_cli = _to_dec(solde_clients)
+        d_fou = _to_dec(solde_fournisseurs)
         d_cai = _to_dec(solde_caisse)
         d_ach = _to_dec(total_achats)
         d_dep = _to_dec(total_depenses)
@@ -138,6 +140,12 @@ class SCFService:
         accounts = [
             {"code": "300", "label": "Stocks de matières premières", "debit": d_raw, "credit": _ZERO},
             {"code": "355", "label": "Stocks de produits finis", "debit": d_fin, "credit": _ZERO},
+            {
+                "code": "401",
+                "label": "Fournisseurs et comptes rattachés",
+                "debit": abs(d_fou) if d_fou < _ZERO else _ZERO,
+                "credit": d_fou if d_fou >= _ZERO else _ZERO,
+            },
             {
                 "code": "411",
                 "label": "Clients — Créances d'exploitation",
@@ -195,11 +203,15 @@ class SCFService:
         )
 
         expenses_res = await session.execute(select(func.coalesce(func.sum(Expense.amount), 0)))
+        total_depenses = _safe_float(expenses_res.scalar())
+
         from app.core.models import SupplierPayment
 
         sp_res = await session.execute(select(func.coalesce(func.sum(SupplierPayment.amount), 0)))
-        total_depenses = _safe_float(expenses_res.scalar()) + _safe_float(sp_res.scalar())
-        solde_caisse = total_encaisse - total_depenses
+        total_paiements_fournisseurs = _safe_float(sp_res.scalar())
+
+        solde_caisse = total_encaisse - total_depenses - total_paiements_fournisseurs
+        solde_fournisseurs = total_achats - total_paiements_fournisseurs
 
         # 4. Solde Clients (Compte 411) depuis la vue clients_with_stats
         clients_res = await session.execute(
@@ -227,6 +239,7 @@ class SCFService:
             total_depenses=total_depenses,
             total_ventes_prod=total_ventes_prod,
             total_ventes_raw=total_ventes_raw,
+            solde_fournisseurs=solde_fournisseurs,
         )
 
     @staticmethod
@@ -241,10 +254,19 @@ class SCFService:
         total_achats = _safe_float(purchases_row["total"]) if purchases_row else 0.0
 
         payments_row = query_db("SELECT COALESCE(SUM(amount), 0) as total FROM payments", one=True)
+        cash_sales_row = query_db("SELECT COALESCE(SUM(amount_paid), 0) as total FROM sales WHERE sale_type = 'cash'", one=True)
+        cash_raw_row = query_db("SELECT COALESCE(SUM(amount_paid), 0) as total FROM raw_sales WHERE sale_type = 'cash'", one=True)
         expenses_row = query_db("SELECT COALESCE(SUM(amount), 0) as total FROM expenses", one=True)
-        total_encaisse = _safe_float(payments_row["total"]) if payments_row else 0.0
+        sp_row = query_db("SELECT COALESCE(SUM(amount), 0) as total FROM supplier_payments", one=True)
+        total_encaisse = (
+            (_safe_float(payments_row["total"]) if payments_row else 0.0)
+            + (_safe_float(cash_sales_row["total"]) if cash_sales_row else 0.0)
+            + (_safe_float(cash_raw_row["total"]) if cash_raw_row else 0.0)
+        )
         total_depenses = _safe_float(expenses_row["total"]) if expenses_row else 0.0
-        solde_caisse = total_encaisse - total_depenses
+        total_sp = _safe_float(sp_row["total"]) if sp_row else 0.0
+        solde_caisse = total_encaisse - total_depenses - total_sp
+        solde_fournisseurs = total_achats - total_sp
 
         clients_row = query_db("SELECT COALESCE(SUM(current_debt), 0) as total_debt FROM clients_with_stats", one=True)
         solde_clients = _safe_float(clients_row["total_debt"]) if clients_row else 0.0
@@ -265,6 +287,7 @@ class SCFService:
             total_depenses=total_depenses,
             total_ventes_prod=total_ventes_prod,
             total_ventes_raw=total_ventes_raw,
+            solde_fournisseurs=solde_fournisseurs,
         )
 
     @staticmethod
@@ -337,12 +360,14 @@ class SCFService:
         trésorerie = sum((_to_dec(a["solde_debiteur"]) for a in balance if a["code"] == "530"), _ZERO)
         total_actif = stocks + creances + trésorerie
 
-        # Passif & Capitaux Propres (identité Actif == Passif préservée sans clamp à 0)
+        # Passif & Capitaux Propres (inclut dettes fournisseurs 401, avances clients 411 créditeur, découvert 530 créditeur)
         tcr = await SCFService.get_tcr(balance=balance, db=db)
         resultat = _to_dec(tcr["resultat_net"])
         fournisseurs = sum((_to_dec(a["solde_crediteur"]) for a in balance if a["code"] == "401"), _ZERO)
-        capitaux_propres = total_actif - fournisseurs - resultat
-        total_passif = capitaux_propres + resultat + fournisseurs
+        avances_clients = sum((_to_dec(a["solde_crediteur"]) for a in balance if a["code"] == "411"), _ZERO)
+        decouvert_caisse = sum((_to_dec(a["solde_crediteur"]) for a in balance if a["code"] == "530"), _ZERO)
+        capitaux_propres = total_actif - fournisseurs - avances_clients - decouvert_caisse - resultat
+        total_passif = capitaux_propres + resultat + fournisseurs + avances_clients + decouvert_caisse
 
         return {
             "actif": {
