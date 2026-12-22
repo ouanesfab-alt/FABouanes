@@ -189,8 +189,8 @@ def _assert_workspace_path(abs_path: str, workspace_dir: str) -> None:
         common = __import__("os").path.commonpath([workspace_dir, abs_path])
         if common != workspace_dir:
             raise ValueError()
-    except Exception:
-        raise ValueError("Sécurité : Accès interdit en dehors du répertoire de l'application.")
+    except Exception as exc:
+        raise ValueError("Sécurité : Accès interdit en dehors du répertoire de l'application.") from exc
 
 
 async def _execute_tool_action_inner(

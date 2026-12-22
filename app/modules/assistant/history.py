@@ -82,11 +82,12 @@ async def async_list_persisted_threads(limit: int = 15, db=None) -> List[Dict[st
         from app.core.uow import unit_of_work
 
         async with unit_of_work(db) as session:
-            stmt = text(
-                "SELECT id, title, history, updated_at FROM sabrina_threads ORDER BY updated_at DESC LIMIT :limit"
-            )
-            res = await session.execute(stmt, {"limit": limit})
-            rows = res.mappings().all()
+            async with session.begin_nested():
+                stmt = text(
+                    "SELECT id, title, history, updated_at FROM sabrina_threads ORDER BY updated_at DESC LIMIT :limit"
+                )
+                res = await session.execute(stmt, {"limit": limit})
+                rows = res.mappings().all()
             threads = []
             for r in rows:
                 hist = r["history"]

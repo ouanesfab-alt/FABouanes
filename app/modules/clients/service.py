@@ -274,10 +274,10 @@ class ClientService:
 
         try:
             success = await self.repo.delete(client_id)
-        except IntegrityError:
+        except IntegrityError as exc:
             raise ValidationError(
                 "Impossible de supprimer ce client car il possède des opérations historiques (ventes ou règlements) associées."
-            )
+            ) from exc
 
         if success:
             invalidate_client_cache(client_id)

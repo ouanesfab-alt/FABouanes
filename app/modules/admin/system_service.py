@@ -53,37 +53,41 @@ async def _get_system_status_impl(db: AsyncSession) -> dict:
     db_ok = False
     db_message = ""
     try:
-        await db.execute(text("SELECT 1"))
+        async with db.begin_nested():
+            await db.execute(text("SELECT 1"))
         db_ok = True
         db_message = "Connexion base disponible"
     except Exception as exc:
-        db_message = str(exc)
+        logger.warning("Database connectivity probe failed: %s", exc)
+        db_message = "Connexion base indisponible"
 
     backups = list_restore_backups()
 
     latest_job = None
     try:
-        latest_job_res = await db.execute(text("SELECT * FROM backup_jobs ORDER BY id DESC LIMIT 1"))
-        latest_job_row = latest_job_res.first()
-        latest_job = dict(latest_job_row._mapping) if latest_job_row else None
+        async with db.begin_nested():
+            latest_job_res = await db.execute(text("SELECT * FROM backup_jobs ORDER BY id DESC LIMIT 1"))
+            latest_job_row = latest_job_res.first()
+            latest_job = dict(latest_job_row._mapping) if latest_job_row else None
     except Exception as exc:
         logger.debug("Could not load latest backup job: %s", exc)
 
     index_count = 0
     plan_lines: list[str] = []
     try:
-        index_row_res = await db.execute(
-            text("SELECT COUNT(*) AS c FROM pg_indexes WHERE schemaname = current_schema() AND indexname LIKE 'idx_%'")
-        )
-        index_row = index_row_res.first()
-        index_count = int(index_row.c if index_row else 0)
+        async with db.begin_nested():
+            index_row_res = await db.execute(
+                text("SELECT COUNT(*) AS c FROM pg_indexes WHERE schemaname = current_schema() AND indexname LIKE 'idx_%'")
+            )
+            index_row = index_row_res.first()
+            index_count = int(index_row.c if index_row else 0)
 
-        # explain query plan: we can execute it via text explain on the session!
-        query_plan_res = await db.execute(text("EXPLAIN SELECT id, name FROM clients ORDER BY name LIMIT 50"))
-        for row in query_plan_res.all():
-            row_dict = dict(row._mapping)
-            detail = row_dict.get("detail") or row_dict.get("plan") or next(iter(row_dict.values()), "") or str(row)
-            plan_lines.append(str(detail))
+            # explain query plan: we can execute it via text explain on the session!
+            query_plan_res = await db.execute(text("EXPLAIN SELECT id, name FROM clients ORDER BY name LIMIT 50"))
+            for row in query_plan_res.all():
+                row_dict = dict(row._mapping)
+                detail = row_dict.get("detail") or row_dict.get("plan") or next(iter(row_dict.values()), "") or str(row)
+                plan_lines.append(str(detail))
     except Exception as exc:
         logger.debug("Could not inspect database indexes/explain plan: %s", exc)
 
@@ -169,18 +173,19 @@ def _probe_dir_write(path: Path) -> dict:
 
 async def _probe_db_write(db: AsyncSession) -> dict:
     try:
-        await db.execute(
-            text("""
-            INSERT INTO app_settings (key, value, updated_at)
-            VALUES (:key, :value, CURRENT_TIMESTAMP)
-            ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP
-            """),
-            {"key": "diagnostic_last_write", "value": datetime.now().isoformat(timespec="seconds")},
-        )
-        await db.commit()
+        async with db.begin_nested():
+            await db.execute(
+                text("""
+                INSERT INTO app_settings (key, value, updated_at)
+                VALUES (:key, :value, CURRENT_TIMESTAMP)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP
+                """),
+                {"key": "diagnostic_last_write", "value": datetime.now().isoformat(timespec="seconds")},
+            )
         return {"ok": True, "status": "OK", "message": "Ecriture base disponible"}
     except Exception as exc:
-        return {"ok": False, "status": "Erreur", "message": str(exc)}
+        logger.warning("Database write probe failed: %s", exc)
+        return {"ok": False, "status": "Erreur", "message": "Ecriture base indisponible"}
 
 
 async def reconcile_client_balances(db: AsyncSession) -> dict:
@@ -221,8 +226,9 @@ async def reconcile_client_balances(db: AsyncSession) -> dict:
            OR ABS(COALESCE(cal.calculated_balance, 0) - COALESCE(ms.balance, 0)) > 0.01
     """)
     try:
-        res = await db.execute(stmt)
-        rows = res.fetchall()
+        async with db.begin_nested():
+            res = await db.execute(stmt)
+            rows = res.fetchall()
         discrepancies = []
         for row in rows:
             discrepancies.append(
@@ -235,14 +241,15 @@ async def reconcile_client_balances(db: AsyncSession) -> dict:
                 }
             )
 
-        # Self-healing refresh if discrepancies in mv exist
+        # Self-healing refresh if discrepancies in mv exist.
+        # Use a savepoint and non-CONCURRENT refresh because PostgreSQL forbids
+        # REFRESH MATERIALIZED VIEW CONCURRENTLY inside an explicit transaction block.
         if any(abs(d["calculated"] - d["materialized_view"]) > 0.01 for d in discrepancies):
             try:
-                await db.execute(text("REFRESH MATERIALIZED VIEW CONCURRENTLY mv_client_balances"))
-                await db.commit()
-                # Re-run reconciliation query
-                res = await db.execute(stmt)
-                rows = res.fetchall()
+                async with db.begin_nested():
+                    await db.execute(text("REFRESH MATERIALIZED VIEW mv_client_balances"))
+                    res = await db.execute(stmt)
+                    rows = res.fetchall()
                 discrepancies = []
                 for row in rows:
                     discrepancies.append(
@@ -266,7 +273,13 @@ async def reconcile_client_balances(db: AsyncSession) -> dict:
         }
     except Exception as exc:
         logger.error("Error executing financial reconciliation: %s", exc)
-        return {"ok": False, "status": "Erreur de verification", "count": 0, "discrepancies": [], "error": str(exc)}
+        return {
+            "ok": False,
+            "status": "Erreur de verification",
+            "count": 0,
+            "discrepancies": [],
+            "error": "Erreur lors de la vérification des soldes clients",
+        }
 
 
 async def export_diagnostic_report(db: AsyncSession | None = None) -> str:

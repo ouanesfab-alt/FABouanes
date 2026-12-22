@@ -613,8 +613,8 @@ async def bulk_import_client_history(
                         results.append(rapport)
                     except Exception as e:
                         errors.append({"fichier": xlsx_name, "erreur": str(e)})
-        except zipfile.BadZipFile:
-            raise HTTPException(400, "Fichier ZIP invalide ou corrompu")
+        except zipfile.BadZipFile as exc:
+            raise HTTPException(400, "Fichier ZIP invalide ou corrompu") from exc
 
     return {
         "success": len(errors) == 0,

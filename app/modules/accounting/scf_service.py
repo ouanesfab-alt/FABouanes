@@ -76,7 +76,7 @@ class SCFService:
                 debit = Decimal(str(raw_debit or 0)).quantize(Decimal("0.01"))
                 credit = Decimal(str(raw_credit or 0)).quantize(Decimal("0.01"))
             except Exception as e:
-                raise ValidationError(f"Ligne #{idx} : Montant invalide ({e}).")
+                raise ValidationError(f"Ligne #{idx} : Montant invalide ({e}).") from e
 
             if debit < Decimal("0.00") or credit < Decimal("0.00"):
                 raise ValidationError(f"Ligne #{idx} : Les montants de débit et crédit ne peuvent pas être négatifs.")

@@ -5,6 +5,7 @@ Service métier de comptabilité et de transactions / opérations unifiées.
 from __future__ import annotations
 
 from datetime import datetime as dt_class
+import logging
 from typing import Any
 
 from sqlalchemy import (
@@ -44,6 +45,8 @@ from app.utils.pagination import (
     pagination_context,
     parse_pagination,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class AccountingService:
@@ -427,27 +430,28 @@ async def reconcile_supplier_balances(db: AsyncSession | None = None) -> dict:
     """
     try:
         async with unit_of_work(db) as session:
-            stmt = (
-                select(
-                    Supplier.id,
-                    Supplier.name,
-                    func.coalesce(func.sum(Purchase.total), 0).label("total_purchased"),
+            async with session.begin_nested():
+                stmt = (
+                    select(
+                        Supplier.id,
+                        Supplier.name,
+                        func.coalesce(func.sum(Purchase.total), 0).label("total_purchased"),
+                    )
+                    .outerjoin(Purchase, Purchase.supplier_id == Supplier.id)
+                    .group_by(Supplier.id, Supplier.name)
                 )
-                .outerjoin(Purchase, Purchase.supplier_id == Supplier.id)
-                .group_by(Supplier.id, Supplier.name)
-            )
-            purchases_res = await session.execute(stmt)
-            purchases_map = {row[0]: (row[1], Decimal(str(row[2]))) for row in purchases_res.all()}
+                purchases_res = await session.execute(stmt)
+                purchases_map = {row[0]: (row[1], Decimal(str(row[2]))) for row in purchases_res.all()}
 
-            sp_stmt = (
-                select(
-                    SupplierPayment.supplier_id,
-                    func.coalesce(func.sum(SupplierPayment.amount), 0).label("total_paid"),
+                sp_stmt = (
+                    select(
+                        SupplierPayment.supplier_id,
+                        func.coalesce(func.sum(SupplierPayment.amount), 0).label("total_paid"),
+                    )
+                    .group_by(SupplierPayment.supplier_id)
                 )
-                .group_by(SupplierPayment.supplier_id)
-            )
-            sp_res = await session.execute(sp_stmt)
-            payments_map = {row[0]: Decimal(str(row[1])) for row in sp_res.all()}
+                sp_res = await session.execute(sp_stmt)
+                payments_map = {row[0]: Decimal(str(row[1])) for row in sp_res.all()}
 
             discrepancies = []
             all_supplier_ids = set(purchases_map.keys()) | set(payments_map.keys())
@@ -474,11 +478,12 @@ async def reconcile_supplier_balances(db: AsyncSession | None = None) -> dict:
                 "count": len(discrepancies),
                 "discrepancies": discrepancies,
             }
-    except Exception as exc:
+    except Exception:
+        logger.exception("Error auditing supplier balances")
         return {
             "ok": False,
             "status": "Erreur audit fournisseurs",
-            "error": str(exc),
+            "error": "Erreur lors de l'audit des fournisseurs",
             "count": 0,
             "discrepancies": [],
         }
@@ -493,9 +498,15 @@ async def reconcile_stock_balance(db: AsyncSession | None = None) -> dict:
         async with unit_of_work(db) as session:
             discrepancies = []
 
-            # 1. Produits finis
-            fp_res = await session.execute(select(FinishedProduct))
-            for fp in fp_res.scalars().all():
+            async with session.begin_nested():
+                # 1. Produits finis
+                fp_res = await session.execute(select(FinishedProduct))
+                finished_products = fp_res.scalars().all()
+                # 2. Matières premières
+                rm_res = await session.execute(select(RawMaterial))
+                raw_materials = rm_res.scalars().all()
+
+            for fp in finished_products:
                 if fp.stock_qty < Decimal("0.00"):
                     discrepancies.append(
                         {
@@ -517,9 +528,7 @@ async def reconcile_stock_balance(db: AsyncSession | None = None) -> dict:
                         }
                     )
 
-            # 2. Matières premières
-            rm_res = await session.execute(select(RawMaterial))
-            for rm in rm_res.scalars().all():
+            for rm in raw_materials:
                 if rm.stock_qty < Decimal("0.00"):
                     discrepancies.append(
                         {
@@ -547,11 +556,12 @@ async def reconcile_stock_balance(db: AsyncSession | None = None) -> dict:
                 "count": len(discrepancies),
                 "discrepancies": discrepancies,
             }
-    except Exception as exc:
+    except Exception:
+        logger.exception("Error auditing stock balances")
         return {
             "ok": False,
             "status": "Erreur audit stock",
-            "error": str(exc),
+            "error": "Erreur lors de l'audit des stocks",
             "count": 0,
             "discrepancies": [],
         }
@@ -563,7 +573,8 @@ async def reconcile_scf_balance(db: AsyncSession | None = None) -> dict:
     """
     try:
         async with unit_of_work(db) as session:
-            balance = await SCFService.get_balance_generale(db=session)
+            async with session.begin_nested():
+                balance = await SCFService.get_balance_generale(db=session)
             total_debiteur = sum(acc.get("solde_debiteur", 0.0) for acc in balance)
             total_crediteur = sum(acc.get("solde_crediteur", 0.0) for acc in balance)
             diff = round(abs(total_debiteur - total_crediteur), 2)
@@ -577,11 +588,12 @@ async def reconcile_scf_balance(db: AsyncSession | None = None) -> dict:
                 "count": 0 if is_ok else 1,
                 "discrepancies": [] if is_ok else [{"imbalance": diff, "total_debiteur": total_debiteur, "total_crediteur": total_crediteur}],
             }
-    except Exception as exc:
+    except Exception:
+        logger.exception("Error auditing SCF balance")
         return {
             "ok": False,
             "status": "Erreur audit SCF",
-            "error": str(exc),
+            "error": "Erreur lors de l'audit SCF",
             "total_debiteur": 0.0,
             "total_crediteur": 0.0,
             "imbalance": 0.0,

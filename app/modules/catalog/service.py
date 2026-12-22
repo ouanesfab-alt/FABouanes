@@ -314,10 +314,10 @@ class CatalogService:
 
         try:
             success = await self.raw_repo.delete(material_id)
-        except IntegrityError:
+        except IntegrityError as exc:
             raise ValidationError(
                 "Impossible de supprimer cette matière première car elle possède des opérations historiques associées."
-            )
+            ) from exc
 
         if success:
             invalidate_cache_domains("catalog")
@@ -352,10 +352,10 @@ class CatalogService:
 
         try:
             success = await self.finished_repo.delete(product_id)
-        except IntegrityError:
+        except IntegrityError as exc:
             raise ValidationError(
                 "Impossible de supprimer ce produit fini car il possède des opérations historiques associées."
-            )
+            ) from exc
 
         if success:
             invalidate_cache_domains("catalog")

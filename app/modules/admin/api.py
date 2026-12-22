@@ -78,7 +78,7 @@ async def api_create_user(request: Request, db: AsyncSession = Depends(get_async
         data = await request.json()
     except Exception as exc:
         logger.warning("api_create_user invalid JSON: %s", exc)
-        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.")
+        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
 
     username = data.get("username", "").strip()
     password = data.get("password", "").strip()
@@ -100,7 +100,7 @@ async def api_update_user(request: Request, user_id: int, db: AsyncSession = Dep
         data = await request.json()
     except Exception as exc:
         logger.warning("api_update_user invalid JSON: %s", exc)
-        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.")
+        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
 
     role = data.get("role", "operator").strip()
     is_active = bool(data.get("is_active", True))
@@ -230,7 +230,7 @@ async def api_restore_backup(request: Request):
         data = await request.json()
     except Exception as exc:
         logger.warning("api_restore_backup invalid JSON: %s", exc)
-        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.")
+        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
 
     backup_name = data.get("backup_name", "").strip()
     if not backup_name:
@@ -247,7 +247,7 @@ async def api_save_backup_settings(request: Request, db: AsyncSession = Depends(
         data = await request.json()
     except Exception as exc:
         logger.warning("api_save_backup_settings invalid JSON: %s", exc)
-        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.")
+        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
 
     return await save_backup_settings_from_form(data, db=db)
 
@@ -287,7 +287,7 @@ async def api_save_sabrina_settings(request: Request):
         data = await request.json()
     except Exception as exc:
         logger.warning("api_save_sabrina_settings invalid JSON: %s", exc)
-        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.")
+        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
 
     api_key = data.get("gemini_api_key", "").strip()
     selected_model = data.get("gemini_model", "").strip()

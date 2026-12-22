@@ -49,8 +49,8 @@ class PaymentCreateSchema(BaseModel):
             raise ValueError("Choisis un client.")
         try:
             return int(str(value).strip())
-        except ValueError:
-            raise ValueError("ID de client invalide.")
+        except ValueError as exc:
+            raise ValueError("ID de client invalide.") from exc
 
     @field_validator("amount", mode="before")
     @classmethod
@@ -62,8 +62,8 @@ class PaymentCreateSchema(BaseModel):
         cleaned = str(value).replace(" ", "").replace("\xa0", "").replace(",", ".")
         try:
             return Decimal(cleaned)
-        except Exception:
-            raise ValueError("Montant invalide.")
+        except Exception as exc:
+            raise ValueError("Montant invalide.") from exc
 
 
 class PaymentFormSchema(BaseModel):
@@ -110,8 +110,8 @@ class PaymentFormSchema(BaseModel):
                 raise ValueError("Choisis un client.")
             try:
                 data["client_id"] = int(c_id)
-            except ValueError:
-                raise ValueError("Choisis un client.")
+            except ValueError as exc:
+                raise ValueError("Choisis un client.") from exc
 
             p_type = data.get("payment_type")
             if p_type:

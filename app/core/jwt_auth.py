@@ -86,7 +86,7 @@ def create_refresh_token(user_id: int) -> str:
         logger.error(
             "Could not persist mobile refresh token in DB: %s", exc, exc_info=True
         )
-        raise HTTPException(500, "Impossible de sécuriser la session mobile")
+        raise HTTPException(500, "Impossible de sécuriser la session mobile") from exc
 
     return token
 
@@ -95,8 +95,8 @@ def decode_token(token: str) -> dict[str, Any]:
     try:
         payload = pyjwt.decode(token, _jwt_key(), algorithms=[ALGORITHM])
         return payload
-    except PyJWTError:
-        raise HTTPException(401, "Token invalide ou expiré")
+    except PyJWTError as exc:
+        raise HTTPException(401, "Token invalide ou expiré") from exc
 
 
 class _RefreshTokenReplayError(Exception):
@@ -193,8 +193,8 @@ def get_current_user_id(
 
     try:
         user_id = int(payload["sub"])
-    except (KeyError, TypeError, ValueError):
-        raise HTTPException(401, "Token invalide ou expiré")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(401, "Token invalide ou expiré") from exc
     user_row = query_db("SELECT id, is_active FROM users WHERE id = %s", (user_id,), one=True)
     if not user_row or not user_row.get("is_active"):
         raise HTTPException(401, "Compte utilisateur inactif ou désactivé")

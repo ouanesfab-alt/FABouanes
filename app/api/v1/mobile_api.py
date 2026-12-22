@@ -208,7 +208,9 @@ async def mobile_record_payment(
         )
         return result
     except Exception as e:
-        raise HTTPException(400, detail=str(e))
+        from app.core.exceptions import get_friendly_error_message
+
+        raise HTTPException(400, detail=get_friendly_error_message(e)) from e
 
 
 @router.get("/dashboard")

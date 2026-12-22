@@ -55,7 +55,7 @@ def parse_client_history_excel(file_path: str) -> dict:
         wb = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
         sheet = wb[wb.sheetnames[0]]
     except Exception as e:
-        raise ValueError(f"Impossible de lire le fichier Excel : {e}")
+        raise ValueError(f"Impossible de lire le fichier Excel : {e}") from e
 
     try:
         # 1. Read first row to find client name

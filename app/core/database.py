@@ -457,7 +457,7 @@ class DatabaseManager:
                         recreated_engine.raw_connection(),
                         dialect="postgres",
                         on_close=lambda c: c.close(),
-                        reconnect=lambda: recreated_engine.raw_connection(),
+                        reconnect=lambda eng=recreated_engine: eng.raw_connection(),
                     )
                 elif "authentification" in err_msg or "password authentication failed" in err_msg or "28p01" in err_msg:
                     raise RuntimeError(

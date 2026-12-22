@@ -77,7 +77,7 @@ async def test_reconcile_client_balances_exception():
     res = await reconcile_client_balances(mock_db)
     assert res["ok"] is False
     assert res["status"] == "Erreur de verification"
-    assert res["error"] == "Query Timeout"
+    assert res["error"] == "Erreur lors de la vérification des soldes clients"
 
 
 from app.infra.perf_cache import clear_cache

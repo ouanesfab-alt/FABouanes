@@ -43,8 +43,8 @@ class ClientBaseSchema(BaseModel):
                 return None
             try:
                 d_val = Decimal(cleaned)
-            except Exception:
-                raise ValueError("Le plafond de crédit doit être un nombre valide.")
+            except Exception as exc:
+                raise ValueError("Le plafond de crédit doit être un nombre valide.") from exc
         if d_val < Decimal("0"):
             raise ValueError("Le plafond de crédit ne peut pas être négatif.")
         return d_val
@@ -101,8 +101,8 @@ class ClientValidationSchema(BaseModel):
             cleaned = str(value).replace(" ", "").replace("\xa0", "").replace(",", ".")
             try:
                 val = Decimal(cleaned)
-            except Exception:
-                raise ValueError("Le montant du crédit initial est invalide.")
+            except Exception as exc:
+                raise ValueError("Le montant du crédit initial est invalide.") from exc
         if val < 0:
             raise ValueError("Le crédit initial ne peut pas être négatif.")
         return val

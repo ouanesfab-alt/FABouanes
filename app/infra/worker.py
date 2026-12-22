@@ -729,9 +729,9 @@ def _worker_poll_loop():
                 try:
                     from app.core.async_db import dispose_current_loop_engine
 
-                    async def _run_job_and_cleanup() -> None:
+                    async def _run_job_and_cleanup(current_job: dict = job) -> None:
                         try:
-                            await execute_job(job["id"], job["task_name"], job["payload"])
+                            await execute_job(current_job["id"], current_job["task_name"], current_job["payload"])
                         finally:
                             await dispose_current_loop_engine()
 
