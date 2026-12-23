@@ -5408,7 +5408,9 @@ body:not(.print-route) .dash-panel:hover {
   .transactions-table-wrap,
   .catalog-table-wrap,
   .production-table-wrap {
-    max-height: max(560px, calc(100vh - 140px));
+    max-height: none;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   .hide-mobile {
@@ -5423,20 +5425,24 @@ body:not(.print-route) .dash-panel:hover {
     display: flex !important;
   }
 
-  html {
-    scroll-padding-bottom: calc(var(--bot-h, 64px) + 28px + env(safe-area-inset-bottom, 0px));
+  body {
+    padding-bottom: 0 !important;
   }
 
-  body:not(.auth-page):not(.print-route):not(.keyboard-visible) {
-    padding-bottom: calc(var(--bot-h, 64px) + 20px + env(safe-area-inset-bottom, 0px)) !important;
+  body.desktop-app .app-content {
+    height: calc(100dvh - var(--nav-h, 60px)) !important;
+    padding: 14px 12px calc(var(--bot-h, 64px) + 40px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
-  body:not(.auth-page):not(.print-route):not(.keyboard-visible) .app-content {
-    padding: 14px 12px calc(var(--bot-h, 64px) + 32px + env(safe-area-inset-bottom, 0px)) !important;
+  body:not(.desktop-app):not(.auth-page):not(.print-route) .app-content {
+    padding: 14px 12px calc(var(--bot-h, 64px) + 40px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
-  body:not(.auth-page):not(.print-route):not(.keyboard-visible) .form-total-bar.sticky-bottom {
-    bottom: calc(var(--bot-h, 64px) + 10px + env(safe-area-inset-bottom, 0px)) !important;
+  .pagination-container,
+  .list-pagination-bar {
+    margin-bottom: 12px !important;
+    position: relative;
+    z-index: 2;
   }
 
   body.keyboard-visible {
@@ -5445,10 +5451,6 @@ body:not(.print-route) .dash-panel:hover {
 
   body.keyboard-visible .app-content {
     padding-bottom: 20px !important;
-  }
-
-  body.keyboard-visible .form-total-bar.sticky-bottom {
-    bottom: 0 !important;
   }
 
   body.keyboard-visible .bot-nav {
