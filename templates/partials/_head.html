@@ -1,5 +1,5 @@
 <script nonce="{{ csp_nonce }}">
-  (function() {
+  (function () {
     try {
       var t = localStorage.getItem('fab_theme') || 'light';
       if (t === 'auto') t = 'light';
@@ -13,7 +13,7 @@
       var p = localStorage.getItem('fab_perf_mode') || 'balanced';
       if (p !== 'perf' && p !== 'balanced' && p !== 'luxe') p = 'balanced';
       document.documentElement.setAttribute('data-perf', p);
-    } catch(e) {}
+    } catch (e) { }
   })();
 </script>
 <meta charset="utf-8">
@@ -29,11 +29,12 @@
 <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
 <title>{{ title or "FABOuanes" }}</title>
 
-<link rel="preload" href="{{ url_for('static', filename='fonts/PlusJakartaSans-0.woff2') }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{ url_for('static', filename='fonts/PlusJakartaSans-0.woff2') }}" as="font" type="font/woff2"
+  crossorigin>
 <link rel="modulepreload" href="{{ url_for('static', filename='js/main.js') }}">
 <link rel="modulepreload" href="{{ url_for('static', filename='js/modules/theme.js') }}">
 <link rel="modulepreload" href="{{ url_for('static', filename='js/modules/api.js') }}">
 
 <link href="{{ url_for('static', filename='css/bootstrap.min.css', v='20260516-local-assets') }}" rel="stylesheet">
 <link href="{{ url_for('static', filename='css/bootstrap-icons.css', v='20260516-local-assets') }}" rel="stylesheet">
-<link href="{{ url_for('static', filename='dist/bundle.min.css', v='20261223-btn-colors') }}" rel="stylesheet">
+<link href="{{ url_for('static', filename='dist/bundle.min.css', v='20261223-mobile-pad') }}" rel="stylesheet">
