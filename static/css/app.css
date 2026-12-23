@@ -178,8 +178,6 @@ h6,
 .form-control,
 .form-select {
   background: rgba(255, 255, 255, 0.55) !important;
-  backdrop-filter: blur(14px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(14px) saturate(180%) !important;
   outline: none !important;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.04) !important;
   border-radius: 10px !important;
@@ -556,14 +554,13 @@ h6,
 }
 
 .app-content>* {
-  animation: mac-page-enter 0.5s var(--ease-spring) both;
+  animation: none !important;
 }
 
 .card:hover,
 .glass-panel:hover,
 .table-card:hover,
 .dashboard-card:hover {
-  transform: translateY(-2px) !important;
   box-shadow: var(--shadow-glass-hover), var(--shadow-md) !important;
 }
 
@@ -571,7 +568,7 @@ h6,
 .sidebar-link,
 .dropdown-item,
 .btn {
-  transition: all 0.25s var(--ease-spring) !important;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease, transform 0.14s ease !important;
 }
 
 .btn,
@@ -3941,7 +3938,7 @@ iframe {
 .transactions-page>*,
 .contacts-page>*,
 .production-page>* {
-  animation: pageFadeIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: none !important;
 }
 
 .app-content>*:nth-child(1),
@@ -4892,8 +4889,6 @@ body:not(.print-route) .bg-light,
 body:not(.print-route) .bg-body,
 body:not(.print-route) .bg-body-tertiary {
   background-color: var(--vf-bg) !important;
-  backdrop-filter: var(--vf-blur) !important;
-  -webkit-backdrop-filter: var(--vf-blur) !important;
   border-color: var(--vf-border-outer) !important;
   box-shadow: var(--vf-highlight);
 }
@@ -4905,7 +4900,6 @@ body:not(.print-route) .rpt-kpi,
 body:not(.print-route) .rpt-chart-card,
 body:not(.print-route) .rpt-top-card,
 body:not(.print-route) .stat-card,
-body:not(.print-route) .table-shell,
 body:not(.print-route) .accordion-item,
 body:not(.print-route) .login-card,
 body:not(.print-route) .fab-chat-bubble:not(.user) {
@@ -4915,6 +4909,12 @@ body:not(.print-route) .fab-chat-bubble:not(.user) {
   border: 1px solid var(--vf-border-outer) !important;
   border-radius: 20px;
   box-shadow: var(--vf-highlight), var(--vf-shadow) !important;
+}
+
+body:not(.print-route) .table-shell {
+  background: var(--vf-bg-subtle) !important;
+  border: 1px solid var(--vf-border-outer) !important;
+  border-radius: 16px;
 }
 
 body:not(.print-route) .modal-content,
@@ -4975,8 +4975,6 @@ body:not(.print-route) .form-select,
 body:not(.print-route) .input-group-text,
 body:not(.print-route) .pagination .page-link {
   background: var(--vf-bg-input) !important;
-  backdrop-filter: var(--vf-blur-input);
-  -webkit-backdrop-filter: var(--vf-blur-input);
   border-color: var(--vf-border-outer) !important;
   box-shadow: var(--vf-highlight);
 }
@@ -4988,9 +4986,35 @@ body:not(.print-route) .form-select:focus {
 }
 
 body:not(.print-route) .alert {
-  backdrop-filter: var(--vf-blur-input);
-  -webkit-backdrop-filter: var(--vf-blur-input);
   box-shadow: var(--vf-highlight);
+}
+
+/* Anti-nesting GPU guard: never stack a live backdrop-filter inside another blurred surface */
+body:not(.print-route) .card .card,
+body:not(.print-route) .card .table-shell,
+body:not(.print-route) .card .accordion-item,
+body:not(.print-route) .card .form-control,
+body:not(.print-route) .card .form-select,
+body:not(.print-route) .card .input-group-text,
+body:not(.print-route) .card .fab-chat-bubble,
+body:not(.print-route) .modal-content .card,
+body:not(.print-route) .modal-content .form-control,
+body:not(.print-route) .modal-content .form-select,
+body:not(.print-route) .fab-chat-area .fab-chat-bubble {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Avoid shifting and re-blurring large table cards on mouseover */
+body:not(.print-route) .table-card:hover,
+body:not(.print-route) .contacts-table-card:hover,
+body:not(.print-route) .catalog-table-card:hover,
+body:not(.print-route) .transactions-table-card:hover,
+body:not(.print-route) .production-table-card:hover,
+body:not(.print-route) .expenses-table-card:hover,
+body:not(.print-route) .bons-table-card:hover,
+body:not(.print-route) .dash-panel:hover {
+  transform: none !important;
 }
 
 @media print {
@@ -5551,7 +5575,7 @@ body:not(.print-route) .alert {
   }
 
   .app-content>* {
-    animation: mac-page-enter-mobile 0.22s ease-out both !important;
+    animation: none !important;
   }
 
   .toast-container-app {
