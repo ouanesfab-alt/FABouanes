@@ -754,7 +754,7 @@ pkg install -y \
     make clang rust binutils pkg-config openssl libffi \
     libjpeg-turbo libpng zlib freetype \
     python-cryptography \
-    curl psmisc procps iproute2 net-tools qrencode \
+    curl psmisc procps iproute2 net-tools libqrencode \
     termux-api termux-tools || {
         echo -e "${RED}❌ Erreur lors de l'installation des paquets système via pkg.${RESET}"
         exit 1
