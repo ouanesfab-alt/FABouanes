@@ -1,7 +1,7 @@
 """Create missing api_refresh_tokens table for API & mobile JWT refresh rotation."""
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0012_add_api_refresh_tokens"
 down_revision = "0011_seed_defaults"
@@ -10,10 +10,10 @@ depends_on = None
 
 
 def upgrade() -> None:
-    bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    if "api_refresh_tokens" in inspector.get_table_names():
-        return
+    if not op.get_context().as_sql:
+        bind = op.get_bind()
+        if "api_refresh_tokens" in sa.inspect(bind).get_table_names():
+            return
 
     op.create_table(
         "api_refresh_tokens",
@@ -33,10 +33,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    if "api_refresh_tokens" not in inspector.get_table_names():
-        return
+    if not op.get_context().as_sql:
+        bind = op.get_bind()
+        if "api_refresh_tokens" not in sa.inspect(bind).get_table_names():
+            return
     op.drop_index("idx_api_refresh_tokens_user_id", table_name="api_refresh_tokens")
     op.drop_index("idx_api_refresh_tokens_token_hash", table_name="api_refresh_tokens")
     op.drop_table("api_refresh_tokens")

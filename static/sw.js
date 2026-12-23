@@ -1,5 +1,5 @@
-// FABOuanes ERP — Robust PWA Service Worker v2.41
-const CACHE_NAME = 'fabouanes-v2.41';
+// FABOuanes ERP — Robust PWA Service Worker v2.42
+const CACHE_NAME = 'fabouanes-v2.42';
 
 const STATIC_ASSETS = [
   '/static/offline.html',
@@ -113,7 +113,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static Assets (CSS, JS, Images, Fonts): Cache first, background revalidate
+  // Static Assets ONLY (/static/*): Cache first, background revalidate
+  if (!urlPath.startsWith('/static/')) {
+    return;
+  }
+
   event.respondWith(
     caches.match(request, { ignoreSearch: true }).then((cachedResponse) => {
       const fetchPromise = fetch(request).then((networkResponse) => {
