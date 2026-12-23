@@ -55,7 +55,7 @@ $InstallRoot = Join-Path $LocalApp "FABOuanes"
 $AppDir      = Join-Path $InstallRoot "app"
 $TempDir     = Join-Path $env:TEMP "fabouanes_setup"
 $PgPort      = 5432
-$PgDbName    = "fabouanes"
+$PgDbName    = if ($env:FAB_DB_NAME) { $env:FAB_DB_NAME } else { "fabouanes" }
 $PgUser      = "postgres"
 $Is64BitOs   = [Environment]::Is64BitOperatingSystem
 
@@ -811,6 +811,8 @@ function Ensure-EnvAndDatabase {
     }
 
     # Creation de la base si absente
+    $dbExisted = $false
+    $hasExistingUsers = $false
     $psql = Join-Path $PgBin "psql.exe"
     $createdb = Join-Path $PgBin "createdb.exe"
     $env:PGPASSWORD = $dbPassword
@@ -820,7 +822,12 @@ function Ensure-EnvAndDatabase {
             [void](Invoke-Native -Exe $createdb -ArgList @("-h", "127.0.0.1", "-p", "$PgPort", "-U", $PgUser, $PgDbName) -Quiet)
             Write-Ok ("Base PostgreSQL '" + $PgDbName + "' creee.")
         } elseif ($check.Code -eq 0) {
-            Write-Ok ("Base PostgreSQL '" + $PgDbName + "' prete.")
+            $dbExisted = $true
+            Write-Ok ("Base PostgreSQL '" + $PgDbName + "' existante detectee.")
+            $uc = Invoke-NativeCapture -Exe $psql -ArgList @("-h", "127.0.0.1", "-p", "$PgPort", "-U", $PgUser, "-d", $PgDbName, "-tAc", "SELECT count(*) FROM users")
+            if ($uc.Code -eq 0 -and $uc.Output -match '^\d+$' -and ([int]$uc.Output -gt 0)) {
+                $hasExistingUsers = $true
+            }
         } else {
             Write-Warn ("Connexion PostgreSQL impossible. Verifiez DATABASE_URL dans " + $envFile)
         }
@@ -828,7 +835,7 @@ function Ensure-EnvAndDatabase {
         Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
     }
 
-    return @{ IsNew = $isNewEnv; Pin = $adminPin }
+    return @{ IsNew = $isNewEnv; Pin = $adminPin; DbExisted = $dbExisted; HasExistingUsers = $hasExistingUsers }
 }
 
 function Install-PythonDependencies {
@@ -945,7 +952,14 @@ Write-Host "   INSTALLATION TERMINEE !" -ForegroundColor Green
 Write-Host "=============================================================" -ForegroundColor Green
 Write-Host ("   Dossier   : " + $AppDir)
 Write-Host "   Raccourci : Bureau -> 'FABOuanes'"
-if ($envInfo.Pin) {
+if ($envInfo.HasExistingUsers) {
+    Write-Host ""
+    Write-Host "   BASE EXISTANTE DETECTEE :" -ForegroundColor Yellow
+    Write-Host ("   Base        : " + $PgDbName + " (donnees conservees)") -ForegroundColor White
+    Write-Host "   Utilisateur : admin" -ForegroundColor White
+    Write-Host "   PIN / MDP   : utilisez votre mot de passe habituel" -ForegroundColor Yellow
+    Write-Host "                 (le PIN genere dans .env ne remplace pas un compte existant)." -ForegroundColor Gray
+} elseif ($envInfo.Pin) {
     Write-Host ""
     Write-Host "   IDENTIFIANTS INITIAUX :" -ForegroundColor Yellow
     Write-Host "   Utilisateur : admin" -ForegroundColor White
@@ -956,6 +970,9 @@ Write-Host ""
 
 $launchBat = Join-Path $AppDir "LANCER.bat"
 if (Test-Path -LiteralPath $launchBat) {
+    try {
+        [void](Read-Host -Prompt "Notez vos identifiants puis appuyez sur Entree pour lancer FABOuanes")
+    } catch {}
     Start-Process -FilePath $launchBat -WorkingDirectory $AppDir
 }
 exit 0
