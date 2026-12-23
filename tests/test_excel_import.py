@@ -134,3 +134,61 @@ def test_mobile_connect_tailscale_banner_uses_namespace():
     content = Path("templates/mobile_connect.html").read_text(encoding="utf-8")
     assert "namespace(has_tailscale=false)" in content
     assert "{% if net_flags.has_tailscale %}" in content
+
+
+def test_parse_real_register_quirks_missing_formulas_undated_opening_and_phone(tmp_path: Path):
+    xlsx = _save_workbook(
+        tmp_path / "Ait Gharbi Test.xlsx",
+        [
+            [],
+            ["             ", "Ait Gharbi Test", None, "0553/33/96/95", None],
+            [],
+            ["Date", "Designation", "Montant a Payer", "Versement", "Reste a Payer"],
+            [None, "Ancien Solde", 100000, None, 100000],
+            ["02 /08/2024", "02 qt vl", 12000, 6000, None],
+            ["05/09/204", "08 qt cr", 60800, None, None],
+            [None, "reste a regle", 166800, None, None],
+        ],
+    )
+
+    data = parse_client_history_excel(str(xlsx))
+    assert data["client_name"] == "Ait Gharbi Test"
+    assert data["phone"] == "0553339695"
+    # Undated 'Ancien Solde' kept, trailing 'reste a regle' skipped
+    assert data["nb_lignes"] == 3
+    assert data["rows"][0]["type_operation"] == "ouverture"
+    assert data["rows"][0]["date"] == "2024-08-02"
+    assert data["rows"][0]["date_estimated"] is True
+    assert data["rows"][1]["date"] == "2024-08-02"
+    assert data["rows"][2]["date"] == "2024-09-05"
+    # Exact running balance computed despite missing Excel formulas in column E
+    assert data["solde_final"] == 166800.0
+    assert data["nb_dates_estimees"] == 1
+    assert data["warnings"]
+
+    summary = parse_excel_client_file(xlsx)
+    assert summary["name"] == "Ait Gharbi Test"
+    assert summary["phone"] == "0553339695"
+    assert summary["opening_credit"] == 100000.0
+    assert summary["final_balance"] == 166800.0
+
+
+def test_parse_placeholder_nom_du_client_falls_back_to_filename(tmp_path: Path):
+    xlsx = _save_workbook(
+        tmp_path / "Daira Ali.xlsx",
+        [
+            [],
+            ["             ", "NOM DU CLIENT", None, "TEL : ", None],
+            [],
+            ["Date", "Designation", "Montant a Payer", "Versement", "Reste a Payer"],
+            ["05/08/2020", "Ancien Solde", 14300, None, 14300],
+        ],
+    )
+
+    data = parse_client_history_excel(str(xlsx))
+    assert data["client_name"] == "Daira Ali"
+    assert data["solde_final"] == 14300.0
+
+    summary = parse_excel_client_file(xlsx)
+    assert summary["name"] == "Daira Ali"
+    assert summary["opening_credit"] == 14300.0

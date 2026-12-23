@@ -19,14 +19,14 @@ from werkzeug.utils import secure_filename
 
 from app.core.events import DomainEvent, emit
 from app.core.exceptions import ConflictError, ValidationError
-from app.modules.admin.excel_import_service import parse_excel_client_file
+from pathlib import Path
+from app.modules.admin.excel_import_service import parse_client_history_excel
 from app.core.models import Client, ClientHistory, ClientKey
 from app.infra.perf_cache import async_cached_result, invalidate_client_cache
 from app.core.security import decrypt_val, encrypt_val
 from app.infra.storage import IMPORT_DIR, ensure_runtime_dirs
 from app.modules.clients.repository import ClientRepository
 from app.modules.clients.schemas import ClientCreateSchema, ClientUpdateSchema
-from app.modules.admin.excel_import_service import parse_client_history_excel
 from app.utils.phone_normalize import normalize_phone_number
 
 _IMPORT_PREVIEW_TTL_SECONDS = 30 * 60
@@ -509,23 +509,17 @@ class ClientService:
             temp_path = IMPORT_DIR / f"{uuid.uuid4().hex}_{index}_{filename}"
             try:
                 self._save_uploaded_file(uploaded, temp_path)
-                parsed = parse_excel_client_file(temp_path)
                 data = parse_client_history_excel(str(temp_path))
-
                 rows = data.get("rows", [])
-                # Le dernier solde cumulé de l'historique = le vrai solde actuel dû
-                # (rows[0] = solde d'ouverture historique, rows[-1] = dette finale réelle)
                 opening = (
                     float(rows[-1].get("solde_cumule") or 0.0)
                     if rows
                     else float(data.get("solde_final") or 0.0)
                 )
-                if opening <= 0 and float(parsed.get("opening_credit") or 0.0) > 0:
-                    opening = float(parsed["opening_credit"])
 
-                client_name_val = parsed["name"] or data["client_name"] or "Client inconnu"
+                client_name_val = data.get("client_name") or Path(filename).stem.replace("_", " ").strip()
                 name_key = str(client_name_val).strip().casefold()
-                if not name_key or name_key == "client inconnu":
+                if not name_key or name_key in ("client inconnu", "nom du client"):
                     errors.append(f"{filename}: nom client introuvable")
                     continue
                 if name_key in seen:
@@ -538,13 +532,17 @@ class ClientService:
                     {
                         "filename": filename,
                         "name": client_name_val,
-                        "phone": parsed["phone"],
-                        "address": parsed["address"],
+                        "phone": data.get("phone") or "",
+                        "address": "",
                         "opening_credit": opening,
                         "history_count": data["history_count"],
                         "status": "update" if existing else "create",
                         "existing_id": int(existing.id) if existing else None,
                         "history_rows": rows,
+                        "warnings": data.get("warnings") or [],
+                        "nb_ecarts_solde": data.get("nb_ecarts_solde", 0),
+                        "nb_dates_estimees": data.get("nb_dates_estimees", 0),
+                        "nb_dates_hors_ordre": data.get("nb_dates_hors_ordre", 0),
                     }
                 )
             except Exception as exc:

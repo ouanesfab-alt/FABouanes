@@ -247,6 +247,13 @@
                       <td>
                         <div class="fw-semibold">{{ row.name }}</div>
                         <div class="text-muted small">{{ row.phone or row.address or "-" }}</div>
+                        {% if row.warnings %}
+                        <div class="mt-1 d-flex flex-wrap gap-1">
+                          {% for w in row.warnings %}
+                          <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size:.66rem;font-weight:600;">{{ w }}</span>
+                          {% endfor %}
+                        </div>
+                        {% endif %}
                       </td>
                       <td class="text-end num-cell">{{ "%.2f"|format(row.opening_credit) }}</td>
                       <td class="text-center num-cell">{{ row.history_count }}</td>
