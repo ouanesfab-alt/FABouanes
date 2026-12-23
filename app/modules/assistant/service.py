@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import random
 import time
 from typing import Any, Dict, List, Tuple
 
@@ -151,38 +152,88 @@ def _ensure_thought_signatures(contents: List[Dict[str, Any]]) -> List[Dict[str,
     return contents
 
 
+DEFAULT_GEMINI_FALLBACK_MODELS: tuple[str, ...] = (
+    "gemini-2.5-flash",
+    "gemini-3.1-flash-lite",
+)
+
+_RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+_FALLBACK_STATUS_CODES: frozenset[int] = frozenset({404, 429, 500, 502, 503, 504})
+
+
+def get_fallback_models(primary_model: str) -> List[str]:
+    """Return ordered, deduplicated Gemini models starting with primary_model."""
+    primary = (primary_model or "").strip() or "gemini-3.1-flash-lite"
+    chain = [primary]
+    for candidate in DEFAULT_GEMINI_FALLBACK_MODELS:
+        if candidate != primary and candidate not in chain:
+            chain.append(candidate)
+    return chain
+
+
 async def call_gemini_api(
     contents: List[Dict[str, Any]], api_key: str, model_name: str = "gemini-flash-latest"
 ) -> Dict[str, Any]:
-    """Appelle l'API Gemini avec les messages et outils définis (non-streamed fallback/utility)."""
+    """Appelle l'API Gemini avec filtrage dynamique des outils, backoff exponentiel et fallback de modèle."""
     contents = _ensure_thought_signatures(contents)
-    tools = get_gemini_tools()
-
     last_query = _get_last_user_query(contents)
+    tools = get_gemini_tools(query=last_query)
     rag_ctx = get_rag_context(last_query)
-    system_instruction = get_sabrina_system_prompt(model_name, rag_context=rag_ctx, query=last_query)
-
-    payload = {"contents": contents, "tools": tools, "systemInstruction": {"parts": [{"text": system_instruction}]}}
-
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
     headers = gemini_auth_headers(api_key)
 
-    max_retries = 2
-    for attempt in range(max_retries):
-        try:
-            client = get_gemini_client()
-            response = await client.post(url, json=payload, headers=headers, timeout=60.0)
-            response.raise_for_status()
-            return response.json()
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code == 429 and attempt < max_retries - 1:
-                wait_time = 1.5
-                logger.warning("Rate Limit 429 sur %s. Attente de 1.5s avant nouvel essai...", model_name)
-                await asyncio.sleep(wait_time)
-                continue
-            raise
-        except Exception:
-            raise
+    models_to_try = get_fallback_models(model_name)
+    last_exc: Exception | None = None
+
+    for model_idx, active_model in enumerate(models_to_try):
+        system_instruction = get_sabrina_system_prompt(active_model, rag_context=rag_ctx, query=last_query)
+        payload = {"contents": contents, "tools": tools, "systemInstruction": {"parts": [{"text": system_instruction}]}}
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent"
+
+        max_retries = 2 if model_idx == 0 else 1
+        for attempt in range(max_retries):
+            try:
+                client = get_gemini_client()
+                response = await client.post(url, json=payload, headers=headers, timeout=60.0)
+                response.raise_for_status()
+                return response.json()
+            except httpx.HTTPStatusError as exc:
+                last_exc = exc
+                status = exc.response.status_code
+                if status in _RETRYABLE_STATUS_CODES and attempt < max_retries - 1:
+                    wait_time = min(1.0 * (2**attempt), 4.0) + random.uniform(0.0, 0.35)
+                    logger.warning(
+                        "HTTP %d sur %s. Nouvel essai dans %.2fs...", status, active_model, wait_time
+                    )
+                    await asyncio.sleep(wait_time)
+                    continue
+                if status in _FALLBACK_STATUS_CODES and model_idx < len(models_to_try) - 1:
+                    logger.warning(
+                        "HTTP %d sur %s. Bascule automatique vers %s...",
+                        status,
+                        active_model,
+                        models_to_try[model_idx + 1],
+                    )
+                    break
+                raise
+            except (httpx.TimeoutException, httpx.ConnectError) as exc:
+                last_exc = exc
+                if attempt < max_retries - 1:
+                    wait_time = min(1.0 * (2**attempt), 4.0) + random.uniform(0.0, 0.35)
+                    logger.warning("Timeout/réseau sur %s. Nouvel essai dans %.2fs...", active_model, wait_time)
+                    await asyncio.sleep(wait_time)
+                    continue
+                if model_idx < len(models_to_try) - 1:
+                    logger.warning(
+                        "Timeout/réseau sur %s. Bascule vers %s...", active_model, models_to_try[model_idx + 1]
+                    )
+                    break
+                raise
+            except Exception:
+                raise
+
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("Aucun modèle Gemini disponible.")
 
 
 def _extract_json_objects(text: str) -> List[Tuple[str, int, int]]:
@@ -219,62 +270,97 @@ def _extract_json_objects(text: str) -> List[Tuple[str, int, int]]:
 async def call_gemini_api_generator(
     contents: List[Dict[str, Any]], api_key: str, model_name: str = "gemini-flash-latest"
 ):
-    """Appelle l'API Gemini en mode streaming et produit des événements."""
+    """Appelle l'API Gemini en streaming avec filtrage d'outils, backoff exponentiel et fallback de modèle."""
     contents = _ensure_thought_signatures(contents)
-    tools = get_gemini_tools()
-
     last_query = _get_last_user_query(contents)
+    tools = get_gemini_tools(query=last_query)
     rag_ctx = get_rag_context(last_query)
-    system_instruction = get_sabrina_system_prompt(model_name, rag_context=rag_ctx, query=last_query)
-
-    payload = {"contents": contents, "tools": tools, "systemInstruction": {"parts": [{"text": system_instruction}]}}
-
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:streamGenerateContent"
     headers = gemini_auth_headers(api_key)
 
-    max_retries = 2
-    for attempt in range(max_retries):
-        try:
-            client = get_gemini_client()
-            async with client.stream("POST", url, json=payload, headers=headers, timeout=60.0) as response:
-                if response.status_code != 200:
-                    err_text = await response.aread()
-                    logger.error("streamGenerateContent failed status %d: %s", response.status_code, err_text)
-                    raise httpx.HTTPStatusError(
-                        f"HTTP Error {response.status_code}", request=response.request, response=response
-                    )
+    models_to_try = get_fallback_models(model_name)
 
-                buffer = ""
-                async for chunk in response.aiter_text():
-                    buffer += chunk
-                    objs = _extract_json_objects(buffer)
-                    if objs:
-                        last_end = objs[-1][2]
-                        for obj_text, _, _ in objs:
-                            try:
-                                data = json.loads(obj_text)
-                                candidates = data.get("candidates", [])
-                                if candidates:
-                                    content_parts = candidates[0].get("content", {}).get("parts", [])
-                                    for part in content_parts:
-                                        yield {"type": "raw_part", "part": part}
-                                        if "text" in part:
-                                            yield {"type": "text_chunk", "text": part["text"]}
-                                        if "functionCall" in part:
-                                            yield {"type": "function_call", "functionCall": part["functionCall"]}
-                            except Exception as exc:
-                                logger.debug("Failed parsing SSE candidate part: %s", exc)
-                        buffer = buffer[last_end:]
+    for model_idx, active_model in enumerate(models_to_try):
+        system_instruction = get_sabrina_system_prompt(active_model, rag_context=rag_ctx, query=last_query)
+        payload = {"contents": contents, "tools": tools, "systemInstruction": {"parts": [{"text": system_instruction}]}}
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:streamGenerateContent"
+
+        max_retries = 2 if model_idx == 0 else 1
+        succeeded = False
+        emitted_any = False
+
+        for attempt in range(max_retries):
+            try:
+                client = get_gemini_client()
+                async with client.stream("POST", url, json=payload, headers=headers, timeout=60.0) as response:
+                    if response.status_code != 200:
+                        err_text = await response.aread()
+                        logger.error(
+                            "streamGenerateContent failed model=%s status %d: %s",
+                            active_model,
+                            response.status_code,
+                            err_text,
+                        )
+                        raise httpx.HTTPStatusError(
+                            f"HTTP Error {response.status_code}", request=response.request, response=response
+                        )
+
+                    buffer = ""
+                    async for chunk in response.aiter_text():
+                        buffer += chunk
+                        objs = _extract_json_objects(buffer)
+                        if objs:
+                            last_end = objs[-1][2]
+                            for obj_text, _, _ in objs:
+                                try:
+                                    data = json.loads(obj_text)
+                                    candidates = data.get("candidates", [])
+                                    if candidates:
+                                        content_parts = candidates[0].get("content", {}).get("parts", [])
+                                        for part in content_parts:
+                                            emitted_any = True
+                                            yield {"type": "raw_part", "part": part}
+                                            if "text" in part:
+                                                yield {"type": "text_chunk", "text": part["text"]}
+                                            if "functionCall" in part:
+                                                yield {"type": "function_call", "functionCall": part["functionCall"]}
+                                except Exception as exc:
+                                    logger.debug("Failed parsing SSE candidate part: %s", exc)
+                            buffer = buffer[last_end:]
+                succeeded = True
+                break
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code
+                if not emitted_any and status in _RETRYABLE_STATUS_CODES and attempt < max_retries - 1:
+                    wait_time = min(1.0 * (2**attempt), 4.0) + random.uniform(0.0, 0.35)
+                    logger.warning("HTTP %d sur %s. Nouvel essai dans %.2fs...", status, active_model, wait_time)
+                    await asyncio.sleep(wait_time)
+                    continue
+                if not emitted_any and status in _FALLBACK_STATUS_CODES and model_idx < len(models_to_try) - 1:
+                    logger.warning(
+                        "HTTP %d sur %s. Bascule automatique vers %s...",
+                        status,
+                        active_model,
+                        models_to_try[model_idx + 1],
+                    )
+                    break
+                raise
+            except (httpx.TimeoutException, httpx.ConnectError):
+                if not emitted_any and attempt < max_retries - 1:
+                    wait_time = min(1.0 * (2**attempt), 4.0) + random.uniform(0.0, 0.35)
+                    logger.warning("Timeout/réseau sur %s. Nouvel essai dans %.2fs...", active_model, wait_time)
+                    await asyncio.sleep(wait_time)
+                    continue
+                if not emitted_any and model_idx < len(models_to_try) - 1:
+                    logger.warning(
+                        "Timeout/réseau sur %s. Bascule vers %s...", active_model, models_to_try[model_idx + 1]
+                    )
+                    break
+                raise
+            except Exception:
+                raise
+
+        if succeeded:
             break
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code == 429 and attempt < max_retries - 1:
-                wait_time = 1.5
-                logger.warning("Rate Limit 429 sur %s. Attente de 1.5s avant nouvel essai...", model_name)
-                await asyncio.sleep(wait_time)
-                continue
-            raise
-        except Exception:
-            raise
 
 
 OLLAMA_URL = "http://127.0.0.1:11434"
@@ -487,7 +573,7 @@ async def run_ollama_agent_generator(
     last_query = _get_last_user_query(messages)
     rag_ctx = get_rag_context(last_query)
     system_prompt = get_sabrina_system_prompt(OLLAMA_MODEL, rag_context=rag_ctx, query=last_query)
-    tools = get_ollama_tools()
+    tools = get_ollama_tools(query=last_query)
 
     ollama_messages = [{"role": "system", "content": system_prompt}]
     expected_tool_calls = []  # list of (function_name, tool_call_id)

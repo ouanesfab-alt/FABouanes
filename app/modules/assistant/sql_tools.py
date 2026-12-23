@@ -36,6 +36,53 @@ def serialize_for_json(obj: Any) -> Any:
     return obj
 
 
+def _build_sql_error_hint(error_msg: str, sql_query: str) -> str | None:
+    """Build a concise schema-grounded hint so the agent can self-correct failing SQL queries."""
+    err_low = (error_msg or "").lower()
+    if not any(
+        marker in err_low
+        for marker in (
+            "does not exist",
+            "no such column",
+            "no such table",
+            "ambiguous",
+            "undefinedcolumn",
+            "undefinedtable",
+            "operator does not exist",
+        )
+    ):
+        return None
+
+    try:
+        from app.modules.assistant.schema_context import TABLE_SCHEMAS
+
+        if "relation" in err_low and "does not exist" in err_low or "no such table" in err_low:
+            available = ", ".join(sorted(TABLE_SCHEMAS.keys()))
+            return f"Tables autorisées disponibles : {available}."
+
+        stmts = sqlglot.parse(sql_query or "", read="postgres")
+        tables: list[str] = []
+        for stmt in stmts:
+            if stmt is None:
+                continue
+            for tbl in stmt.find_all(sqlglot.exp.Table):
+                name = (tbl.name or "").strip().lower()
+                if name and name in TABLE_SCHEMAS and name not in tables:
+                    tables.append(name)
+
+        if not tables:
+            return None
+
+        snippets = []
+        for t in tables[:4]:
+            schema_desc = TABLE_SCHEMAS[t].split("—", 1)[0].strip()
+            snippets.append(f"{t}({schema_desc})")
+        return "Schéma exact des tables référencées — corrigez la requête et réessayez : " + " | ".join(snippets)
+    except Exception as exc:
+        logger.debug("Could not build SQL error hint: %s", exc)
+        return None
+
+
 def execute_readonly_sql(query: str) -> Dict[str, Any]:
     """Exécute une requête SQL SELECT en lecture seule et retourne le résultat."""
     validation = guard_readonly_sql(query)
@@ -65,7 +112,11 @@ def execute_readonly_sql(query: str) -> Dict[str, Any]:
         err_msg = str(e)
         if "statement timeout" in err_msg.lower() or "57014" in err_msg or "timeout" in err_msg.lower():
             return {"error": "⚠️ La requête a pris trop de temps (>3s / timeout). Essayez d'ajouter des filtres WHERE ou LIMIT."}
-        return {"error": f"Erreur SQL : {err_msg}"}
+        result: Dict[str, Any] = {"error": f"Erreur SQL : {err_msg}"}
+        hint = _build_sql_error_hint(err_msg, sql_to_run)
+        if hint:
+            result["hint"] = hint
+        return result
 
 
 def explain_sql_query(query: str) -> str:

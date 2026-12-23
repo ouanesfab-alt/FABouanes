@@ -4,8 +4,211 @@ import json
 from typing import Any, Dict, List
 
 
-def get_ollama_tools() -> List[Dict[str, Any]]:
-    gemini_tools = get_gemini_tools()
+CORE_TOOLS: frozenset[str] = frozenset(
+    {
+        "batch_execute_actions",
+        "execute_readonly_sql",
+        "search_clients",
+        "search_products",
+        "get_enum_values",
+        "redirect_to",
+        "change_theme",
+        "remember",
+        "recall",
+        "forget",
+        "get_active_alerts",
+    }
+)
+
+LITE_TOOLS: frozenset[str] = frozenset(
+    {
+        "redirect_to",
+        "change_theme",
+        "remember",
+        "recall",
+        "forget",
+        "get_current_weather",
+        "search_web",
+    }
+)
+
+DOMAIN_TOOL_NAMES: dict[str, frozenset[str]] = {
+    "sales": frozenset(
+        {
+            "add_sale",
+            "delete_operation",
+            "create_invoice_document",
+            "generate_quote",
+            "get_print_link",
+            "get_export_link",
+            "get_payment_status",
+            "get_financial_report",
+            "get_business_insights",
+            "list_bon_space_documents",
+        }
+    ),
+    "purchases": frozenset(
+        {
+            "add_purchase",
+            "add_supplier_payment",
+            "delete_operation",
+            "add_supplier",
+            "get_print_link",
+            "get_export_link",
+            "list_bon_space_documents",
+        }
+    ),
+    "stock": frozenset(
+        {
+            "add_product",
+            "modify_product",
+            "delete_product",
+            "get_stock_status",
+            "get_business_insights",
+            "import_bulk_products_excel",
+            "get_export_link",
+        }
+    ),
+    "clients": frozenset(
+        {
+            "add_client",
+            "modify_client",
+            "delete_client",
+            "add_payment",
+            "get_payment_status",
+            "get_print_link",
+            "import_client_excel",
+            "import_client_history_excel",
+            "import_bulk_clients_excel",
+        }
+    ),
+    "suppliers": frozenset(
+        {
+            "add_supplier",
+            "modify_supplier",
+            "delete_supplier",
+            "add_supplier_payment",
+            "add_purchase",
+        }
+    ),
+    "payments": frozenset(
+        {
+            "add_payment",
+            "add_supplier_payment",
+            "delete_operation",
+            "get_payment_status",
+            "get_print_link",
+            "get_financial_report",
+        }
+    ),
+    "expenses": frozenset(
+        {
+            "add_expense",
+            "modify_expense",
+            "delete_expense",
+            "get_financial_report",
+            "get_export_link",
+        }
+    ),
+    "production": frozenset(
+        {
+            "add_production_batch",
+            "delete_production",
+            "list_recipes",
+            "create_recipe",
+            "delete_recipe",
+            "get_stock_status",
+        }
+    ),
+    "admin": frozenset(
+        {
+            "read_app_file",
+            "modify_app_file",
+            "create_app_backup",
+            "list_app_backups",
+            "restore_app_backup",
+            "save_backup_settings",
+            "create_app_user",
+            "update_app_user",
+            "change_app_user_password",
+            "delete_app_user",
+            "update_setting",
+            "get_recent_activity_logs",
+            "run_system_maintenance",
+        }
+    ),
+    "notes": frozenset(
+        {
+            "list_user_notes",
+            "get_user_note",
+            "create_user_note",
+            "save_user_note",
+            "delete_user_note",
+        }
+    ),
+    "insights": frozenset(
+        {
+            "explain_profit_decrease",
+            "predict_business_trends",
+            "detect_anomalies",
+            "run_financial_reconciliation",
+            "get_business_insights",
+            "get_financial_report",
+            "get_stock_status",
+            "get_payment_status",
+            "get_recent_activity_logs",
+            "get_export_link",
+        }
+    ),
+    "excel": frozenset(
+        {
+            "import_client_excel",
+            "import_client_history_excel",
+            "import_bulk_clients_excel",
+            "import_bulk_products_excel",
+            "get_export_link",
+        }
+    ),
+    "web": frozenset({"get_current_weather", "search_web"}),
+    "documents": frozenset(
+        {
+            "get_print_link",
+            "get_export_link",
+            "create_invoice_document",
+            "generate_quote",
+            "list_bon_space_documents",
+        }
+    ),
+}
+
+
+def resolve_tool_names_for_query(
+    query: str | None = None,
+    domains: list[str] | None = None,
+) -> set[str] | None:
+    """Return allowed tool names for a query/domains, or None to include all tools."""
+    if domains is None and query is None:
+        return None
+
+    from app.modules.assistant.intent import classify_intent, detect_query_domains
+
+    matched = list(domains) if domains is not None else detect_query_domains(query or "")
+    if not matched:
+        if query and classify_intent(query) == "full":
+            return None
+        return set(LITE_TOOLS)
+
+    allowed = set(CORE_TOOLS)
+    for dom in matched:
+        allowed.update(DOMAIN_TOOL_NAMES.get(dom, ()))
+    return allowed
+
+
+def get_ollama_tools(
+    domains: list[str] | None = None,
+    query: str | None = None,
+) -> List[Dict[str, Any]]:
+    gemini_tools = get_gemini_tools(domains=domains, query=query)
     ollama_tools = []
     if gemini_tools and "functionDeclarations" in gemini_tools[0]:
         for decl in gemini_tools[0]["functionDeclarations"]:
@@ -24,7 +227,19 @@ def get_ollama_tools() -> List[Dict[str, Any]]:
     return ollama_tools
 
 
-def get_gemini_tools() -> List[Dict[str, Any]]:
+def get_gemini_tools(
+    domains: list[str] | None = None,
+    query: str | None = None,
+) -> List[Dict[str, Any]]:
+    allowed = resolve_tool_names_for_query(query=query, domains=domains)
+    all_tools = _all_gemini_tools()
+    if allowed is None:
+        return all_tools
+    decls = [d for d in all_tools[0]["functionDeclarations"] if d.get("name") in allowed]
+    return [{"functionDeclarations": decls}]
+
+
+def _all_gemini_tools() -> List[Dict[str, Any]]:
     return [
         {
             "functionDeclarations": [
