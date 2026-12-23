@@ -419,10 +419,7 @@ run_start() {
     export SESSION_COOKIE_SECURE=0
     export FASTAPI_ENV=production
 
-    echo -e "${BOLD}${CYAN}==================================================${RESET}"
-    echo -e "${BOLD}${GREEN}🚀 Démarrage du serveur FABOuanes...${RESET}"
-    print_access_urls 0
-    echo -e "${BOLD}${CYAN}==================================================${RESET}"
+    echo -e "${CYAN}Démarrage de FABOuanes...${RESET}"
 
     # Lancement direct (sans pipe tee) afin que $! soit le vrai PID d'uvicorn
     nohup python -m uvicorn app.main:app \
@@ -432,20 +429,17 @@ run_start() {
         --timeout-keep-alive 30 \
         --limit-concurrency 100 \
         --no-access-log \
-        --log-level info \
+        --log-level warning \
         >> "$LOG_FILE" 2>&1 < /dev/null &
     local server_pid=$!
     echo "$server_pid" > "$PID_FILE"
 
-    echo -e "${CYAN}⏳ Attente de la disponibilité HTTP (max 60s)...${RESET}"
     local i ready=0 http_code="000"
     for i in $(seq 1 60); do
         if ! kill -0 "$server_pid" 2>/dev/null; then
             echo ""
             echo -e "${RED}❌ ERREUR : uvicorn s'est arrêté pendant le démarrage !${RESET}"
-            echo "══════════════ LOGS (25 dernières lignes) ══════════════"
             tail -n 25 "$LOG_FILE" 2>/dev/null || true
-            echo "════════════════════════════════════════════════════════"
             rm -f "$PID_FILE"
             clear_android_notification
             disable_wakelock
@@ -456,16 +450,11 @@ run_start() {
             ready=1
             break
         fi
-        printf "."
         sleep 1
     done
-    echo ""
 
     if [ "$ready" = "1" ]; then
-        echo ""
-        echo -e "${BOLD}${GREEN}=============================================="
-        echo -e "✅  Serveur FABOuanes opérationnel ! (PID: $server_pid)"
-        echo -e "==============================================${RESET}"
+        echo -e "${BOLD}${GREEN}✅ FABOuanes en ligne (PID: $server_pid)${RESET}"
         print_access_urls 1
         # Afficher le PIN initial tant que l'admin ne s'est pas encore connecte
         if [ -f "$HOME/FABOuanes/first_admin_password.txt" ]; then
@@ -501,17 +490,7 @@ with eng.connect() as c:
                 fi
             fi
         fi
-        echo ""
-        echo -e "  ${CYAN}Commandes utiles :${RESET}"
-        echo -e "  • ${BOLD}fab status${RESET}      : Vérifier la santé du serveur"
-        echo -e "  • ${BOLD}fab doctor${RESET}      : Diagnostic complet"
-        echo -e "  • ${BOLD}fab logs [pg]${RESET}   : Voir les logs en direct"
-        echo -e "  • ${BOLD}fab pin${RESET}         : Afficher le PIN admin initial"
-        echo -e "  • ${BOLD}fab restart${RESET}     : Redémarrer le serveur"
-        echo -e "  • ${BOLD}fab stop${RESET}        : Arrêter proprement"
-        echo -e "  • ${BOLD}fab backup-sync${RESET} : Synchroniser vers stockage Android"
-        echo -e "  • ${BOLD}fab battery${RESET}     : Guide anti-veille Android"
-        echo -e "${BOLD}${GREEN}==============================================${RESET}"
+        echo -e "  ${CYAN}Commandes : fab status | fab logs | fab pin | fab stop${RESET}"
         update_android_notification "En ligne" "${PRIMARY_URL:-http://127.0.0.1:${PORT}}"
     else
         echo -e "${RED}❌ TIMEOUT : le serveur n'a pas répondu en 60s (dernier HTTP: $http_code).${RESET}"

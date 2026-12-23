@@ -68,7 +68,6 @@ def detect_and_apply_adaptive_hardware_profile():
         os.environ.setdefault("FAB_PG_POOL_SIZE", "20")
         os.environ.setdefault("FAB_UVICORN_CONCURRENCY", "500")
         os.environ.setdefault("FAB_PG_WORK_MEM", "128MB")
-        print(f"  [Hardware] Profil DEDIE / HAUTE PERFORMANCE ({gpu_name}, {total_ram_gb} GB RAM, {cpu_count} vCPUs).", flush=True)
     else:
         raster_threads = min(4, max(2, cpu_count // 2))
         os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
@@ -79,7 +78,6 @@ def detect_and_apply_adaptive_hardware_profile():
         os.environ.setdefault("FAB_PG_POOL_SIZE", "10")
         os.environ.setdefault("FAB_UVICORN_CONCURRENCY", "250")
         os.environ.setdefault("FAB_PG_WORK_MEM", "32MB")
-        print(f"  [Hardware] Profil INTEGRE / EQUILIBRE ({gpu_name}, {total_ram_gb} GB RAM, {cpu_count} vCPUs).", flush=True)
 
 detect_and_apply_adaptive_hardware_profile()
 
@@ -765,17 +763,8 @@ def print_server_access(host: str, port: int, lan_ip: str | None = None) -> None
     use_https = bool(ssl_certfile and ssl_keyfile)
     proto = "https" if use_https else "http"
     target_url = f"{proto}://{client_host}:{port}"
-    banner = [
-        "===========================================================",
-        "           FABOUANES — ACCES RESEAU & MOBILE               ",
-        "===========================================================",
-        f"  PC Local : {proto}://127.0.0.1:{port}",
-        f"  Mobile   : {target_url}",
-        "-----------------------------------------------------------",
-        "  Connectez vos smartphones/tablettes au meme réseau WiFi  ",
-        "===========================================================",
-    ]
-    print("\n".join(banner), flush=True)
+    print(f"  Local  : {proto}://127.0.0.1:{port}", flush=True)
+    print(f"  Mobile : {target_url}", flush=True)
     print_qr_code(target_url)
 
 
@@ -930,8 +919,6 @@ def run_server(host: str, port: int) -> None:
     ensure_postgres_running()
     ensure_runtime_dirs()
     server_mode = bool(LAUNCH_ARGS & SERVER_MODE_ARGS)
-    if server_mode:
-        print("Initialisation de la base de donnees...", flush=True)
     bootstrap_and_migrate()
     print_initial_admin_pin_if_exists()
     log_server_start()
@@ -991,24 +978,11 @@ def run_server(host: str, port: int) -> None:
         lan_ip = os.environ.get("FAB_LAN_IP") or (get_local_ip() if host == "0.0.0.0" else host)
         client_host = lan_ip if host == "0.0.0.0" else host
         target_url = f"{proto}://{client_host}:{port}"
-        print("Base OK.", flush=True)
-        banner = [
-            "===========================================================",
-            "           FABOUANES — ACCES RESEAU & MOBILE               ",
-            "===========================================================",
-            f"  PC Local : {local_url}",
-            f"  Mobile   : {target_url}",
-        ]
-        if use_https:
-            banner.append("  Mode     : HTTPS (certificat SSL actif)")
-        else:
-            banner.append("  Mode     : HTTP (aucun certificat SSL détecté)")
-        banner.append("===========================================================")
-        print("\n".join(banner), flush=True)
+        print(f"  Local  : {local_url}", flush=True)
+        print(f"  Mobile : {target_url}", flush=True)
         print_qr_code(target_url)
         show_system_notification("FABOuanes ERP", f"Serveur en ligne sur {target_url}", target_url)
         monitor_network_changes(port)
-        print("La fenetre reste ouverte: c'est le mode serveur. Ctrl+C pour l'arreter.", flush=True)
 
     launch_url = target_url if server_mode else local_url
     auto_open_browser(launch_url)
@@ -1419,8 +1393,6 @@ def main() -> None:
         lan_ip = get_local_ip() if host == "0.0.0.0" else host
         if host == "0.0.0.0":
             os.environ["FAB_LAN_IP"] = lan_ip
-        print(f"{APP_NAME} demarre en mode serveur reseau.", flush=True)
-        print(f"Dossier de donnees: {DATA_DIR}", flush=True)
         run_server(host, port)
         return
 
@@ -1438,17 +1410,12 @@ def main() -> None:
     thread = threading.Thread(target=run_server, args=(host, port), daemon=True)
     thread.start()
 
-    print(f"Demarrage de {APP_NAME}...")
-    print(f"Dossier de donnees: {DATA_DIR}")
     if not show_startup_splash(port):
-        print("Erreur: le serveur n'a pas demarre. Verifie que les dependances de requirements.txt sont installees.")
+        print("Erreur: le serveur n'a pas demarre. Verifie les logs ou requirements.txt.")
         sys.exit(1)
 
     lan_ip = os.environ.get("FAB_LAN_IP") or (get_local_ip() if host == "0.0.0.0" else host)
     print_server_access(host, port, lan_ip)
-    if host == "0.0.0.0":
-        print(f"\n  Acces mobile / reseau local : http://{lan_ip}:{port}\n", flush=True)
-    print("Garde cette application ouverte pour laisser les autres machines connectees.", flush=True)
 
     open_ui(f"http://127.0.0.1:{port}")
 

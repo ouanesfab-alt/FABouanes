@@ -4,12 +4,7 @@ title FABOuanes ERP - Application Desktop Windows
 cd /d "%~dp0"
 color 0B
 
-echo.
-echo  ===========================================================
-echo         FABOUANES ERP - APPLICATION DESKTOP WINDOWS
-echo  ===========================================================
-echo  Lancement de l'environnement natif Windows 10 / 11...
-echo.
+echo FABOuanes - Demarrage...
 
 set "PY_CMD=python"
 py -3 --version >nul 2>&1

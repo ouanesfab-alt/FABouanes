@@ -102,7 +102,9 @@ def configure_logging() -> logging.Logger:
     logger.addHandler(file_handler)
 
     stream_handler = logging.StreamHandler()
-    stream_handler.setFormatter(formatter)
+    console_level = os.environ.get("FAB_CONSOLE_LOG_LEVEL", "WARNING").strip().upper()
+    stream_handler.setLevel(getattr(logging, console_level, logging.WARNING))
+    stream_handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
     logger.addHandler(stream_handler)
     return logger
 
