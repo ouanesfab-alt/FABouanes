@@ -346,12 +346,38 @@ function Test-PgLogin {
     param([string]$PgBin, [string]$Password)
     $psql = Join-Path $PgBin "psql.exe"
     $env:PGPASSWORD = $Password
+    $oldEAP = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     try {
         & $psql -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -tAc "SELECT 1" *> $null
         return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
     } finally {
+        $ErrorActionPreference = $oldEAP
         Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
     }
+}
+
+function Prompt-PgPassword {
+    param([string]$PgBin)
+    for ($try = 1; $try -le 3; $try++) {
+        Write-Host ""
+        Write-Warn "PostgreSQL existe deja sur ce PC avec un mot de passe personnalise."
+        $sec = Read-Host -Prompt "    Mot de passe PostgreSQL pour '$PgUser' (essai $try/3)" -AsSecureString
+        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+        try {
+            $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+        }
+        if (Test-PgLogin -PgBin $PgBin -Password $plain) {
+            Write-Ok "Connexion PostgreSQL validee."
+            return $plain
+        }
+        Write-Warn "Mot de passe incorrect."
+    }
+    return $null
 }
 
 function Ensure-EnvAndDatabase {
@@ -370,12 +396,32 @@ function Ensure-EnvAndDatabase {
             $dbPassword = [Uri]::UnescapeDataString($Matches[1])
         }
         $adminPin = Get-EnvValue -FilePath $envFile -Key "DEFAULT_ADMIN_PASSWORD"
+        if (-not (Test-PgLogin -PgBin $PgBin -Password $dbPassword)) {
+            $chosen = Prompt-PgPassword -PgBin $PgBin
+            if ($null -ne $chosen) {
+                $dbPassword = $chosen
+                $encPwd = [Uri]::EscapeDataString($dbPassword)
+                $newUrl = "DATABASE_URL=postgresql://${PgUser}:${encPwd}@127.0.0.1:${PgPort}/${PgDbName}"
+                $updated = (Get-Content $envFile) | ForEach-Object {
+                    if ($_ -match '^DATABASE_URL=') { $newUrl } else { $_ }
+                }
+                [System.IO.File]::WriteAllLines($envFile, $updated, (New-Object System.Text.UTF8Encoding($false)))
+                Write-Ok "Mot de passe PostgreSQL mis a jour dans .env."
+            }
+        }
     } else {
-        # Si PostgreSQL existait deja avec le mot de passe par defaut 'postgres', l'utiliser
+        # Si PostgreSQL existait deja avec 'postgres' ou un mot de passe personnalise
         if (-not (Test-PgLogin -PgBin $PgBin -Password $dbPassword)) {
             if (Test-PgLogin -PgBin $PgBin -Password "postgres") {
                 $dbPassword = "postgres"
-                Write-Ok "Connexion PostgreSQL existante detectee (utilisateur postgres)."
+                Write-Ok "Connexion PostgreSQL existante detectee (mot de passe par defaut)."
+            } else {
+                $chosen = Prompt-PgPassword -PgBin $PgBin
+                if ($null -ne $chosen) {
+                    $dbPassword = $chosen
+                } else {
+                    Write-Warn "Mot de passe PostgreSQL non valide : vous pourrez le modifier dans $envFile."
+                }
             }
         }
         $isNewEnv = $true
@@ -397,10 +443,12 @@ function Ensure-EnvAndDatabase {
         Write-Ok "Fichier .env cree."
     }
 
-    # Creation de la base si absente
+    # Creation de la base si absente (sans erreur NativeCommandError sur stderr)
     $psql = Join-Path $PgBin "psql.exe"
     $createdb = Join-Path $PgBin "createdb.exe"
     $env:PGPASSWORD = $dbPassword
+    $oldEAP = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     try {
         $exists = & $psql -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$PgDbName'" 2>$null
         if ($LASTEXITCODE -eq 0 -and ($exists -join "").Trim() -ne "1") {
@@ -409,9 +457,12 @@ function Ensure-EnvAndDatabase {
         } elseif ($LASTEXITCODE -eq 0) {
             Write-Ok "Base PostgreSQL '$PgDbName' prete."
         } else {
-            Write-Warn "Connexion PostgreSQL avec le mot de passe configure impossible. Verifiez DATABASE_URL dans $envFile."
+            Write-Warn "Connexion PostgreSQL impossible. Verifiez DATABASE_URL dans $envFile."
         }
+    } catch {
+        Write-Warn "Verification de la base PostgreSQL ignoree : $($_.Exception.Message)"
     } finally {
+        $ErrorActionPreference = $oldEAP
         Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
     }
 
