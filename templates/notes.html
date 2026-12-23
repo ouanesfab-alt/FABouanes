@@ -4,8 +4,9 @@
   /* --- macOS/Apple Notes Style Overhaul --- */
   .notes-container {
     display: grid;
-    grid-template-columns: 280px minmax(0, 1fr);
-    min-height: calc(100vh - var(--nav-h, 60px) - 24px);
+    grid-template-columns: 290px minmax(0, 1fr);
+    height: calc(100dvh - var(--nav-h, 60px) - 56px);
+    min-height: 460px;
     background: var(--vf-bg);
     backdrop-filter: var(--vf-blur);
     -webkit-backdrop-filter: var(--vf-blur);
@@ -21,6 +22,7 @@
     border-right: 1px solid var(--vf-border-outer);
     display: flex;
     flex-direction: column;
+    min-height: 0;
     height: 100%;
   }
   .notes-sidebar-header {
@@ -148,16 +150,69 @@
   .notes-editor-pane {
     display: flex;
     flex-direction: column;
+    min-height: 0;
     height: 100%;
     background: transparent;
   }
+  .notes-editor-pane #editorContent {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .editor-footer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 20px;
+    border-top: 1px solid var(--glass-border);
+    background: var(--vf-bg-subtle);
+    font-size: 0.78rem;
+    color: var(--muted);
+    flex-wrap: wrap;
+  }
+  .desktop-view-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 10px;
+    background: rgba(100, 116, 139, 0.1);
+  }
+  .desktop-view-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .desktop-view-btn.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  }
+  .editor-preview hr {
+    border: none;
+    border-top: 1px solid var(--glass-border);
+    margin: 16px 0;
+  }
+  .editor-preview del {
+    color: var(--muted);
+  }
+  .editor-preview a {
+    color: var(--accent);
+    text-decoration: underline;
+  }
   .editor-header-bar {
-    padding: 16px 20px;
+    padding: 12px 18px;
     border-bottom: 1px solid var(--glass-border);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .editor-status-indicator {
@@ -260,6 +315,7 @@
     flex: 1;
     display: grid;
     grid-template-columns: 1fr 1fr;
+    min-height: 0;
     height: 100%;
     overflow: hidden;
   }
@@ -268,9 +324,10 @@
   }
   .editor-textarea-wrap,
   .editor-preview-wrap {
+    min-height: 0;
     height: 100%;
     overflow-y: auto;
-    padding: 16px 24px;
+    padding: 14px 20px;
     display: flex;
     flex-direction: column;
   }
@@ -419,15 +476,23 @@
   @media(max-width: 768px) {
     .notes-container {
       grid-template-columns: 1fr;
-      min-height: auto;
+      height: auto;
+      min-height: 70dvh;
     }
     .notes-sidebar {
       border-right: none;
       border-bottom: 1px solid var(--glass-border);
-      max-height: 250px;
+      max-height: 220px;
     }
     .editor-workspace {
       grid-template-columns: 1fr !important;
+      min-height: 360px;
+    }
+    .editor-textarea {
+      min-height: 260px;
+    }
+    .desktop-view-switch {
+      display: none !important;
     }
   }
 
@@ -461,8 +526,11 @@
     <div class="notes-sidebar">
       <div class="notes-sidebar-header">
         <div class="d-flex justify-content-between align-items-center">
-          <h5 class="m-0 fw-bold" style="color: var(--text);">Bloc-notes</h5>
-          <button class="btn btn-sm btn-primary d-flex align-items-center gap-1" id="btnCreateNote">
+          <div class="d-flex align-items-center gap-2">
+            <h5 class="m-0 fw-bold" style="color: var(--text);">Bloc-notes</h5>
+            <span class="list-count-pill" id="notesTotalBadge">0</span>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary d-flex align-items-center gap-1" id="btnCreateNote">
             <i class="bi bi-plus-lg"></i> Nouveau
           </button>
         </div>
@@ -492,16 +560,38 @@
       <div id="editorContent" style="display: none; flex: 1; flex-direction: column;">
         <!-- Top Toolbar -->
         <div class="editor-header-bar">
+          <!-- Color palette -->
+          <div class="color-selector" role="group" aria-label="Couleur de la note">
+            <button type="button" class="color-dot color-yellow active" data-color="yellow" title="Jaune" aria-label="Couleur jaune"></button>
+            <button type="button" class="color-dot color-blue" data-color="blue" title="Bleu" aria-label="Couleur bleu"></button>
+            <button type="button" class="color-dot color-mint" data-color="mint" title="Vert menthe" aria-label="Couleur vert"></button>
+            <button type="button" class="color-dot color-rose" data-color="rose" title="Rose" aria-label="Couleur rose"></button>
+            <button type="button" class="color-dot color-lavender" data-color="lavender" title="Lavande" aria-label="Couleur lavande"></button>
+          </div>
+
           <!-- Action buttons -->
-          <div class="d-flex align-items-center gap-2 ms-auto">
-            <div class="editor-status-indicator me-2" id="saveStatus">
+          <div class="d-flex align-items-center gap-2 ms-auto flex-wrap">
+            <div class="desktop-view-switch" role="group" aria-label="Mode d'affichage">
+              <button type="button" class="desktop-view-btn" data-desktop-view="edit">Édition</button>
+              <button type="button" class="desktop-view-btn active" data-desktop-view="split">Split</button>
+              <button type="button" class="desktop-view-btn" data-desktop-view="preview">Aperçu</button>
+            </div>
+            <div class="editor-status-indicator me-1" id="saveStatus">
               <i class="bi bi-check-circle-fill text-success"></i> Sauvegardé
             </div>
-            
-            <button class="btn btn-sm btn-outline-secondary" id="btnPinToggle" title="Épingler la note">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnCopyNote" title="Copier le contenu" aria-label="Copier">
+              <i class="bi bi-clipboard"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnExportNote" title="Télécharger en Markdown (.md)" aria-label="Télécharger">
+              <i class="bi bi-download"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnPrintNote" title="Imprimer la note" aria-label="Imprimer">
+              <i class="bi bi-printer"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnPinToggle" title="Épingler la note" aria-label="Épingler">
               <i class="bi bi-pin-angle"></i>
             </button>
-            <button class="btn btn-sm btn-outline-danger" id="btnDeleteNote" title="Supprimer la note">
+            <button type="button" class="btn btn-sm btn-outline-danger" id="btnDeleteNote" title="Supprimer la note" aria-label="Supprimer">
               <i class="bi bi-trash3"></i>
             </button>
           </div>
@@ -509,31 +599,43 @@
 
         <!-- Markdown Formatting buttons -->
         <div class="formatting-toolbar">
-          <button class="toolbar-btn" data-action="bold" title="Gras (Ctrl+B)">
-            <i class="bi bi-type-bold"></i> Gras
+          <button type="button" class="toolbar-btn" data-action="bold" title="Gras (Ctrl+B)">
+            <i class="bi bi-type-bold"></i><span class="d-none d-lg-inline"> Gras</span>
           </button>
-          <button class="toolbar-btn" data-action="italic" title="Italique (Ctrl+I)">
-            <i class="bi bi-type-italic"></i> Italique
+          <button type="button" class="toolbar-btn" data-action="italic" title="Italique (Ctrl+I)">
+            <i class="bi bi-type-italic"></i><span class="d-none d-lg-inline"> Italique</span>
           </button>
-          <button class="toolbar-btn" data-action="header" title="Titre 2">
-            <i class="bi bi-type-h2"></i> Titre
+          <button type="button" class="toolbar-btn" data-action="strike" title="Barré">
+            <i class="bi bi-type-strikethrough"></i>
           </button>
-          <div class="toolbar-divider"></div>
-          <button class="toolbar-btn" data-action="todo" title="Tâche à faire">
-            <i class="bi bi-check-square"></i> Checklist
-          </button>
-          <button class="toolbar-btn" data-action="bullet" title="Liste à puces">
-            <i class="bi bi-list-ul"></i> Liste
-          </button>
-          <button class="toolbar-btn" data-action="quote" title="Citation">
-            <i class="bi bi-quote"></i> Citation
-          </button>
-          <button class="toolbar-btn" data-action="table" title="Tableau">
-            <i class="bi bi-table"></i> Tableau
+          <button type="button" class="toolbar-btn" data-action="header" title="Titre 2">
+            <i class="bi bi-type-h2"></i><span class="d-none d-lg-inline"> Titre</span>
           </button>
           <div class="toolbar-divider"></div>
-          <button class="toolbar-btn text-danger ms-auto" data-action="clear" title="Effacer tout">
-            <i class="bi bi-eraser"></i> Effacer
+          <button type="button" class="toolbar-btn" data-action="todo" title="Tâche à faire">
+            <i class="bi bi-check-square"></i><span class="d-none d-lg-inline"> Checklist</span>
+          </button>
+          <button type="button" class="toolbar-btn" data-action="bullet" title="Liste à puces">
+            <i class="bi bi-list-ul"></i><span class="d-none d-lg-inline"> Liste</span>
+          </button>
+          <button type="button" class="toolbar-btn" data-action="ordered" title="Liste numérotée">
+            <i class="bi bi-list-ol"></i>
+          </button>
+          <button type="button" class="toolbar-btn" data-action="quote" title="Citation">
+            <i class="bi bi-quote"></i>
+          </button>
+          <button type="button" class="toolbar-btn" data-action="code" title="Bloc de code">
+            <i class="bi bi-code-slash"></i>
+          </button>
+          <button type="button" class="toolbar-btn" data-action="table" title="Tableau">
+            <i class="bi bi-table"></i>
+          </button>
+          <button type="button" class="toolbar-btn" data-action="hr" title="Séparateur">
+            <i class="bi bi-hr"></i>
+          </button>
+          <div class="toolbar-divider"></div>
+          <button type="button" class="toolbar-btn text-danger ms-auto" data-action="clear" title="Effacer tout">
+            <i class="bi bi-eraser"></i><span class="d-none d-sm-inline"> Effacer</span>
           </button>
         </div>
 
@@ -549,14 +651,19 @@
         <div class="editor-workspace" id="editorWorkspace">
           <!-- Textarea area -->
           <div class="editor-textarea-wrap" id="paneEditor">
-            <textarea class="editor-textarea" id="noteTextArea" placeholder="Écrivez vos notes ici (Markdown supporté)..."></textarea>
-            <div class="char-counter mt-2 text-muted" id="noteCharCounter">0 caractères</div>
+            <textarea class="editor-textarea" id="noteTextArea" placeholder="Écrivez vos notes ici (Markdown supporté : **gras**, *italique*, - [ ] tâche, | tableau |)..."></textarea>
           </div>
           
           <!-- Live Preview area -->
           <div class="editor-preview-wrap" id="panePreview">
             <div class="editor-preview" id="notePreviewArea"></div>
           </div>
+        </div>
+
+        <!-- Status & Stats Footer -->
+        <div class="editor-footer-bar">
+          <div id="noteCharCounter" class="list-num">0 caractères | 0 mots</div>
+          <div id="noteTaskCounter" class="fw-semibold"></div>
         </div>
       </div>
 
@@ -599,12 +706,16 @@
   const noteTextArea = document.getElementById('noteTextArea');
   const notePreviewArea = document.getElementById('notePreviewArea');
   const noteCharCounter = document.getElementById('noteCharCounter');
+  const noteTaskCounter = document.getElementById('noteTaskCounter');
+  const notesTotalBadge = document.getElementById('notesTotalBadge');
   const btnPinToggle = document.getElementById('btnPinToggle');
   const saveStatus = document.getElementById('saveStatus');
   const notesSearchInput = document.getElementById('notesSearchInput');
   const editorWorkspace = document.getElementById('editorWorkspace');
   const paneEditor = document.getElementById('paneEditor');
   const panePreview = document.getElementById('panePreview');
+  let desktopViewMode = 'split';
+  let hasUnsavedChanges = false;
 
   // Load first note if list is not empty
   if (notesList.length > 0) {
@@ -615,9 +726,10 @@
 
   // --- Note Selection & Rendering ---
   function renderNoteList() {
+    if (notesTotalBadge) notesTotalBadge.textContent = String(notesList.length);
     const query = notesSearchInput.value.toLowerCase().trim();
     const filtered = notesList.filter(note => {
-      return note.title.toLowerCase().includes(query) || note.content.toLowerCase().includes(query);
+      return (note.title || '').toLowerCase().includes(query) || (note.content || '').toLowerCase().includes(query);
     });
 
     const pinnedNotes = filtered.filter(n => n.pinned);
@@ -670,7 +782,8 @@
 
     item.innerHTML = `
       <div class="note-item-title">
-        <span>${escapeHTML(note.title)}</span>
+        <span class="note-color-badge color-${escapeHTML(noteColor)}"></span>
+        <span>${escapeHTML(note.title || 'Sans titre')}</span>
       </div>
       <div class="note-item-meta">${dateStr}</div>
       <div class="note-item-snippet">${escapeHTML(cleanSnippet || 'Pas de contenu')}</div>
@@ -686,6 +799,11 @@
   }
 
   function selectNote(id) {
+    // Flush pending autosave on the previous note before switching so zero edits are lost
+    if (activeNoteId && activeNoteId !== id && hasUnsavedChanges) {
+      clearTimeout(saveTimeout);
+      saveCurrentNoteData();
+    }
     activeNoteId = id;
     const note = notesList.find(n => n.id === id);
     if (!note) {
@@ -700,6 +818,7 @@
     // Populate values
     noteTitle.value = note.title;
     noteTextArea.value = note.content;
+    hasUnsavedChanges = false;
     
     let noteColor = note.color || 'yellow';
     if (noteColor === 'gray') noteColor = 'black';
@@ -722,11 +841,9 @@
       item.classList.toggle('active', item.dataset.id === id);
     });
 
-    // Reset workspace layouts
+    // Apply workspace layout
     if (!isMobileView) {
-      editorWorkspace.classList.remove('single-pane');
-      paneEditor.style.display = 'flex';
-      panePreview.style.display = 'flex';
+      setDesktopView(desktopViewMode);
     } else {
       // Restore mobile default view state
       setMobileView('edit');
@@ -747,6 +864,7 @@
 
   // --- Auto Save & API Sync ---
   function triggerAutoSave() {
+    hasUnsavedChanges = true;
     updateSaveIndicator('saving');
     clearTimeout(saveTimeout);
     saveTimeout = setTimeout(saveCurrentNoteData, 600);
@@ -754,8 +872,9 @@
 
   async function saveCurrentNoteData() {
     if (!activeNoteId) return;
+    const targetId = activeNoteId;
 
-    const note = notesList.find(n => n.id === activeNoteId);
+    const note = notesList.find(n => n.id === targetId);
     if (!note) return;
 
     // Grab current form values
@@ -763,6 +882,7 @@
     const currentContent = noteTextArea.value;
     const currentColor = document.querySelector('.color-dot.active')?.dataset.color || 'yellow';
     const currentPinned = note.pinned;
+    hasUnsavedChanges = false;
 
     // Update local state first for immediate UI responsiveness
     note.title = currentTitle;
@@ -774,7 +894,7 @@
 
     // Call API
     const formData = new FormData();
-    formData.append('id', activeNoteId);
+    formData.append('id', targetId);
     formData.append('title', currentTitle);
     formData.append('content', currentContent);
     formData.append('color', currentColor);
@@ -909,31 +1029,96 @@
     let inList = false;
     let inOrderedList = false;
     let inBlockquote = false;
-    let checklistIndex = 0; // tracking for interactive check states
+    let inCodeBlock = false;
+    let inTable = false;
+    let codeLines = [];
+    let tableRows = [];
+    let checklistIndex = 0;
+
+    const closeLists = () => {
+      if (inList) { inList = false; output.push('</ul>'); }
+      if (inOrderedList) { inOrderedList = false; output.push('</ol>'); }
+    };
+    const closeBlockquote = () => {
+      if (inBlockquote) { inBlockquote = false; output.push('</blockquote>'); }
+    };
+    const flushTable = () => {
+      if (!inTable || tableRows.length === 0) { inTable = false; tableRows = []; return; }
+      let tHtml = '<table><thead><tr>';
+      const headers = tableRows[0];
+      headers.forEach(h => { tHtml += `<th>${inlineFormat(h)}</th>`; });
+      tHtml += '</tr></thead><tbody>';
+      const startIdx = (tableRows.length > 1 && tableRows[1].every(c => /^:?-{2,}:?$/.test(c.trim()))) ? 2 : 1;
+      for (let r = startIdx; r < tableRows.length; r++) {
+        tHtml += '<tr>';
+        tableRows[r].forEach(cell => { tHtml += `<td>${inlineFormat(cell)}</td>`; });
+        tHtml += '</tr>';
+      }
+      tHtml += '</tbody></table>';
+      output.push(tHtml);
+      inTable = false;
+      tableRows = [];
+    };
 
     for (let i = 0; i < lines.length; i++) {
       let line = lines[i];
 
+      // Fenced code blocks ```
+      if (line.trim().startsWith('```')) {
+        if (!inCodeBlock) {
+          closeLists(); closeBlockquote(); flushTable();
+          inCodeBlock = true;
+          codeLines = [];
+        } else {
+          output.push(`<pre><code>${codeLines.join('\n')}</code></pre>`);
+          inCodeBlock = false;
+          codeLines = [];
+        }
+        continue;
+      }
+      if (inCodeBlock) {
+        codeLines.push(line);
+        continue;
+      }
+
+      // Markdown tables: | a | b |
+      const trimmed = line.trim();
+      if (trimmed.startsWith('|') && trimmed.endsWith('|') && trimmed.length > 2) {
+        closeLists(); closeBlockquote();
+        inTable = true;
+        const cells = trimmed.slice(1, -1).split('|').map(c => c.trim());
+        tableRows.push(cells);
+        continue;
+      } else if (inTable) {
+        flushTable();
+      }
+
+      // Horizontal rule
+      if (/^---+$/.test(trimmed)) {
+        closeLists(); closeBlockquote();
+        output.push('<hr>');
+        continue;
+      }
+
       // Blockquotes
       if (line.startsWith('&gt; ')) {
+        closeLists();
         if (!inBlockquote) {
           inBlockquote = true;
           output.push('<blockquote>');
         }
-        output.push(line.substring(5) + '<br>');
+        output.push(inlineFormat(line.substring(5)) + '<br>');
         continue;
-      } else if (inBlockquote && !line.startsWith('&gt; ')) {
-        inBlockquote = false;
-        output.push('</blockquote>');
+      } else if (inBlockquote) {
+        closeBlockquote();
       }
 
       // Checklists: `- [ ]` or `- [x]`
       const todoMatch = line.match(/^-\s+\[( |x)\]\s+(.*)/i);
       if (todoMatch) {
+        closeLists();
         const isChecked = todoMatch[1].toLowerCase() === 'x';
         const lineContent = todoMatch[2];
-        
-        // Render custom interactive checkbox block
         output.push(`
           <div class="preview-checklist-item">
             <input type="checkbox" class="preview-checklist-checkbox" data-index="${checklistIndex}" ${isChecked ? 'checked' : ''}>
@@ -942,6 +1127,21 @@
         `);
         checklistIndex++;
         continue;
+      }
+
+      // Ordered Lists: `1. `
+      const orderedMatch = line.match(/^\d+\.\s+(.*)/);
+      if (orderedMatch) {
+        if (inList) { inList = false; output.push('</ul>'); }
+        if (!inOrderedList) {
+          inOrderedList = true;
+          output.push('<ol>');
+        }
+        output.push(`<li>${inlineFormat(orderedMatch[1])}</li>`);
+        continue;
+      } else if (inOrderedList) {
+        inOrderedList = false;
+        output.push('</ol>');
       }
 
       // Bullet Lists: `- ` or `* `
@@ -953,7 +1153,7 @@
         }
         output.push(`<li>${inlineFormat(bulletMatch[2])}</li>`);
         continue;
-      } else if (inList && !bulletMatch) {
+      } else if (inList) {
         inList = false;
         output.push('</ul>');
       }
@@ -965,20 +1165,17 @@
         output.push(`<h2>${inlineFormat(line.substring(3))}</h2>`);
       } else if (line.startsWith('# ')) {
         output.push(`<h1>${inlineFormat(line.substring(2))}</h1>`);
-      } 
-      // Empty lines
-      else if (line.trim() === '') {
+      } else if (trimmed === '') {
         output.push('<br>');
-      } 
-      // Paragraph lines
-      else {
+      } else {
         output.push(`<p>${inlineFormat(line)}</p>`);
       }
     }
 
-    // Clean unclosed lists
-    if (inList) output.push('</ul>');
-    if (inBlockquote) output.push('</blockquote>');
+    if (inCodeBlock) output.push(`<pre><code>${codeLines.join('\n')}</code></pre>`);
+    flushTable();
+    closeLists();
+    closeBlockquote();
 
     return output.join('');
   }
@@ -986,10 +1183,14 @@
   function inlineFormat(str) {
     // Bold: **text**
     str = str.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+    // Strikethrough: ~~text~~
+    str = str.replace(/~~(.*?)~~/g, '<del>$1</del>');
     // Italic: *text*
     str = str.replace(/\*(.*?)\*/g, '<em>$1</em>');
     // Code inline: `code`
     str = str.replace(/`(.*?)`/g, '<code>$1</code>');
+    // Safe external links: [label](https://...)
+    str = str.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
     return str;
   }
 
@@ -1019,12 +1220,23 @@
     return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  // Word & character counts
+  // Word, character & checklist counts
   function updateCharCount() {
     const text = noteTextArea.value || '';
     const charCount = text.length;
     const wordCount = text.trim() === '' ? 0 : text.trim().split(/\s+/).length;
     noteCharCounter.textContent = `${charCount.toLocaleString('fr-FR')} caractères | ${wordCount} mots`;
+
+    if (noteTaskCounter) {
+      const todos = text.match(/^-\s+\[( |x)\]\s+/gim) || [];
+      if (todos.length > 0) {
+        const done = text.match(/^-\s+\[x\]\s+/gim)?.length || 0;
+        noteTaskCounter.textContent = `✓ ${done}/${todos.length} tâches`;
+        noteTaskCounter.className = done === todos.length ? 'fw-semibold text-success' : 'fw-semibold text-muted';
+      } else {
+        noteTaskCounter.textContent = '';
+      }
+    }
   }
 
   // --- Formatting toolbar actions ---
@@ -1045,6 +1257,10 @@
         replacement = `*${selected || 'texte'}*`;
         cursorOffset = selected ? 0 : -1;
         break;
+      case 'strike':
+        replacement = `~~${selected || 'texte'}~~`;
+        cursorOffset = selected ? 0 : -2;
+        break;
       case 'header':
         replacement = `\n## ${selected || 'Titre'}\n`;
         break;
@@ -1054,8 +1270,17 @@
       case 'bullet':
         replacement = `\n- ${selected || 'Élément'}\n`;
         break;
+      case 'ordered':
+        replacement = `\n1. ${selected || 'Étape'}\n`;
+        break;
       case 'quote':
         replacement = `\n> ${selected || 'Citation'}\n`;
+        break;
+      case 'code':
+        replacement = `\n\`\`\`\n${selected || 'code'}\n\`\`\`\n`;
+        break;
+      case 'hr':
+        replacement = `\n---\n`;
         break;
       case 'table':
         replacement = `\n| Titre 1 | Titre 2 |\n|---|---|\n| Ligne 1 | Valeur |\n`;
@@ -1087,9 +1312,42 @@
   document.getElementById('btnCreateNote').addEventListener('click', createNewNote);
   document.getElementById('btnEmptyCreateNote').addEventListener('click', createNewNote);
   document.getElementById('btnDeleteNote').addEventListener('click', deleteCurrentNote);
-  
+
+  document.getElementById('btnCopyNote').addEventListener('click', async () => {
+    const content = noteTextArea.value || '';
+    try {
+      await navigator.clipboard.writeText(content);
+      if (typeof window.showToast === 'function') window.showToast('Note copiée dans le presse-papiers.', 'success');
+    } catch (_) {
+      noteTextArea.select();
+      document.execCommand('copy');
+      if (typeof window.showToast === 'function') window.showToast('Note copiée.', 'success');
+    }
+  });
+
+  document.getElementById('btnExportNote').addEventListener('click', () => {
+    const title = (noteTitle.value.trim() || 'note').replace(/[^\w\-àâéèêëîïôùûüç ]+/gi, '_');
+    const blob = new Blob([`# ${noteTitle.value.trim() || 'Sans titre'}\n\n${noteTextArea.value || ''}`], { type: 'text/markdown;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${title}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  document.getElementById('btnPrintNote').addEventListener('click', () => {
+    const printTitle = document.getElementById('printTitle');
+    const printContent = document.getElementById('printContent');
+    const printArea = document.getElementById('printArea');
+    if (printTitle) printTitle.textContent = noteTitle.value.trim() || 'Sans titre';
+    if (printContent) printContent.innerHTML = parseMarkdown(noteTextArea.value || '');
+    if (printArea) printArea.classList.remove('d-none');
+    window.print();
+    setTimeout(() => { if (printArea) printArea.classList.add('d-none'); }, 300);
+  });
+
   notesSearchInput.addEventListener('input', renderNoteList);
-  
+
   noteTitle.addEventListener('input', () => {
     const note = notesList.find(n => n.id === activeNoteId);
     if (note) {
@@ -1105,8 +1363,18 @@
     triggerAutoSave();
   });
 
-  // Tab support inside editor textarea
+  // Tab & formatting shortcuts (Ctrl+B, Ctrl+I) inside editor textarea
   noteTextArea.addEventListener('keydown', function(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+      e.preventDefault();
+      insertFormat('bold');
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
+      e.preventDefault();
+      insertFormat('italic');
+      return;
+    }
     if (e.key === 'Tab') {
       e.preventDefault();
       const start = this.selectionStart;
@@ -1176,13 +1444,41 @@
 
 
 
+  // Desktop View selector buttons
+  document.querySelectorAll('.desktop-view-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
+      desktopViewMode = this.dataset.desktopView || 'split';
+      setDesktopView(desktopViewMode);
+    });
+  });
+
+  function setDesktopView(mode) {
+    document.querySelectorAll('.desktop-view-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.desktopView === mode);
+    });
+    if (mode === 'edit') {
+      paneEditor.style.display = 'flex';
+      panePreview.style.display = 'none';
+      editorWorkspace.classList.add('single-pane');
+    } else if (mode === 'preview') {
+      paneEditor.style.display = 'none';
+      panePreview.style.display = 'flex';
+      editorWorkspace.classList.add('single-pane');
+    } else {
+      paneEditor.style.display = 'flex';
+      panePreview.style.display = 'flex';
+      editorWorkspace.classList.remove('single-pane');
+    }
+  }
+
   // Handle Window Resize (adapt grid structure)
   window.addEventListener('resize', () => {
     const nextIsMobile = window.innerWidth < 768;
     if (nextIsMobile !== isMobileView) {
       isMobileView = nextIsMobile;
-      if (!isMobileView && activeNoteId) {
-        selectNote(activeNoteId);
+      if (activeNoteId) {
+        if (isMobileView) setMobileView('edit');
+        else setDesktopView(desktopViewMode);
       }
     }
   });
