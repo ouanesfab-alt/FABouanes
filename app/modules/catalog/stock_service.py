@@ -87,7 +87,7 @@ def _actor_username() -> str:
         if isinstance(user, dict) and "username" in user:
             return str(user["username"])
         if hasattr(user, "username"):
-            return str(getattr(user, "username"))
+            return str(user.username)
     except Exception as exc:
         logger.debug("Failed to resolve actor username from state: %s", exc)
     return "system"

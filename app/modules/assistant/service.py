@@ -556,7 +556,7 @@ async def run_ollama_agent_generator(
     if not await is_ollama_available():
         yield {"type": "status", "message": "Démarrage automatique de l'IA locale (Ollama)..."}
         start_ollama()
-        for attempt in range(6):
+        for _attempt in range(6):
             await asyncio.sleep(1.0)
             if await is_ollama_available():
                 break
@@ -726,7 +726,7 @@ async def run_ollama_agent_generator(
 
     max_turns = 15
     sql_errors_count = 0
-    for turn in range(max_turns):
+    for _turn in range(max_turns):
         import os
 
         payload = {
@@ -1080,7 +1080,7 @@ async def run_assistant_agent_generator(
     contents = list(messages)
     max_turns = 15
     sql_errors_count = 0
-    for turn in range(max_turns):
+    for _turn in range(max_turns):
         res = None
         last_exception = None
 

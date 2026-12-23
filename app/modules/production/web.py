@@ -43,7 +43,7 @@ def parse_production_form(form) -> dict:
     quantities = form.getlist("quantity[]")
 
     items = []
-    for r_id, qty in zip(raw_ids, quantities):
+    for r_id, qty in zip(raw_ids, quantities, strict=False):
         if r_id or qty:
             try:
                 items.append({

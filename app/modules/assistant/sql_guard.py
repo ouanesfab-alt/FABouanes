@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
 import sqlglot
+
+logger = logging.getLogger("fabouanes.assistant.sql_guard")
 
 READONLY_FORBIDDEN_NODE_PARTS = {
     "insert",
@@ -171,8 +174,8 @@ def get_allowed_write_tables() -> set[str]:
         for tbl_name in SQLModel.metadata.tables.keys():
             if tbl_name not in PROTECTED_TABLE_NAMES:
                 tables.add(tbl_name.lower())
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("SQLModel metadata scan skipped: %s", exc)
     return tables
 
 

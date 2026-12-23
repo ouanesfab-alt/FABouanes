@@ -313,7 +313,7 @@ class SalesCommands:
             if isinstance(actor, dict) and "username" in actor:
                 username = str(actor["username"])
             elif hasattr(actor, "username"):
-                username = str(getattr(actor, "username"))
+                username = str(actor.username)
             else:
                 username = "system"
 

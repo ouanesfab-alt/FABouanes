@@ -6,6 +6,7 @@ Supporte l'accès par ORM Asynchrone (SQLAlchemy 2.0 / SQLModel) et fallback SQL
 
 from __future__ import annotations
 
+import logging
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, List
 
@@ -23,6 +24,8 @@ from app.core.models import (
     RawSale,
     Sale,
 )
+
+logger = logging.getLogger("fabouanes.accounting.scf")
 
 
 _ZERO = Decimal("0.00")
@@ -305,8 +308,8 @@ class SCFService:
 
             if isinstance(query_db, Mock) or getattr(query_db, "side_effect", None) is not None:
                 return SCFService._get_balance_generale_raw()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("SCF mock detection skipped: %s", exc)
 
         try:
             async with get_async_sessionmaker()() as session:

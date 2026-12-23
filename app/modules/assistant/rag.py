@@ -356,7 +356,7 @@ async def search_vector_catalog(query: str, api_key: str, limit: int = 5) -> Lis
                 if len(item_emb) == len(emb):
                     import math
 
-                    dot = sum(x * y for x, y in zip(emb, item_emb))
+                    dot = sum(x * y for x, y in zip(emb, item_emb, strict=True))
                     norm1 = math.sqrt(sum(x * x for x in emb))
                     norm2 = math.sqrt(sum(y * y for y in item_emb))
                     sim = dot / (norm1 * norm2) if norm1 and norm2 else 0

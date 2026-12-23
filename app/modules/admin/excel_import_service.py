@@ -389,8 +389,8 @@ def parse_flexible_date(value, fallback_to_today: bool = True) -> str | None:
         d = _du_parser.parse(text, dayfirst=True).date()
         if 1990 <= d.year <= 2100:
             return d.isoformat()
-    except (ValueError, TypeError, ImportError, Exception):
-        pass
+    except Exception as exc:
+        logger.debug("dateutil parse failed for %r: %s", text, exc)
 
     return date.today().isoformat() if fallback_to_today else None
 

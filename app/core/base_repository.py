@@ -35,7 +35,7 @@ class BaseRepository(Generic[T]):
         safe_limit = min(max(1, int(limit)), MAX_LIST_LIMIT)
         statement = select(self.model_cls)
         if hasattr(self.model_cls, "id"):
-            statement = statement.order_by(getattr(self.model_cls, "id"))
+            statement = statement.order_by(self.model_cls.id)
         statement = statement.offset(safe_offset).limit(safe_limit)
         results = await self.session.execute(statement)
         return list(results.scalars().all())

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import logging
 from typing import Any, Dict, List, Set, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +13,8 @@ from app.core.base_repository import AsyncRepository
 from app.core.models import Client, FinishedProduct, Payment, RawMaterial, RawSale, Sale, SaleDocument
 from app.infra.perf_cache import TTL_SEMI_STABLE, async_cached_result
 from app.core.uow import unit_of_work
+
+logger = logging.getLogger("fabouanes.sales.repository")
 
 
 def _payment_references_sale(payment_row: Dict[str, Any], sale_refs: Set[Tuple[str, int]]) -> bool:
@@ -29,7 +32,8 @@ def _payment_references_sale(payment_row: Dict[str, Any], sale_refs: Set[Tuple[s
     for allocation in allocations or []:
         try:
             ref = (str(allocation.get("kind") or ""), int(allocation.get("id") or 0))
-        except Exception:
+        except (TypeError, ValueError) as exc:
+            logger.debug("Skipping invalid allocation ref %r: %s", allocation, exc)
             continue
         if ref in sale_refs:
             return True

@@ -53,8 +53,8 @@ def _resolve_scalar(res: Any) -> Any:
                     mock_first = first_fn()
                     if mock_first is not None:
                         return mock_first
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Fallback scalar resolution failed: %s", exc)
     return obj
 
 
@@ -178,7 +178,8 @@ class PaymentsService:
                     continue
                 try:
                     dec_amount = _to_decimal(allocation.get("amount", 0))
-                except Exception:
+                except Exception as exc:
+                    logger.debug("Skipping invalid allocation amount %r: %s", allocation.get("amount"), exc)
                     continue
                 if dec_amount <= Decimal("0"):
                     continue

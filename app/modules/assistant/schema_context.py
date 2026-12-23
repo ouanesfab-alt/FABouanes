@@ -620,8 +620,8 @@ def get_sabrina_system_prompt(
         from app.modules.assistant.memory import get_context_memories
 
         memory_context = get_context_memories(limit=15)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Context memories skipped: %s", exc)
 
     # Calcul dynamique de la date et heure courantes en GMT+1 (Algérie)
     import datetime

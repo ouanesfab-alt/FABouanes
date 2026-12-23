@@ -45,8 +45,8 @@ async def search_web(query: str) -> Dict[str, Any]:
                                 queries = urllib.parse.parse_qs(parsed.query)
                                 if "uddg" in queries:
                                     url_clean = queries["uddg"][0]
-                            except Exception:
-                                pass
+                            except Exception as exc:
+                                logger.debug("DuckDuckGo redirect URL parse skipped: %s", exc)
                         elif url_clean.startswith("//"):
                             url_clean = "https:" + url_clean
 

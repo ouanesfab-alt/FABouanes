@@ -59,8 +59,8 @@ def handle_web_error_response(request: Request, message: str, status_code: int =
 
         try:
             flash(request, message, "danger")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Flash message skipped during error redirect: %s", exc)
         return RedirectResponse(safe_referer, status_code=303)
 
     from app.web.deps import template_context, templates

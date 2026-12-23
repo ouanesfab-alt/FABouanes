@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import io
+import logging
 import os
 import socket
 import time
@@ -10,6 +11,8 @@ from typing import Any
 from urllib.parse import urlparse
 
 from starlette.requests import Request
+
+_logger = logging.getLogger("fabouanes.mobile_connect")
 
 try:
     import qrcode
@@ -44,8 +47,8 @@ def _get_tailscale_ips() -> list[str]:
                 for addr in addrs:
                     if addr.family == socket.AF_INET and addr.address.startswith("100.") and addr.address not in ts_ips:
                         ts_ips.append(addr.address)
-    except Exception:
-        pass
+    except Exception as exc:
+        _logger.debug("psutil tailscale scan skipped: %s", exc)
 
     if not ts_ips:
         try:
@@ -57,8 +60,8 @@ def _get_tailscale_ips() -> list[str]:
                     ip = line.strip()
                     if ip and ip.startswith("100.") and ip not in ts_ips:
                         ts_ips.append(ip)
-        except Exception:
-            pass
+        except Exception as exc:
+            _logger.debug("tailscale CLI skipped: %s", exc)
 
     return ts_ips
 

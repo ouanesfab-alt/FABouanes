@@ -340,7 +340,8 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
         try:
             major, minor = map(int, key.split("-"))
             m_id = major * 100 + minor
-        except Exception:
+        except ValueError as exc:
+            logger.debug("Skipping manual section with non-numeric key %r: %s", key, exc)
             continue
         existing = await query_sql_async(
             "SELECT 1 FROM catalog_embeddings WHERE item_kind = 'manual' AND item_id = :item_id LIMIT 1",

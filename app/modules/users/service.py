@@ -180,8 +180,8 @@ async def change_user_password(user_id: int, current_password: str, new_password
     if str(user["username"]) == DEFAULT_ADMIN_USERNAME:
         try:
             (APP_DATA_DIR / "first_admin_password.txt").unlink(missing_ok=True)
-        except Exception:
-            pass
+        except OSError as exc:
+            logging.getLogger("fabouanes.auth").debug("Could not unlink first_admin_password.txt: %s", exc)
     updated_user = await get_user_by_id(user_id)
     log_activity("change_password", "user", user_id, f"Changement du mot de passe pour {user['username']}")
     audit_event(

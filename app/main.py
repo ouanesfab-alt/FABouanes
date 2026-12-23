@@ -40,8 +40,8 @@ if sys.platform == "win32":
                 pass
 
         _ProactorBasePipeTransport._call_connection_lost = _call_connection_lost_patched
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger("fabouanes").debug("Proactor patch skipped: %s", exc)
 
 from app.api.router import router as api_router
 from app.core.config import settings
@@ -90,8 +90,8 @@ def _verify_metrics_access(request: Request):
         user = get_state_value("user")
         if user and has_permission(user, PERMISSION_AUDIT_READ):
             return
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Metrics permission check failed: %s", exc)
     raise HTTPException(status_code=403, detail="Accès refusé aux métriques Prometheus.")
 
 

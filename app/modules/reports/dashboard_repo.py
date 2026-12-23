@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import date, timedelta
 from decimal import Decimal
@@ -359,8 +360,8 @@ async def _build_debt_by_client(db: AsyncSession) -> list:
         )
         res = await db.execute(mv_query)
         return [dict(r._mapping) for r in res.all()]
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger("fabouanes").debug("mv_client_balances fallback triggered: %s", exc)
 
     finished_totals = (
         select(Sale.client_id, func.sum(Sale.total).label("credit_total"))
@@ -411,6 +412,7 @@ async def _build_debt_by_client(db: AsyncSession) -> list:
 
 _LAST_REFRESH_TIME_IN_MEM = 0.0
 _REFRESH_PENDING = False
+_BACKGROUND_REFRESH_TASKS: set = set()
 
 
 async def refresh_client_balances_view(db: AsyncSession | None = None) -> None:
@@ -436,7 +438,9 @@ async def refresh_client_balances_view(db: AsyncSession | None = None) -> None:
 
             try:
                 loop = asyncio.get_running_loop()
-                loop.create_task(delayed_refresh())
+                task = loop.create_task(delayed_refresh())
+                _BACKGROUND_REFRESH_TASKS.add(task)
+                task.add_done_callback(_BACKGROUND_REFRESH_TASKS.discard)
             except RuntimeError:
                 import threading
 

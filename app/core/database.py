@@ -84,7 +84,7 @@ def _wrap_rows(rows, description):
     cols = [c[0] for c in description]
     wrapped = []
     for row in rows:
-        wrapped.append(CompatRow(OrderedDict(zip(cols, row))))
+        wrapped.append(CompatRow(OrderedDict(zip(cols, row, strict=False))))
     return wrapped
 
 

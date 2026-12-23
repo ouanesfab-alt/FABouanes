@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -33,6 +34,8 @@ from app.modules.production.repository import (
 from app.modules.sales.repository import invalidate_sellable_items_cache
 from app.modules.catalog.repository import load_saved_recipes  # noqa: F401
 from app.modules.catalog.stock_service import apply_finished_production, apply_raw_material_consumption, reverse_production
+
+logger = logging.getLogger("fabouanes.production")
 
 
 class ProductionService:
@@ -148,12 +151,13 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
 
     # Filter valid raw IDs and quantities first
     valid_inputs = []
-    for raw_id, qty_str in zip(raw_ids, quantities):
+    for raw_id, qty_str in zip(raw_ids, quantities, strict=False):
         if not raw_id:
             continue
         try:
             qty = Decimal(str(qty_str)) if qty_str is not None and str(qty_str).strip() else Decimal("0.00")
-        except Exception:
+        except Exception as exc:
+            logger.debug("Skipping invalid recipe quantity %r: %s", qty_str, exc)
             continue
         if qty <= Decimal("0"):
             continue
