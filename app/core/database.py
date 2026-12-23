@@ -1125,6 +1125,50 @@ def _seed_default_settings(conn) -> None:
         )
 
 
+_INITIAL_PIN_PRINTED = False
+
+
+def _print_initial_admin_pin_banner(username: str, pin: str) -> None:
+    global _INITIAL_PIN_PRINTED
+    if _INITIAL_PIN_PRINTED:
+        return
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("FAB_TESTING", "") == "1":
+        return
+    if not pin:
+        return
+    _INITIAL_PIN_PRINTED = True
+    banner = (
+        "\n"
+        "===========================================================\n"
+        "  PREMIER LANCEMENT - COMPTE ADMINISTRATEUR INITIAL\n"
+        f"  Utilisateur : {username}\n"
+        f"  Code PIN    : {pin}\n"
+        "  (Changez ce PIN apres votre premiere connexion)\n"
+        "===========================================================\n"
+    )
+    sys.stdout.write(banner)
+    sys.stdout.flush()
+
+
+def print_initial_admin_pin_if_exists() -> None:
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("FAB_TESTING", "") == "1":
+        return
+    if not FIRST_ADMIN_PASSWORD_FILE.exists():
+        return
+    try:
+        username = DEFAULT_ADMIN_USERNAME
+        pin = ""
+        for line in FIRST_ADMIN_PASSWORD_FILE.read_text(encoding="utf-8").splitlines():
+            if line.startswith("Utilisateur="):
+                username = line.split("=", 1)[1].strip() or username
+            elif line.startswith("PIN="):
+                pin = line.split("=", 1)[1].strip()
+        if pin:
+            _print_initial_admin_pin_banner(username, pin)
+    except Exception as exc:
+        logger.debug("Could not print initial admin PIN banner: %s", exc)
+
+
 def _seed_default_admin(conn) -> None:
     if (
         str(DEFAULT_ADMIN_PASSWORD or "").strip().lower() == "admin"
@@ -1154,6 +1198,7 @@ def _seed_default_admin(conn) -> None:
             """,
             (DEFAULT_ADMIN_USERNAME, generate_password_hash(init_pwd), val_must_change, val_is_active),
         )
+        _print_initial_admin_pin_banner(DEFAULT_ADMIN_USERNAME, init_pwd)
 
 
 def _seed_other_operation(conn) -> None:

@@ -467,6 +467,40 @@ run_start() {
         echo -e "✅  Serveur FABOuanes opérationnel ! (PID: $server_pid)"
         echo -e "==============================================${RESET}"
         print_access_urls 1
+        # Afficher le PIN initial tant que l'admin ne s'est pas encore connecte
+        if [ -f "$HOME/FABOuanes/first_admin_password.txt" ]; then
+            echo ""
+            echo -e "${BOLD}${YELLOW}==============================================${RESET}"
+            echo -e "${BOLD}${YELLOW}  PIN ADMINISTRATEUR INITIAL${RESET}"
+            sed 's/^/  /' "$HOME/FABOuanes/first_admin_password.txt"
+            echo -e "${BOLD}${YELLOW}==============================================${RESET}"
+        elif [ -f "$APP_DIR/.env" ]; then
+            local _init_u _init_p _never_logged
+            _init_u=$(get_env_value DEFAULT_ADMIN_USERNAME)
+            _init_p=$(get_env_value DEFAULT_ADMIN_PASSWORD)
+            if [ -n "$_init_p" ]; then
+                _never_logged=$(cd "$APP_DIR" && python -c "
+import os
+from dotenv import load_dotenv
+from werkzeug.security import check_password_hash
+from sqlalchemy import text
+load_dotenv('.env')
+from app.core.database import get_database_engine
+eng = get_database_engine(os.environ['DATABASE_URL'])
+with eng.connect() as c:
+    r = c.execute(text('SELECT last_login_at, password_hash FROM users WHERE lower(username)=lower(:u) LIMIT 1'), {'u': os.getenv('DEFAULT_ADMIN_USERNAME','admin')}).mappings().first()
+    print('1' if (r and r['last_login_at'] is None and check_password_hash(r['password_hash'], os.getenv('DEFAULT_ADMIN_PASSWORD','').strip())) else '0')
+" 2>/dev/null || echo "0")
+                if [ "$_never_logged" = "1" ]; then
+                    echo ""
+                    echo -e "${BOLD}${YELLOW}==============================================${RESET}"
+                    echo -e "${BOLD}${YELLOW}  PREMIER LANCEMENT - COMPTE ADMIN INITIAL${RESET}"
+                    echo -e "  Utilisateur : ${BOLD}${_init_u:-admin}${RESET}"
+                    echo -e "  Code PIN    : ${BOLD}${_init_p}${RESET}"
+                    echo -e "${BOLD}${YELLOW}==============================================${RESET}"
+                fi
+            fi
+        fi
         echo ""
         echo -e "  ${CYAN}Commandes utiles :${RESET}"
         echo -e "  • ${BOLD}fab status${RESET}      : Vérifier la santé du serveur"

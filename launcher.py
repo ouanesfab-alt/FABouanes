@@ -922,7 +922,7 @@ def auto_open_browser(target_url: str, delay: float = 1.0) -> None:
 def run_server(host: str, port: int) -> None:
     import uvicorn
 
-    from app.core.database import bootstrap_and_migrate
+    from app.core.database import bootstrap_and_migrate, print_initial_admin_pin_if_exists
     from app.core.logging import log_server_start
     from app.core.runtime_paths import ensure_runtime_dirs
 
@@ -933,6 +933,7 @@ def run_server(host: str, port: int) -> None:
     if server_mode:
         print("Initialisation de la base de donnees...", flush=True)
     bootstrap_and_migrate()
+    print_initial_admin_pin_if_exists()
     log_server_start()
 
     # --- Détection SSL automatique ---
