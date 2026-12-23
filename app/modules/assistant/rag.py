@@ -372,47 +372,143 @@ async def search_vector_catalog(query: str, api_key: str, limit: int = 5) -> Lis
     return results
 
 
+def search_user_notes(query: str, limit: int = 3) -> List[Dict[str, Any]]:
+    """Fast local search across user notes stored in app_data/notes (zero external API call)."""
+    query_norm = normalize_text(query)
+    words = [w for w in query_norm.split() if len(w) > 2]
+    if not words:
+        return []
+    try:
+        from app.utils.tool_pages import list_user_notes
+
+        notes = list_user_notes()
+    except Exception as exc:
+        _logger.debug("search_user_notes skipped: %s", exc)
+        return []
+
+    scored: list[tuple[int, Dict[str, Any]]] = []
+    for n in notes[:50]:
+        title = str(n.get("title") or "")
+        content = str(n.get("content") or "")
+        blob = normalize_text(f"{title} {content}")
+        title_norm = normalize_text(title)
+        score = sum(3 if w in title_norm else 1 for w in words if w in blob)
+        if score > 0:
+            scored.append((score, {"id": n.get("id", ""), "title": title, "content": content[:320]}))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [item for _, item in scored[:limit]]
+
+
+def search_saved_recipes(query: str, limit: int = 2) -> List[Dict[str, Any]]:
+    """Fast local search across saved production recipes (zero external API call)."""
+    query_norm = normalize_text(query)
+    words = [w for w in query_norm.split() if len(w) > 2]
+    if not words:
+        return []
+    try:
+        from app.core.database import db_manager
+
+        with db_manager.db_connection() as conn:
+            rows = conn.execute(
+                "SELECT id, name, notes FROM saved_recipes ORDER BY id DESC LIMIT 40"
+            ).fetchall()
+    except Exception as exc:
+        _logger.debug("search_saved_recipes skipped: %s", exc)
+        return []
+
+    scored: list[tuple[int, Dict[str, Any]]] = []
+    for r in rows:
+        name = str(r["name"] or "")
+        notes = str(r["notes"] or "")
+        blob = normalize_text(f"{name} {notes}")
+        score = sum(3 if w in normalize_text(name) else 1 for w in words if w in blob)
+        if score > 0:
+            scored.append((score, {"id": r["id"], "name": name, "notes": notes[:200]}))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [item for _, item in scored[:limit]]
+
+
+_PURE_GREETINGS: frozenset[str] = frozenset(
+    {
+        "bonjour",
+        "bonsoir",
+        "salut",
+        "hello",
+        "hi",
+        "hey",
+        "salam",
+        "cc",
+        "coucou",
+        "merci",
+        "merci beaucoup",
+        "ok",
+        "okay",
+        "daccord",
+        "parfait",
+        "super",
+    }
+)
+
+
 def get_rag_context(query: str) -> str:
-    """Fetch matching manual chapters, user documents, and catalog items, and format them into a markdown block."""
-    if not query:
+    """Agrège le contexte RAG (manuel, catalogue vectoriel, PDF, notes, recettes) sans appel réseau sur requêtes générales."""
+    if not query or not query.strip():
         return ""
+
+    norm_q = normalize_text(query)
+    if norm_q in _PURE_GREETINGS:
+        return ""
+
+    from app.modules.assistant.intent import classify_intent, detect_query_domains
+
+    domains = detect_query_domains(query)
+    use_vector_api = bool(domains) or classify_intent(query) == "full"
 
     manual_matches = []
     catalog_matches = []
     doc_matches = search_user_documents(query, limit=3)
+    note_matches = search_user_notes(query, limit=3) if ("notes" in domains or len(query.split()) >= 3) else []
+    recipe_matches = search_saved_recipes(query, limit=2) if ("production" in domains or "stock" in domains) else []
 
-    try:
-        from app.modules.assistant.schema_context import get_gemini_api_key
+    if use_vector_api:
+        try:
+            from app.modules.assistant.schema_context import get_gemini_api_key
 
-        api_key = get_gemini_api_key()
-        if api_key:
-            import asyncio
-            from concurrent.futures import ThreadPoolExecutor
+            api_key = get_gemini_api_key()
+            if api_key:
+                import asyncio
+                from concurrent.futures import ThreadPoolExecutor
 
-            def run_async(coro):
-                loop = asyncio.new_event_loop()
-                try:
-                    return loop.run_until_complete(coro)
-                finally:
-                    loop.close()
+                async def _fetch_vectors():
+                    return await asyncio.gather(
+                        search_vector_manual(query, api_key, limit=2),
+                        search_vector_catalog(query, api_key, limit=3),
+                        return_exceptions=True,
+                    )
 
-            with ThreadPoolExecutor() as executor:
-                # Search manual sémantiquement
-                future_m = executor.submit(run_async, search_vector_manual(query, api_key, limit=2))
-                manual_matches = future_m.result()
-                # Search catalog sémantiquement
-                future_c = executor.submit(run_async, search_vector_catalog(query, api_key, limit=3))
-                catalog_matches = future_c.result()
-    except Exception as e:
-        import logging
+                def _run_once():
+                    loop = asyncio.new_event_loop()
+                    try:
+                        return loop.run_until_complete(_fetch_vectors())
+                    finally:
+                        loop.close()
 
-        logging.getLogger("fabouanes.rag").debug("Semantic RAG search failed: %s", e)
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    res_m, res_c = executor.submit(_run_once).result(timeout=10.0)
+                    if isinstance(res_m, list):
+                        manual_matches = res_m
+                    if isinstance(res_c, list):
+                        catalog_matches = res_c
+        except Exception as e:
+            import logging
+
+            logging.getLogger("fabouanes.rag").debug("Semantic RAG search failed: %s", e)
 
     # Fallback to BM25 if vector search returned nothing or was disabled
     if not manual_matches:
         manual_matches = search_manual(query, limit=2)
 
-    if not manual_matches and not doc_matches and not catalog_matches:
+    if not manual_matches and not doc_matches and not catalog_matches and not note_matches and not recipe_matches:
         return ""
 
     context_lines = []
@@ -424,6 +520,19 @@ def get_rag_context(query: str) -> str:
             kind_str = "Produit Fini" if c["kind"] == "finished" else "Matière Première"
             context_lines.append(f"- [{kind_str} ID={c['id']}] {c['text']} (similarité: {c['score']:.2f})")
         context_lines.append("================================================================\n")
+
+    if note_matches:
+        context_lines.append("\n=== NOTES UTILISATEUR PERTINENTES (BLOC-NOTES) ===")
+        for n in note_matches:
+            context_lines.append(f"- [Note #{n['id']}] {n['title']}: {n['content']}")
+        context_lines.append("==================================================\n")
+
+    if recipe_matches:
+        context_lines.append("\n=== RECETTES DE PRODUCTION PERTINENTES ===")
+        for rc in recipe_matches:
+            note_txt = f" — {rc['notes']}" if rc["notes"] else ""
+            context_lines.append(f"- [Recette #{rc['id']}] {rc['name']}{note_txt}")
+        context_lines.append("==========================================\n")
 
     if manual_matches:
         context_lines.append("\n=== CONTEXTE MANUEL UTILISATEUR ERP (RAG) ===")

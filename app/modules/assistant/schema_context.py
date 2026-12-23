@@ -235,6 +235,35 @@ def get_relevant_tables_for_query(user_query: str) -> list[str]:
     return [t for t in TABLE_SCHEMAS if t in tables]
 
 
+def _get_compact_business_snapshot() -> str:
+    """Return a tiny cached (60s) business snapshot so the agent knows ERP state without extra tool calls."""
+    from app.infra.perf_cache import cached_result
+
+    def _compute() -> str:
+        try:
+            with db_manager.db_connection() as conn:
+                clients_n = conn.execute("SELECT COUNT(*) AS n FROM clients").fetchone()["n"]
+                suppliers_n = conn.execute("SELECT COUNT(*) AS n FROM suppliers").fetchone()["n"]
+                raw_n = conn.execute("SELECT COUNT(*) AS n FROM raw_materials").fetchone()["n"]
+                prod_n = conn.execute("SELECT COUNT(*) AS n FROM finished_products").fetchone()["n"]
+                low_raw = conn.execute(
+                    "SELECT COUNT(*) AS n FROM raw_materials WHERE COALESCE(alert_threshold, 0) > 0 AND stock_qty <= alert_threshold"
+                ).fetchone()["n"]
+                low_prod = conn.execute(
+                    "SELECT COUNT(*) AS n FROM finished_products WHERE COALESCE(alert_threshold, 0) > 0 AND stock_qty <= alert_threshold"
+                ).fetchone()["n"]
+            return (
+                f"- État actuel ERP : {clients_n} clients, {suppliers_n} fournisseurs, "
+                f"{raw_n} matières premières ({low_raw} en alerte), "
+                f"{prod_n} produits finis ({low_prod} en alerte)."
+            )
+        except Exception as exc:
+            logger.debug("Business snapshot unavailable: %s", exc)
+            return ""
+
+    return cached_result(("assistant_compact_snapshot",), _compute, ttl_seconds=60.0)
+
+
 
 # Mapping: table → lien de formulaire de création et de liste
 FORM_LINKS = {
@@ -568,11 +597,21 @@ def get_sabrina_system_prompt(
     currency = "DZD"  # Devise par défaut
     tva = "19%"  # TVA standard algérienne
 
-    if tables is None and query:
-        tables = get_relevant_tables_for_query(query)
+    from app.modules.assistant.intent import classify_intent, detect_query_domains
 
-    active_schemas = get_filtered_schema(tables)
-    schema_text = "\n".join(f"- {t}: {d}" for t, d in active_schemas.items())
+    is_lite_no_domain = bool(tables is None and query and not detect_query_domains(query) and classify_intent(query) == "lite")
+
+    if is_lite_no_domain or tables == []:
+        schema_text = "(Requête générale : schéma complet omis pour la rapidité ; appelle execute_readonly_sql si besoin de consulter l'ERP.)"
+        snapshot_line = ""
+    else:
+        if tables is None and query:
+            tables = get_relevant_tables_for_query(query)
+        active_schemas = get_filtered_schema(tables)
+        schema_text = "\n".join(f"- {t}: {d}" for t, d in active_schemas.items())
+        snapshot_line = _get_compact_business_snapshot()
+        if snapshot_line:
+            snapshot_line = "\n" + snapshot_line
 
 
     # Injection de la mémoire persistante
@@ -601,7 +640,8 @@ def get_sabrina_system_prompt(
         f"- TVA applicable : {tva}\n"
         f"- Modèle d'IA actif : **{model_name}**\n"
         f"- Date courante (GMT+1) : {date_str}\n"
-        f"- Heure courante (GMT+1) : {time_str}\n\n"
+        f"- Heure courante (GMT+1) : {time_str}"
+        f"{snapshot_line}\n\n"
         "🎯 Ta mission :\n"
         "1. Répondre avec précision aux questions sur les ventes, achats, stock, production et finances de l'entreprise.\n"
         "2. Accès base de données : utilise execute_readonly_sql (SELECT en lecture seule uniquement) pour consulter les données métier autorisées. Pour créer, modifier ou supprimer des données métier, utilise EXCLUSIVEMENT les outils métiers spécialisés (add_client, add_sale, add_purchase, add_payment, add_product, modify_product, delete_product, add_expense, etc.).\n"

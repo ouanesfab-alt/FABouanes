@@ -204,6 +204,35 @@ DOMAIN_TABLE_MAPPING: dict[str, list[str]] = {
         "audit_logs",
         "activity_logs",
     ],
+    "notes": [],
+    "insights": [
+        "sales",
+        "raw_sales",
+        "purchases",
+        "expenses",
+        "payments",
+        "clients_with_stats",
+        "raw_materials",
+        "finished_products",
+        "stock_alerts",
+    ],
+    "excel": [
+        "clients",
+        "suppliers",
+        "raw_materials",
+        "finished_products",
+        "sales",
+        "purchases",
+    ],
+    "documents": [
+        "sale_documents",
+        "purchase_documents",
+        "sales",
+        "purchases",
+        "payments",
+        "clients",
+        "suppliers",
+    ],
 }
 
 DOMAIN_KEYWORD_MAPPING: dict[str, list[str]] = {

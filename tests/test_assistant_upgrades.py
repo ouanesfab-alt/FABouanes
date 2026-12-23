@@ -132,3 +132,33 @@ async def test_call_gemini_api_falls_back_on_503():
     assert mock_client.post.call_count == 3
     fallback_url = mock_client.post.call_args_list[2].args[0]
     assert "gemini-2.5-flash" in fallback_url
+
+
+def test_lite_query_skips_full_schema_and_rag_network():
+    from app.modules.assistant.rag import get_rag_context, search_user_notes
+    from app.modules.assistant.schema_context import (
+        get_relevant_tables_for_query,
+        get_sabrina_system_prompt,
+    )
+
+    # Backward compatibility: explicit fallback keeps full table list
+    assert "sales" in get_relevant_tables_for_query("bonjour")
+    assert "sales" in get_relevant_tables_for_query("analyse mes ventes du mois")
+
+    # System prompt stays compact for pure greetings (no full DB schema dump)
+    prompt_lite = get_sabrina_system_prompt("gemini-3.1-flash-lite", query="bonjour")
+    prompt_full = get_sabrina_system_prompt("gemini-3.1-flash-lite", query="ajoute une vente et vérifie le stock")
+    assert len(prompt_lite) < len(prompt_full)
+    assert "Requête générale" in prompt_lite
+
+    # Zero RAG context / zero HTTP embedding call for pure greetings
+    assert get_rag_context("bonjour") == ""
+
+    fake_notes = [
+        {"id": "n1", "title": "Commande soja urgent", "content": "Appeler fournisseur lundi matin"},
+        {"id": "n2", "title": "Courses", "content": "Acheter café"},
+    ]
+    with patch("app.utils.tool_pages.list_user_notes", return_value=fake_notes):
+        hits = search_user_notes("soja fournisseur", limit=2)
+    assert len(hits) == 1
+    assert hits[0]["id"] == "n1"
