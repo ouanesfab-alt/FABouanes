@@ -739,6 +739,7 @@ class ClientService:
         opening_credit = max(0.0, float(raw_opening or 0.0))
 
         # 2. Résoudre ou créer le client
+        excel_phone = str(data.get("phone") or "").strip()
         if client_id is not None:
             # Vérifier que le client existe
             client = await self.repo.get_by_id(client_id)
@@ -752,7 +753,7 @@ class ClientService:
             else:
                 # Créer le client avec le solde de départ comme opening_credit
                 schema = ClientCreateSchema(
-                    name=client_name, phone="", address="", notes="", opening_credit=opening_credit
+                    name=client_name, phone=excel_phone, address="", notes="", opening_credit=opening_credit
                 )
                 created = await self.create_client(schema)
                 client_id = created.id
@@ -779,10 +780,12 @@ class ClientService:
             )
             await self.repo.session.execute(stmt_del)
 
-        # 4. Mettre à jour le solde (opening_credit) du client
+        # 4. Mettre à jour le solde (opening_credit) et le téléphone manquant du client
         client_to_update = await self.repo.get_by_id(client_id)
         if client_to_update:
             client_to_update.opening_credit = opening_credit
+            if excel_phone and not client_to_update.phone:
+                client_to_update.phone = excel_phone
             self.repo.session.add(client_to_update)
 
         # 5. Insérer en lot les nouvelles lignes dans client_history (batch INSERT)

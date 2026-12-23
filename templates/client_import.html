@@ -333,8 +333,14 @@
           <div class="fw-bold text-primary font-monospace" id="progressPercentage" style="font-size: 1.5rem;">0%</div>
         </div>
         
-        <div class="progress mb-3" style="height: 6px; border-radius: 3px; background: var(--border);">
+        <div class="progress mb-2" style="height: 6px; border-radius: 3px; background: var(--border);">
           <div class="progress-bar progress-bar-striped progress-bar-animated" id="progressProgressBar" role="progressbar" style="width: 0%; background: #2563eb;"></div>
+        </div>
+
+        <div class="d-flex justify-content-center gap-2 mb-3 flex-wrap" id="progressStatsRow">
+          <span class="badge bg-success-subtle text-success-emphasis" id="progressOkPill">0 réussi(s)</span>
+          <span class="badge bg-warning-subtle text-warning-emphasis" id="progressWarnPill">0 avert.</span>
+          <span class="badge bg-danger-subtle text-danger-emphasis" id="progressErrPill">0 erreur(s)</span>
         </div>
 
         <div class="d-flex justify-content-center gap-2 mb-3">
@@ -359,7 +365,9 @@
           <div>[Système] Prêt à l'importation.</div>
         </div>
         
-        <div class="d-flex justify-content-end gap-2 d-none" id="progressCloseContainer">
+        <div class="d-flex justify-content-end gap-2 d-none flex-wrap" id="progressCloseContainer">
+          <button type="button" class="btn btn-outline-primary btn-sm d-none" id="progressDownloadReportBtn"><i class="bi bi-download me-1"></i>Rapport CSV</button>
+          <a href="/contacts?type=client" class="btn btn-dark btn-sm d-none" id="progressViewClientsBtn">Voir les clients</a>
           <button type="button" class="btn btn-outline-secondary btn-sm" id="progressCloseBtn" data-bs-dismiss="modal">Fermer</button>
         </div>
       </div>
@@ -697,11 +705,42 @@
     const miniTitle = document.getElementById('miniProgressTitle');
     if (mTitle) mTitle.innerText = title;
     if (miniTitle) miniTitle.innerText = title;
+    batchReportRows = [];
+    updateStatsPills(0, 0, 0);
+    document.getElementById('progressDownloadReportBtn')?.classList.add('d-none');
+    document.getElementById('progressViewClientsBtn')?.classList.add('d-none');
     progressModal = getModalInstance(document.getElementById('progressModal'));
     progressModal?.show();
   }
 
-  function finishWithClose() {
+  let batchReportRows = [];
+
+  function updateStatsPills(ok, warn, err) {
+    const okEl = document.getElementById('progressOkPill');
+    const warnEl = document.getElementById('progressWarnPill');
+    const errEl = document.getElementById('progressErrPill');
+    if (okEl) okEl.textContent = `${ok} réussi(s)`;
+    if (warnEl) warnEl.textContent = `${warn} avert.`;
+    if (errEl) errEl.textContent = `${err} erreur(s)`;
+  }
+
+  function downloadBatchReportCsv() {
+    if (!batchReportRows.length) return;
+    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [['fichier', 'statut', 'details'].join(';')];
+    batchReportRows.forEach(r => lines.push([esc(r.file), esc(r.status), esc(r.detail)].join(';')));
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'rapport_import_clients.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function finishWithClose(showClientsLink = false) {
     isTransferActive = false;
     const cancelBtn = document.getElementById('progressCancelBtn');
     const pauseBtn = document.getElementById('progressPauseBtn');
@@ -711,6 +750,12 @@
     if (bgBtn) bgBtn.disabled = true;
     const mini = document.getElementById('miniProgressWidget');
     if (mini) mini.style.display = 'none';
+    if (batchReportRows.length > 0) {
+      document.getElementById('progressDownloadReportBtn')?.classList.remove('d-none');
+    }
+    if (showClientsLink) {
+      document.getElementById('progressViewClientsBtn')?.classList.remove('d-none');
+    }
     document.getElementById('progressCloseContainer')?.classList.remove('d-none');
   }
 
@@ -822,6 +867,7 @@
 
     let completed = 0;
     let okCount = 0;
+    let warnCount = 0;
     let errCount = 0;
     const total = files.length;
 
@@ -831,8 +877,8 @@
       if (completed >= total) {
         updateProgressBar(100, 'Terminé');
         if (errCount > 0) {
-          logProgress(`[Système] Terminé : ${okCount} réussi(s), ${errCount} erreur(s).`);
-          finishWithClose();
+          logProgress(`[Système] Terminé : ${okCount} réussi(s), ${warnCount} avec avert., ${errCount} erreur(s).`);
+          finishWithClose(okCount > 0);
         } else {
           logProgress('[Système] Importation complétée avec succès !');
           setTimeout(() => {
@@ -859,18 +905,29 @@
         });
         if (data.success) {
           okCount++;
+          const w = Array.isArray(data.warnings) ? data.warnings : [];
+          if (w.length > 0) warnCount++;
+          batchReportRows.push({
+            file: file.name,
+            status: data.status === 'create' ? 'cree' : 'mis_a_jour',
+            detail: w.join(' | '),
+          });
           logProgress('  ✅ Succès: ' + file.name + ' (' + (data.status === 'create' ? 'créé' : 'mis à jour') + ')');
         } else {
           errCount++;
-          logProgress('  ❌ Erreur sur ' + file.name + ': ' + (data.errors ? data.errors.join(', ') : data.error));
+          const msg = data.errors ? data.errors.join(', ') : data.error;
+          batchReportRows.push({ file: file.name, status: 'erreur', detail: msg });
+          logProgress('  ❌ Erreur sur ' + file.name + ': ' + msg);
         }
       } catch (err) {
         errCount++;
+        batchReportRows.push({ file: file.name, status: 'erreur', detail: err.message });
         logProgress('  ❌ Échec pour ' + file.name + ': ' + err.message);
       }
 
+      updateStatsPills(okCount, warnCount, errCount);
       completed++;
-      setTimeout(uploadNext, 120);
+      setTimeout(uploadNext, 40);
     }
 
     uploadNext();
@@ -961,6 +1018,7 @@
     document.getElementById('progressBgBtn')?.addEventListener('click', continueInBackground);
     document.getElementById('toggleDetailsBtn')?.addEventListener('click', toggleProgressLogs);
     document.getElementById('miniProgressOpenBtn')?.addEventListener('click', showMainProgressModal);
+    document.getElementById('progressDownloadReportBtn')?.addEventListener('click', downloadBatchReportCsv);
 
     const confirmBtn = document.getElementById('btnConfirmBatch');
     confirmBtn?.addEventListener('click', () => {

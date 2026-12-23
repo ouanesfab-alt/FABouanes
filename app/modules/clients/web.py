@@ -314,6 +314,8 @@ async def import_single_client_file(request: Request, db: AsyncSession = Depends
         return JSONResponse({"success": False, "errors": result["errors"]})
 
     status_type = "create" if result["created"] > 0 else "update"
+    preview_rows = result.get("preview") or []
+    warnings = preview_rows[0].get("warnings", []) if preview_rows else []
     return JSONResponse(
         {
             "success": True,
@@ -321,6 +323,7 @@ async def import_single_client_file(request: Request, db: AsyncSession = Depends
             "status": status_type,
             "created": result["created"],
             "updated": result["updated"],
+            "warnings": warnings,
         }
     )
 

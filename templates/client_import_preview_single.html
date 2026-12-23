@@ -156,6 +156,15 @@
   {% set total_verse = totals.verse %}
   {% set solde_final = row.opening_credit %}
 
+  {% if row.warnings %}
+  <div class="alert alert-warning py-2 px-3 mb-3" style="border-radius:10px;font-size:.8rem;">
+    <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle me-1"></i>Avertissements détectés</div>
+    {% for w in row.warnings %}
+      <div>• {{ w }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
   <div class="stat-grid">
     <div class="stat-card">
       <div class="stat-label">Ouverture</div>
@@ -176,7 +185,7 @@
       <div class="stat-value text-success">{{ "%.2f"|format(total_verse) }} DA</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">Reste à Payer</div>
+      <div class="stat-label">{{ 'Avance Client' if solde_final < 0 else 'Reste à Payer' }}</div>
       <div class="stat-value {{ 'text-danger' if solde_final > 0 else 'text-success' }}">
         {{ "%.2f"|format(solde_final|float) }} DA
       </div>
@@ -203,7 +212,9 @@
           {% if row.history_rows %}
             {% for r in row.history_rows %}
               <tr>
-                <td class="num-cell text-muted">{{ r.date }}</td>
+                <td class="num-cell text-muted">
+                  {{ r.date }}{% if r.date_estimated %} <span class="badge bg-warning-subtle text-warning-emphasis" title="Date absente dans Excel (estimée automatiquement)">~</span>{% endif %}
+                </td>
                 <td>{{ r.designation }}</td>
                 <td class="text-end text-danger num-cell">
                   {% if r.montant_achat|float > 0 %}{{ "%.2f"|format(r.montant_achat|float) }} DA{% else %}-{% endif %}
@@ -213,6 +224,9 @@
                 </td>
                 <td class="text-end num-cell {{ 'text-danger' if r.solde_cumule|float > 0 else 'text-success' }}">
                   {{ "%.2f"|format(r.solde_cumule|float) }} DA
+                  {% if r.solde_excel is defined and r.solde_excel is not none and ((r.solde_cumule|float) - (r.solde_excel|float))|abs > 1 %}
+                    <i class="bi bi-exclamation-circle text-warning ms-1" title="Excel affichait {{ '%.2f'|format(r.solde_excel|float) }} DA"></i>
+                  {% endif %}
                 </td>
               </tr>
             {% endfor %}
