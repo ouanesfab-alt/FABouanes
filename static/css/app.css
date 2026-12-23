@@ -6723,6 +6723,10 @@ body:not(.print-route) .fab-bar-btn.btn-send:active {
 }
 
 /* Glass card container around active conversation */
+body:not(.print-route) .fab-chat-area:empty {
+  display: none !important;
+}
+
 body:not(.print-route) .fab-chat-area {
   max-width: 780px !important;
   max-height: 460px !important;

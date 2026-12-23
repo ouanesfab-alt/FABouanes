@@ -954,9 +954,11 @@ if (typeof document !== 'undefined') {
 		input.addEventListener('focus', function () {
 			const wasActive = chatArea.classList.contains('active');
 			loadActiveThread();
-			showChatView();
-			if (!wasActive && history.length > 0) {
-				renderHistory();
+			if (history.length > 0) {
+				showChatView();
+				if (!wasActive) {
+					renderHistory();
+				}
 			}
 		});
 
