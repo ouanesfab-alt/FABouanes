@@ -33,6 +33,7 @@ from app.modules.production.repository import (
 )
 from app.modules.sales.repository import invalidate_sellable_items_cache
 from app.modules.catalog.repository import load_saved_recipes  # noqa: F401
+from app.modules.catalog.schemas import parse_decimal
 from app.modules.catalog.stock_service import apply_finished_production, apply_raw_material_consumption, reverse_production
 
 logger = logging.getLogger("fabouanes.production")
@@ -97,7 +98,7 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
     finished_id = int(form["finished_product_id"])
     output_qty_raw = form.get("output_quantity")
     try:
-        output_qty = Decimal(str(output_qty_raw)) if output_qty_raw is not None and str(output_qty_raw).strip() else Decimal("0.00")
+        output_qty = parse_decimal(output_qty_raw) if output_qty_raw is not None and str(output_qty_raw).strip() else Decimal("0.00")
     except Exception:
         output_qty = Decimal("0.00")
 
@@ -157,7 +158,7 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
         if not raw_id:
             continue
         try:
-            qty = Decimal(str(qty_str)) if qty_str is not None and str(qty_str).strip() else Decimal("0.00")
+            qty = parse_decimal(qty_str) if qty_str is not None and str(qty_str).strip() else Decimal("0.00")
         except Exception as exc:
             logger.debug("Skipping invalid recipe quantity %r: %s", qty_str, exc)
             continue

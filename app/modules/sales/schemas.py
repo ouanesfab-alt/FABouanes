@@ -242,9 +242,9 @@ class SalesValidator:
 
     @staticmethod
     async def validate_stock_availability(
-        item_kind: str, item_id: int, qty: float, unit: str, custom_item_name: str, session: AsyncSession
-    ) -> tuple[FinishedProduct | RawMaterial, float]:
-        qty_kg = float(qty_to_kg(qty, unit))
+        item_kind: str, item_id: int, qty: Decimal | float, unit: str, custom_item_name: str, session: AsyncSession
+    ) -> tuple[FinishedProduct | RawMaterial, Decimal]:
+        qty_kg = Decimal(str(qty_to_kg(qty, unit)))
 
         if item_kind in {"finished", "sale_finished"}:
             stmt = select(FinishedProduct).where(FinishedProduct.id == item_id).with_for_update()
@@ -253,7 +253,7 @@ class SalesValidator:
             if not item:
                 raise NotFoundError("Produit fini", item_id)
 
-            stock_before = float(item.stock_qty)
+            stock_before = Decimal(str(item.stock_qty))
             if qty_kg > stock_before:
                 raise ValidationError(
                     f"Stock produit insuffisant (disponible: {stock_before:.2f} kg, requis: {qty_kg:.2f} kg)."
@@ -272,7 +272,7 @@ class SalesValidator:
             if is_other and not custom_item_name:
                 raise ValidationError("Précise le nom du produit pour la ligne AUTRE.")
 
-            stock_before = float(item.stock_qty)
+            stock_before = Decimal(str(item.stock_qty))
             if qty_kg > stock_before:
                 raise ValidationError(
                     f"Stock matière insuffisant (disponible: {stock_before:.2f} kg, requis: {qty_kg:.2f} kg)."

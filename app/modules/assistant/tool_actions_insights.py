@@ -72,8 +72,24 @@ async def handle_insights(
 ) -> Dict[str, Any] | None:
     from datetime import date, timedelta
     from sqlalchemy import column, desc, func, literal, select, table, union_all
-    from app.core.models import Client, Expense, FinishedProduct, Purchase, RawMaterial, Sale, SaleDocument
+    from app.core.models import Client, Expense, FinishedProduct, Purchase, RawMaterial, RawSale, Sale
     from app.infra.perf_cache import async_cached_result
+
+    def _combined_sales_sum(start_d, end_d=None):
+        s_q = select(func.coalesce(func.sum(Sale.total), 0)).where(Sale.sale_date >= start_d)
+        rs_q = select(func.coalesce(func.sum(RawSale.total), 0)).where(RawSale.sale_date >= start_d)
+        if end_d is not None:
+            s_q = s_q.where(Sale.sale_date < end_d)
+            rs_q = rs_q.where(RawSale.sale_date < end_d)
+        return select(s_q.scalar_subquery() + rs_q.scalar_subquery())
+
+    def _combined_profit_sum(start_d, end_d=None):
+        s_q = select(func.coalesce(func.sum(Sale.profit_amount), 0)).where(Sale.sale_date >= start_d)
+        rs_q = select(func.coalesce(func.sum(RawSale.profit_amount), 0)).where(RawSale.sale_date >= start_d)
+        if end_d is not None:
+            s_q = s_q.where(Sale.sale_date < end_d)
+            rs_q = rs_q.where(RawSale.sale_date < end_d)
+        return select(s_q.scalar_subquery() + rs_q.scalar_subquery())
 
     clients_with_stats = table(
         "clients_with_stats",
@@ -106,13 +122,8 @@ async def handle_insights(
                     prev_month_end = month_start - timedelta(days=1)
                     prev_month_start = date(prev_month_end.year, prev_month_end.month, 1)
 
-                    stmt_cur = select(func.coalesce(func.sum(SaleDocument.total), 0)).where(
-                        SaleDocument.sale_date >= month_start
-                    )
-                    stmt_prev = select(func.coalesce(func.sum(SaleDocument.total), 0)).where(
-                        SaleDocument.sale_date >= prev_month_start,
-                        SaleDocument.sale_date < month_start,
-                    )
+                    stmt_cur = _combined_sales_sum(month_start)
+                    stmt_prev = _combined_sales_sum(prev_month_start, month_start)
 
                     sales_cur = float((await session.execute(stmt_cur)).scalar() or 0)
                     sales_prev = float((await session.execute(stmt_prev)).scalar() or 0)
@@ -126,9 +137,7 @@ async def handle_insights(
                 else:
                     stmt_clients = select(func.count(Client.id))
                     stmt_products = select(func.count(FinishedProduct.id))
-                    stmt_month = select(func.coalesce(func.sum(SaleDocument.total), 0)).where(
-                        SaleDocument.sale_date >= month_start
-                    )
+                    stmt_month = _combined_sales_sum(month_start)
 
                     clients_count = (await session.execute(stmt_clients)).scalar() or 0
                     products_count = (await session.execute(stmt_products)).scalar() or 0
@@ -150,15 +159,11 @@ async def handle_insights(
             cur_start = today - timedelta(days=period_days)
             prev_start = today - timedelta(days=period_days * 2)
 
-            stmt_s_cur = select(func.coalesce(func.sum(Sale.total), 0)).where(Sale.sale_date >= cur_start)
-            stmt_s_prev = select(func.coalesce(func.sum(Sale.total), 0)).where(
-                Sale.sale_date >= prev_start, Sale.sale_date < cur_start
-            )
+            stmt_s_cur = _combined_sales_sum(cur_start)
+            stmt_s_prev = _combined_sales_sum(prev_start, cur_start)
 
-            stmt_p_cur = select(func.coalesce(func.sum(Sale.profit_amount), 0)).where(Sale.sale_date >= cur_start)
-            stmt_p_prev = select(func.coalesce(func.sum(Sale.profit_amount), 0)).where(
-                Sale.sale_date >= prev_start, Sale.sale_date < cur_start
-            )
+            stmt_p_cur = _combined_profit_sum(cur_start)
+            stmt_p_prev = _combined_profit_sum(prev_start, cur_start)
 
             stmt_pur_cur = select(func.coalesce(func.sum(Purchase.total), 0)).where(Purchase.purchase_date >= cur_start)
             stmt_pur_prev = select(func.coalesce(func.sum(Purchase.total), 0)).where(
@@ -249,7 +254,11 @@ async def handle_insights(
             ).fetchall()
 
             d_30 = date.today() - timedelta(days=30)
-            stmt_avg = select(func.coalesce(func.sum(Sale.total), 0) / 30.0).where(Sale.sale_date >= d_30)
+            s_avg_q = select(func.coalesce(func.sum(Sale.total), 0)).where(Sale.sale_date >= d_30).scalar_subquery()
+            rs_avg_q = (
+                select(func.coalesce(func.sum(RawSale.total), 0)).where(RawSale.sale_date >= d_30).scalar_subquery()
+            )
+            stmt_avg = select((s_avg_q + rs_avg_q) / 30.0)
             daily_sales_avg = float((await session.execute(stmt_avg)).scalar() or 0)
             forecast_sales_30d = round(daily_sales_avg * 30, 2)
 
@@ -271,15 +280,18 @@ async def handle_insights(
     elif func_name == "detect_anomalies":
         async with session_maker() as session:
             d_30 = date.today() - timedelta(days=30)
+            sales_union = union_all(
+                select(Sale.client_id.label("client_id"), Sale.total.label("total")).where(Sale.sale_date >= d_30),
+                select(RawSale.client_id.label("client_id"), RawSale.total.label("total")).where(RawSale.sale_date >= d_30),
+            ).subquery()
             stmt_dups = (
                 select(
                     func.coalesce(Client.name, "Client Divers").label("client_name"),
-                    Sale.total,
+                    sales_union.c.total,
                     func.count().label("count"),
                 )
-                .join(Client, Sale.client_id == Client.id, isouter=True)
-                .where(Sale.sale_date >= d_30)
-                .group_by(Client.name, Sale.total)
+                .join(Client, sales_union.c.client_id == Client.id, isouter=True)
+                .group_by(Client.name, sales_union.c.total)
                 .having(func.count() > 1)
                 .limit(5)
             )

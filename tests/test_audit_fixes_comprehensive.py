@@ -69,9 +69,12 @@ async def test_offline_purchase_permission_error_not_saved_as_500():
 
     # Operator role should fail on create_purchase with 403, and NOT store 500
     with patch("app.api.v1.offline.require_api_user") as mock_req_user:
-        # First call for PERMISSION_OPERATIONS_WRITE succeeds
-        # Second call for "admin" raises 403
-        mock_req_user.side_effect = [None, HTTPException(status_code=403, detail="Accès réservé aux administrateurs")]
+        # First call for PERMISSION_OPERATIONS_WRITE succeeds with an operator user
+        # Second call for create_purchase permission raises 403
+        mock_req_user.side_effect = [
+            {"id": 2, "role": "operator"},
+            HTTPException(status_code=403, detail="Accès réservé aux administrateurs"),
+        ]
 
         with patch("app.api.v1.offline.check_idempotency", return_value=None):
             with patch("app.api.v1.offline.save_idempotency") as mock_save:

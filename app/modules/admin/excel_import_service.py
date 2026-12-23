@@ -136,10 +136,21 @@ def _to_decimal_optional(val: Any) -> Decimal | None:
         return None
     cleaned = s.replace("\xa0", "").replace(" ", "")
     cleaned = re.sub(r"(?i)\s*da$", "", cleaned).strip()
-    if cleaned.count(",") == 1 and cleaned.count(".") == 0:
-        cleaned = cleaned.replace(",", ".")
-    else:
+    if "," in cleaned and "." in cleaned:
+        if cleaned.rfind(",") > cleaned.rfind("."):
+            cleaned = cleaned.replace(".", "").replace(",", ".")
+        else:
+            cleaned = cleaned.replace(",", "")
+    elif cleaned.count(",") == 1:
+        int_part, frac_part = cleaned.split(",", 1)
+        if re.fullmatch(r"\d{3}", frac_part) and re.fullmatch(r"[+-]?[1-9]\d{0,2}", int_part):
+            cleaned = int_part + frac_part
+        else:
+            cleaned = cleaned.replace(",", ".")
+    elif cleaned.count(",") > 1:
         cleaned = cleaned.replace(",", "")
+    elif cleaned.count(".") > 1:
+        cleaned = cleaned.replace(".", "")
     try:
         return Decimal(cleaned)
     except (InvalidOperation, ValueError):
@@ -596,14 +607,14 @@ def parse_excel_bulk_products(file_path: str) -> list[dict]:
                         headers_map["name"] = col_idx
                     elif "unite" in val or "unit" in val or "mesure" in val:
                         headers_map["unit"] = col_idx
-                    elif "stock" in val or "quantite" in val or "qte" in val:
-                        headers_map["stock_qty"] = col_idx
-                    elif "prix" in val or "vente" in val or "tarif" in val or "sale" in val:
-                        headers_map["sale_price"] = col_idx
-                    elif "cout" in val or "achat" in val or "cost" in val:
-                        headers_map["avg_cost"] = col_idx
                     elif "seuil" in val or "alerte" in val or "alert" in val:
                         headers_map["alert_threshold"] = col_idx
+                    elif "stock" in val or "quantite" in val or "qte" in val:
+                        headers_map["stock_qty"] = col_idx
+                    elif "cout" in val or "achat" in val or "cost" in val:
+                        headers_map["avg_cost"] = col_idx
+                    elif "prix" in val or "vente" in val or "tarif" in val or "sale" in val:
+                        headers_map["sale_price"] = col_idx
                 break
 
         if header_row is None:

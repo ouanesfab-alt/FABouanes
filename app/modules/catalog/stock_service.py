@@ -5,7 +5,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import case, delete, func, select, text, update
+from sqlalchemy import Numeric, case, cast, delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events import DomainEvent, emit
@@ -150,16 +150,12 @@ async def _recalc_raw_material_avg_cost_impl(material_id: int, db: AsyncSession)
     stock_qty = Decimal(str(material.stock_qty or 0))
 
     unit_lower = func.lower(func.trim(Purchase.unit))
+    sac_weight = func.coalesce(
+        func.nullif(cast(func.substring(unit_lower, r"([0-9]+(?:\.[0-9]+)?)"), Numeric), 0),
+        Decimal("50"),
+    )
     factor = case(
-        (
-            unit_lower.like("sac%"),
-            case(
-                (unit_lower.like("%50%"), Decimal("50")),
-                (unit_lower.like("%40%"), Decimal("40")),
-                (unit_lower.like("%25%"), Decimal("25")),
-                else_=Decimal("50"),
-            ),
-        ),
+        (unit_lower.like("sac%"), sac_weight),
         (unit_lower.in_(["qt", "quintal"]), Decimal("100")),
         (unit_lower.in_(["tonne", "tonnes", "t"]), Decimal("1000")),
         else_=Decimal("1"),
@@ -509,7 +505,7 @@ async def _create_purchase_record_impl(
             current_value = stock_before * Decimal(str(product.avg_cost or 0))
             added_value = qty_kg * unit_price_kg
             avg_cost = round((current_value + added_value) / stock_after, 4) if stock_after > Decimal("0") else Decimal("0.0")
-        sale_price = round(Decimal(str(product.sale_price or 0)) or unit_price, 2)
+        sale_price = round(Decimal(str(product.sale_price or 0)) or unit_price_kg, 2)
 
         product.stock_qty = stock_after
         product.avg_cost = avg_cost
@@ -847,7 +843,7 @@ async def reverse_sale(kind: str, row_id: int, db: AsyncSession | None = None) -
 
 async def _reverse_sale_impl(kind: str, row_id: int, db: AsyncSession) -> bool:
     if kind == "finished":
-        row_res = await db.execute(select(Sale).where(Sale.id == row_id))
+        row_res = await db.execute(select(Sale).where(Sale.id == row_id).with_for_update())
         row = row_res.scalar_one_or_none()
         if not row:
             return False
@@ -861,7 +857,7 @@ async def _reverse_sale_impl(kind: str, row_id: int, db: AsyncSession) -> bool:
         if product:
             product.stock_qty = stock_after
         await db.execute(
-            text("DELETE FROM payments WHERE sale_kind = 'finished' AND sale_id = :sale_id AND notes LIKE '%Paiement initial%'"),
+            text("DELETE FROM payments WHERE sale_kind = 'finished' AND sale_id = :sale_id AND is_initial_payment = TRUE"),
             {"sale_id": row_id},
         )
         await db.delete(row)
@@ -887,7 +883,7 @@ async def _reverse_sale_impl(kind: str, row_id: int, db: AsyncSession) -> bool:
         emit(DomainEvent("delete", "sale", row_id, "Suppression vente finished", after=None))
         return True
 
-    row_res = await db.execute(select(RawSale).where(RawSale.id == row_id))
+    row_res = await db.execute(select(RawSale).where(RawSale.id == row_id).with_for_update())
     row = row_res.scalar_one_or_none()
     if not row:
         return False
@@ -899,7 +895,7 @@ async def _reverse_sale_impl(kind: str, row_id: int, db: AsyncSession) -> bool:
     if material:
         material.stock_qty = stock_after
     await db.execute(
-        text("DELETE FROM payments WHERE sale_kind = 'raw' AND raw_sale_id = :raw_sale_id AND notes LIKE '%Paiement initial%'"),
+        text("DELETE FROM payments WHERE sale_kind = 'raw' AND raw_sale_id = :raw_sale_id AND is_initial_payment = TRUE"),
         {"raw_sale_id": row_id},
     )
     await db.delete(row)
@@ -1066,7 +1062,7 @@ async def _reverse_production_impl(batch_id: int, db: AsyncSession) -> bool:
         # Restore raw material PMP using the batch item's own unit_cost_snapshot
         # instead of summing all historical purchases (which corrupts PMP).
         item_cost = Decimal(str(getattr(item, "unit_cost_snapshot", 0) or 0))
-        if item_cost > Decimal("0") and mat_stock_after > Decimal("0"):
+        if material and item_cost > Decimal("0") and mat_stock_after > Decimal("0"):
             mat_before_val = max(Decimal("0"), mat_stock_before) * Decimal(str(material.avg_cost or 0))
             material.avg_cost = round((mat_before_val + item_qty_dec * item_cost) / mat_stock_after, 4)
         await db.delete(item)

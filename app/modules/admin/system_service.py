@@ -95,9 +95,13 @@ async def _get_system_status_impl(db: AsyncSession) -> dict:
     data_dir = Path(APP_DATA_DIR)
     backup_dir = Path(LOCAL_BACKUP_DIR)
     log_dir = Path(LOG_DIR)
-    latest_backup_file = (
-        next(iter(sorted(backup_dir.glob("*.sql"), reverse=True)), None) if backup_dir.exists() else None
-    )
+    latest_backup_file = None
+    if backup_dir.exists():
+        backup_candidates = []
+        for pattern in ("*.sql.gz.enc", "*.sql.gz", "*.sql"):
+            backup_candidates.extend(backup_dir.glob(pattern))
+        if backup_candidates:
+            latest_backup_file = max(backup_candidates, key=lambda p: p.stat().st_mtime)
     from app.modules.admin.backup_service import BACKGROUND_STATE
 
     write_status = await _probe_db_write(db)

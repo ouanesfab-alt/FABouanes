@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -225,7 +225,7 @@ async def _record_account_login_failure_impl(
 
     is_locked = False
     if new_count >= max_attempts:
-        lock_until = datetime.now() + timedelta(minutes=lockout_minutes)
+        lock_until = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=lockout_minutes)
         await db.execute(update(User).where(User.id == user_id).values(locked_until=lock_until))
         is_locked = True
 

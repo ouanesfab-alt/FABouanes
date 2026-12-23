@@ -577,6 +577,43 @@ async def run_ollama_agent_generator(
 
     ollama_messages = [{"role": "system", "content": system_prompt}]
     expected_tool_calls = []  # list of (function_name, tool_call_id)
+    _confirmed_tools: set[str] = set()
+
+    if confirmed_query:
+        pending = consume_pending_action(str(confirmed_query).strip(), user_id=None)
+        if pending is None:
+            yield {
+                "type": "error",
+                "error": "Jeton de confirmation invalide, expiré ou déjà utilisé. Veuillez renouveler la demande.",
+            }
+            return
+        p_name = pending["name"]
+        p_args = pending["args"]
+        _confirmed_tools.add(json.dumps({"name": p_name, "args": p_args}, sort_keys=True))
+        yield {"type": "status", "message": "Exécution de l'action confirmée (local)..."}
+        try:
+            if p_name == "execute_write_sql":
+                sql_query = p_args.get("query", "")
+                p_output = check_recent_write_execution("execute_write_sql", {"query": sql_query})
+                if p_output is None:
+                    p_output = execute_write_sql(sql_query)
+                    save_recent_write_execution("execute_write_sql", {"query": sql_query}, p_output)
+            else:
+                p_output = check_recent_write_execution(p_name, p_args)
+                if p_output is None:
+                    p_output = await execute_tool_action(p_name, p_args, user_role=user_role)
+                    save_recent_write_execution(p_name, p_args, p_output)
+        except Exception as exc:
+            p_output = {"error": str(exc)}
+        messages = list(messages)
+        messages.append({"role": "model", "parts": [{"functionCall": {"name": p_name, "args": p_args}}]})
+        messages.append(
+            {
+                "role": "function",
+                "parts": [{"functionResponse": {"name": p_name, "response": {"output": p_output}}}],
+            }
+        )
+        confirmed_query = None
 
     for msg_idx, msg in enumerate(messages):
         role = msg.get("role", "user")
@@ -828,27 +865,19 @@ async def run_ollama_agent_generator(
                 output = execute_readonly_sql(sql_query)
             elif func_name == "execute_write_sql":
                 sql_query = func_args.get("query", "")
-                is_confirmed = confirmed_query and confirmed_query.strip() == sql_query.strip()
-                if not is_confirmed and confirmed_query:
-                    try:
-                        cq_data = json.loads(confirmed_query)
-                        if (
-                            cq_data.get("name") == "execute_write_sql"
-                            and cq_data.get("args", {}).get("query") == sql_query
-                        ):
-                            is_confirmed = True
-                    except Exception as exc:
-                        logger.debug("Failed parsing confirmed_query JSON: %s", exc)
-                if not is_confirmed:
+                sql_args = {"query": sql_query}
+                normalized_call = json.dumps({"name": "execute_write_sql", "args": sql_args}, sort_keys=True)
+                if normalized_call not in _confirmed_tools:
+                    token = create_pending_action(None, "execute_write_sql", sql_args)
                     yield {
                         "type": "confirmation_required",
                         "query": sql_query,
+                        "confirmation_token": token,
                         "message": f"Je m'apprête à modifier la base de données (local). Veuillez confirmer la requête SQL ci-dessous :\n```sql\n{sql_query}\n```",
                         "history": messages,
                     }
                     return
                 yield {"type": "status", "message": "Modification de la base de données locale (confirmée)..."}
-                sql_args = {"query": sql_query}
                 output = check_recent_write_execution("execute_write_sql", sql_args)
                 if output is None:
                     output = execute_write_sql(sql_query)
@@ -857,28 +886,18 @@ async def run_ollama_agent_generator(
                 is_write = tool_requires_confirmation(func_name)
                 if is_write:
                     normalized_call = json.dumps({"name": func_name, "args": func_args}, sort_keys=True)
-                    is_confirmed = False
-                    if confirmed_query:
-                        if confirmed_query.strip() == normalized_call:
-                            is_confirmed = True
-                        else:
-                            try:
-                                cq_data = json.loads(confirmed_query)
-                                if cq_data.get("name") == func_name:
-                                    cq_args = cq_data.get("args") or {}
-                                    if normalize_args_dict(cq_args) == normalize_args_dict(func_args):
-                                        is_confirmed = True
-                            except Exception as exc:
-                                logger.debug("Failed parsing confirmed_query JSON: %s", exc)
-                    if not is_confirmed:
+                    if normalized_call not in _confirmed_tools:
+                        token = create_pending_action(None, func_name, func_args)
                         msg = get_tool_confirmation_message(func_name, func_args)
                         yield {
                             "type": "confirmation_required",
                             "query": normalized_call,
+                            "confirmation_token": token,
                             "message": msg,
                             "history": messages,
                         }
                         return
+                    _confirmed_tools.add(normalized_call)
 
                 yield {"type": "status", "message": f"Exécution de l'action '{func_name}' (local)..."}
                 output = check_recent_write_execution(func_name, func_args)
@@ -1190,7 +1209,7 @@ async def run_assistant_agent_generator(
                         "type": "status",
                         "message": "Modèles Gemini indisponibles. Bascule automatique sur l'IA locale...",
                     }
-                async for event in run_ollama_agent_generator(contents, confirmed_query):
+                async for event in run_ollama_agent_generator(contents, confirmed_query, user_role=user_role):
                     yield event
                 return
             else:

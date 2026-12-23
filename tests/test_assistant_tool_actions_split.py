@@ -183,6 +183,7 @@ async def test_handle_catalog():
         assert len(res["results"]) == 2
 
     # 8. import_bulk_products_excel
+    mock_res.fetchall.side_effect = [[]]  # no existing raw materials with same name
     with patch("app.modules.assistant.tool_actions_catalog._assert_workspace_path"):
         with patch("app.modules.admin.excel_import_service.parse_excel_bulk_products", return_value=[{"name": "Orge", "unit": "kg", "stock_qty": 5000, "avg_cost": 85, "sale_price": 0, "alert_threshold": 1000}]):
             mock_catalog_service.create_raw_material = AsyncMock()

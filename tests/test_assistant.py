@@ -850,9 +850,10 @@ async def test_new_specialized_assistant_tools():
 
     fake_session.execute = AsyncMock()
     fake_session.execute.side_effect = [
-        ScalarResult(50000.0),
-        ScalarResult(20000.0),
-        ScalarResult(5000.0)
+        ScalarResult(50000.0),  # sales total (finished + raw)
+        ScalarResult(15000.0),  # gross profit (finished + raw)
+        ScalarResult(20000.0),  # purchases total
+        ScalarResult(5000.0),   # expenses total
     ]
     fake_cm = MagicMock()
     fake_cm.__aenter__ = AsyncMock(return_value=fake_session)
@@ -865,7 +866,8 @@ async def test_new_specialized_assistant_tools():
         assert report_res["total_sales"] == 50000.0
         assert report_res["total_purchases"] == 20000.0
         assert report_res["total_expenses"] == 5000.0
-        assert report_res["net_profit"] == 25000.0
+        assert report_res["gross_profit"] == 15000.0
+        assert report_res["net_profit"] == 10000.0
 
 
 def test_rag_manual_search():

@@ -74,8 +74,16 @@ class _InMemoryRateLimitStore:
         for k in list(self._attempts.keys()):
             if not self._attempts[k] or now - max(self._attempts[k]) > 86400:
                 self._attempts.pop(k, None)
+        if len(self._attempts) > self._max_keys:
+            # Evict non-locked entries first so active lockouts cannot be bypassed by key flooding
+            for k in list(self._attempts.keys()):
+                if len(self._attempts) <= self._max_keys:
+                    break
+                if self._lockouts.get(k, 0.0) <= now:
+                    self._attempts.pop(k, None)
+                    self._lockouts.pop(k, None)
         while len(self._attempts) > self._max_keys:
-            oldest_key = next(iter(self._attempts))
+            oldest_key = min(self._attempts.keys(), key=lambda k: self._lockouts.get(k, 0.0))
             self._attempts.pop(oldest_key, None)
             self._lockouts.pop(oldest_key, None)
 
@@ -156,8 +164,8 @@ class _DbRateLimitStore:
             (key, window_seconds),
         )
         row = query_db(
-            "SELECT COUNT(*) AS cnt FROM rate_limit_events WHERE key = %s",
-            (key,),
+            "SELECT COUNT(*) AS cnt FROM rate_limit_events WHERE key = %s AND hit_at >= NOW() - %s * INTERVAL '1 second'",
+            (key, window_seconds),
             one=True,
         )
         count = int(row["cnt"] if row else 0)
@@ -199,11 +207,20 @@ class _DbRateLimitStore:
         if len(hits) < max_attempts:
             return False
         now = time.time()
-        # Evaluate the burst starting from the oldest retained failure inside the active backoff horizon
-        extra_attempts = len(hits) - max_attempts
-        lockout_time = lockout_s * (2 ** min(extra_attempts, 4))
-        last_failure = max(hits)
-        return (now - last_failure) < lockout_time
+        window_hits = [h for h in hits if (now - h) < window_s]
+        if len(window_hits) >= max_attempts:
+            extra_attempts = len(window_hits) - max_attempts
+            lockout_time = lockout_s * (2 ** min(extra_attempts, 4))
+            last_failure = max(window_hits)
+            return (now - last_failure) < lockout_time
+        # Preserve an already-triggered lockout whose duration exceeds window_s
+        burst_start = hits[-max_attempts]
+        burst_end = hits[-1]
+        if (burst_end - burst_start) < window_s:
+            extra_attempts = sum(1 for h in hits if (burst_end - h) < window_s) - max_attempts
+            lockout_time = lockout_s * (2 ** min(max(extra_attempts, 0), 4))
+            return (now - burst_end) < lockout_time
+        return False
 
     @staticmethod
     def clear(key: str) -> None:

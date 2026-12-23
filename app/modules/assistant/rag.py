@@ -327,21 +327,27 @@ async def search_vector_catalog(query: str, api_key: str, limit: int = 5) -> Lis
         _logger.debug("pg_extension vector check failed: %s", exc)
 
     emb = await get_embedding(query, api_key)
-    if not emb or len(emb) != 1536:
+    if not emb or len(emb) not in (768, 1536):
+        if emb:
+            _logger.warning("Unsupported embedding dimension %d for catalog search (expected 768 or 1536)", len(emb))
         return []
 
     results = []
     if has_vector:
         emb_str = f"[{','.join(str(x) for x in emb)}]"
-        rows = await query_sql_async(
-            """
-            SELECT item_kind, item_id, text_content, (embedding <=> CAST(:emb AS vector)) AS distance
-            FROM catalog_embeddings
-            ORDER BY distance ASC
-            LIMIT :limit
-            """,
-            {"emb": emb_str, "limit": limit},
-        )
+        try:
+            rows = await query_sql_async(
+                """
+                SELECT item_kind, item_id, text_content, (embedding <=> CAST(:emb AS vector)) AS distance
+                FROM catalog_embeddings
+                ORDER BY distance ASC
+                LIMIT :limit
+                """,
+                {"emb": emb_str, "limit": limit},
+            )
+        except Exception as exc:
+            _logger.warning("Vector search failed (embedding dim=%d): %s", len(emb), exc)
+            return []
         for r in rows or []:
             score = 1.0 - float(r["distance"] or 0)
             # Enforce similarity threshold of 0.5

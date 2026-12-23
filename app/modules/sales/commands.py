@@ -86,7 +86,7 @@ class SalesCommands:
 
         if item_kind == "finished":
             item, qty_kg = await SalesValidator.validate_stock_availability(
-                "finished", item_id, float(d_qty), unit, "", self.session
+                "finished", item_id, d_qty, unit, "", self.session
             )
             d_qty_kg = Decimal(str(qty_kg))
             stock_before = Decimal(str(item.stock_qty))
@@ -145,7 +145,7 @@ class SalesCommands:
             unit = "unite"
 
         item, qty_kg = await SalesValidator.validate_stock_availability(
-            "raw", item_id, float(d_qty), unit, custom_item_name, self.session
+            "raw", item_id, d_qty, unit, custom_item_name, self.session
         )
         custom_item_name = custom_item_name.strip() if str(item.name or "").strip().casefold() == "autre" else ""
         d_qty_kg = Decimal(str(qty_kg))
@@ -565,16 +565,25 @@ class SalesCommands:
             "document": context["sale_document"],
             "lines": context["sale_lines"],
         }
+        prev_amount_paid = sum(
+            (Decimal(str(prev_line.get("amount_paid") or 0)) for prev_line in context["sale_lines"]),
+            Decimal("0.00"),
+        )
 
         # Reverse previous lines
         for line in context["sale_lines"]:
             if not await self.reverse_sale(str(line["row_kind"]), int(line["row_id"]), recalc=False):
                 raise ValueError("Impossible de modifier cette facture.")
 
-        total_balance_due = Decimal("0.00")
+        total_amount = Decimal("0.00")
         if sale_type == "credit":
             for line in lines:
-                total_balance_due += round(Decimal(str(line.quantity)) * Decimal(str(line.unit_price)), 2)
+                total_amount += round(Decimal(str(line.quantity)) * Decimal(str(line.unit_price)), 2)
+        total_balance_due = (
+            max(Decimal("0.00"), total_amount - min(prev_amount_paid, total_amount))
+            if sale_type == "credit"
+            else Decimal("0.00")
+        )
 
         if sale_type == "credit" and total_balance_due > Decimal("0.00"):
             await SalesValidator.validate_client_credit_limit(
@@ -594,13 +603,19 @@ class SalesCommands:
             await self._safe_add(doc)
 
         # Insert new lines
+        remaining_paid = prev_amount_paid if sale_type == "credit" else Decimal("0.00")
         created_lines: list[tuple[str, int]] = []
         for line in lines:
             parts = line.item_key.split(":")
             item_kind = parts[0]
             item_id = int(parts[1])
 
-            paid_amount = Decimal(str(line.quantity)) * Decimal(str(line.unit_price)) if sale_type == "cash" else Decimal("0")
+            line_total = round(Decimal(str(line.quantity)) * Decimal(str(line.unit_price)), 2)
+            if sale_type == "cash":
+                paid_amount = line_total
+            else:
+                paid_amount = min(remaining_paid, line_total)
+                remaining_paid -= paid_amount
 
             created_lines.append(
                 await self.create_sale_record(
@@ -649,6 +664,8 @@ class SalesCommands:
         before = await self.sale_repo.get_sale_detail(kind, row_id)
         if not before:
             raise NotFoundError("Vente", row_id)
+        if before.get("document_id"):
+            raise ConflictError("Cette ligne appartient à une facture multi-lignes. Modifiez la facture entière.")
 
         if before.get("client_id"):
             refs = {(kind, row_id)}
@@ -670,28 +687,24 @@ class SalesCommands:
         if not lines:
             raise ValidationError("Une vente nécessite au moins un article.")
 
-        use_document = len(lines) > 1 or before.get("document_id") is not None
+        prev_amount_paid = Decimal(str(before.get("amount_paid") or 0))
+        use_document = len(lines) > 1
 
         if use_document:
-            doc_id = before.get("document_id")
-            if not doc_id:
-                doc_id = await self._insert_sale_document(client_id, sale_type, sale_date, notes)
-            else:
-                doc = await self.doc_repo.get(doc_id)
-                if doc:
-                    doc.client_id = client_id
-                    doc.sale_type = sale_type
-                    doc.sale_date = sale_date
-                    doc.notes = notes
-                    await self._safe_add(doc)
+            doc_id = await self._insert_sale_document(client_id, sale_type, sale_date, notes)
 
             if not await self.reverse_sale(kind, row_id, recalc=False):
                 raise ValueError("Impossible de modifier cette vente.")
 
-            total_balance_due = Decimal("0.00")
+            total_amount = Decimal("0.00")
             if sale_type == "credit":
                 for line in lines:
-                    total_balance_due += round(Decimal(str(line.quantity)) * Decimal(str(line.unit_price)), 2)
+                    total_amount += round(Decimal(str(line.quantity)) * Decimal(str(line.unit_price)), 2)
+            total_balance_due = (
+                max(Decimal("0.00"), total_amount - min(prev_amount_paid, total_amount))
+                if sale_type == "credit"
+                else Decimal("0.00")
+            )
 
             if sale_type == "credit" and total_balance_due > Decimal("0.00"):
                 await SalesValidator.validate_client_credit_limit(
@@ -701,13 +714,19 @@ class SalesCommands:
                     allow_overlimit=schema.allow_overlimit,
                 )
 
+            remaining_paid = prev_amount_paid if sale_type == "credit" else Decimal("0.00")
             created_lines: list[tuple[str, int]] = []
             for line in lines:
                 parts = line.item_key.split(":")
                 item_kind = parts[0]
                 item_id = int(parts[1])
 
-                paid_amount = Decimal(str(line.quantity)) * Decimal(str(line.unit_price)) if sale_type == "cash" else Decimal("0")
+                line_total = round(Decimal(str(line.quantity)) * Decimal(str(line.unit_price)), 2)
+                if sale_type == "cash":
+                    paid_amount = line_total
+                else:
+                    paid_amount = min(remaining_paid, line_total)
+                    remaining_paid -= paid_amount
 
                 created_lines.append(
                     await self.create_sale_record(
@@ -762,7 +781,11 @@ class SalesCommands:
         if not await self.reverse_sale(kind, row_id):
             raise ValueError("Impossible de modifier cette vente.")
 
-        paid_amount = line.quantity * line.unit_price if sale_type == "cash" else 0.0
+        paid_amount = (
+            Decimal(str(line.quantity)) * Decimal(str(line.unit_price))
+            if sale_type == "cash"
+            else prev_amount_paid
+        )
 
         new_kind, new_sale_id = await self.create_sale_record(
             client_id,

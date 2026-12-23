@@ -29,14 +29,21 @@ def json_response(payload: dict[str, Any]) -> JSONResponse:
 
 
 async def client_payload(client_id: int, db: AsyncSession):
-    cws_cols = [column(c.name) for c in Client.__table__.columns] + [
+    base_cols = [column(c.name) for c in Client.__table__.columns]
+    cws_cols = base_cols + [
         column("current_balance"),
         column("total_sales"),
-        column("total_payments"),
+        column("total_versements"),
+        column("total_avances"),
     ]
     cws = table("clients_with_stats", *cws_cols)
     stmt = (
-        select(*cws_cols)
+        select(
+            *base_cols,
+            column("current_balance"),
+            column("total_sales"),
+            (column("total_versements") + column("total_avances")).label("total_payments"),
+        )
         .select_from(cws)
         .where(column("id") == client_id)
     )

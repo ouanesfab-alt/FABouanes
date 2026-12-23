@@ -278,7 +278,10 @@ def generate_invoice_pdf(doc: dict[str, Any], printed_by: str) -> BytesIO | None
         [title_wrap_table, ""]  # Spanned over 2 columns
     ]
     invoice_rows.append(
-        [Paragraph("N° DOCUMENT :", invoice_label_style), Paragraph(str(doc.get("number", "")), invoice_value_style)]
+        [
+            Paragraph("N° DOCUMENT :", invoice_label_style),
+            Paragraph(_xml_esc(str(doc.get("number", ""))), invoice_value_style),
+        ]
     )
     invoice_rows.append([Paragraph("DATE :", invoice_label_style), Paragraph(printed_date, invoice_value_style)])
     if printed_time:
@@ -287,7 +290,9 @@ def generate_invoice_pdf(doc: dict[str, Any], printed_by: str) -> BytesIO | None
     payment_mode = doc.get("payment_mode")
     if payment_mode and payment_mode != "-":
         pay_lbl = _payment_mode_label(payment_mode)
-        invoice_rows.append([Paragraph("PAIEMENT :", invoice_label_style), Paragraph(pay_lbl, invoice_value_style)])
+        invoice_rows.append(
+            [Paragraph("PAIEMENT :", invoice_label_style), Paragraph(_xml_esc(str(pay_lbl)), invoice_value_style)]
+        )
 
     invoice_box = Table(
         invoice_rows,
@@ -325,7 +330,7 @@ def generate_invoice_pdf(doc: dict[str, Any], printed_by: str) -> BytesIO | None
 
     # Client Box Layout (indented tab/badge above client box table)
     tab_label = str(doc.get("partner_label", "Client")).upper()
-    tab_table = Table([[Paragraph(tab_label, tab_style)]], colWidths=[2.2 * cm], hAlign="LEFT")
+    tab_table = Table([[Paragraph(_xml_esc(tab_label), tab_style)]], colWidths=[2.2 * cm], hAlign="LEFT")
     tab_table.setStyle(
         TableStyle(
             [
@@ -407,14 +412,18 @@ def generate_invoice_pdf(doc: dict[str, Any], printed_by: str) -> BytesIO | None
     ]
     table_rows = [
         [
-            Paragraph(str(doc.get("item_label", "Article")), table_head_style),
+            Paragraph(_xml_esc(str(doc.get("item_label", "Article"))), table_head_style),
             Paragraph("Quantité", table_head_right_style),
             Paragraph("PU", table_head_right_style),
             Paragraph("Total", table_head_right_style),
         ]
     ]
     for line_item in lines:
-        qty_str = _xml_esc(f"{line_item['quantity']} {line_item['unit']}") if line_item.get("quantity") is not None else "-"
+        qty_str = (
+            _xml_esc(f"{line_item['quantity']} {line_item.get('unit') or ''}".strip())
+            if line_item.get("quantity") is not None
+            else "-"
+        )
         unit_price_str = _fmt_money_pdf(line_item.get("unit_price")) if line_item.get("unit_price") is not None else "-"
         total_str = _fmt_money_pdf(line_item.get("total", 0))
         table_rows.append(

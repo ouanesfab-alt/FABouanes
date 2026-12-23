@@ -124,8 +124,14 @@ class ReportsService:
                 if rem > Decimal("0"):
                     brackets["over_90"] += rem
 
-                # Avg delay
+                # Avg delay (FIFO matching payments against credit sales sorted ascending by date)
                 delays = []
+                c_sales_asc = sorted(c_sales, key=lambda x: x["date"])
+                remaining_sales = [
+                    [_to_date(s["date"]), Decimal(str(s["total"]))]
+                    for s in c_sales_asc
+                    if Decimal(str(s["total"])) > Decimal("0")
+                ]
                 sale_idx = 0
                 for p in sorted(c_payments, key=lambda x: x["date"]):
                     p_date = _to_date(p["date"])
@@ -133,17 +139,21 @@ class ReportsService:
                         continue
                     if p["payment_type"] not in ("versement", "avance"):
                         continue
-                    while sale_idx < len(c_sales_desc):
-                        s_date = _to_date(c_sales_desc[sale_idx]["date"])
+                    p_rem = Decimal(str(p["amount"]))
+                    while p_rem > Decimal("0") and sale_idx < len(remaining_sales):
+                        s_date, s_rem = remaining_sales[sale_idx]
+                        if s_rem <= Decimal("0"):
+                            sale_idx += 1
+                            continue
                         if s_date and p_date >= s_date:
                             delay_days = (p_date - s_date).days
                             if delay_days >= 0:
                                 delays.append(delay_days)
-
-                        if sale_idx < len(c_sales_desc) and c_sales_desc[sale_idx]["total"] <= 0:
+                        allocated = min(p_rem, s_rem)
+                        remaining_sales[sale_idx][1] = s_rem - allocated
+                        p_rem -= allocated
+                        if remaining_sales[sale_idx][1] <= Decimal("0"):
                             sale_idx += 1
-                        else:
-                            break
                 avg_delay = int(round(sum(delays) / len(delays))) if delays else None
 
                 # Limit check: prefer structured Client.credit_limit column, fall back to notes regex, then default

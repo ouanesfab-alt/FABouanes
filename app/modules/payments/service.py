@@ -323,13 +323,19 @@ class PaymentsService:
             except ValueError as exc:
                 raise ValidationError("Identifiant de créance invalide.") from exc
             if sale_kind == "finished":
-                stmt = select(Sale.client_id).where(Sale.id == row_id)
+                stmt = select(Sale.client_id, Sale.balance_due).where(Sale.id == row_id).with_for_update()
             else:
-                stmt = select(RawSale.client_id).where(RawSale.id == row_id)
+                stmt = select(RawSale.client_id, RawSale.balance_due).where(RawSale.id == row_id).with_for_update()
             res_entry = await self.session.execute(stmt)
             entry = res_entry.first()
             if entry and int(entry.client_id or 0) != client_id:
                 raise ValidationError("Cette créance ne correspond pas au client choisi.")
+            if entry and hasattr(entry, "balance_due") and entry.balance_due is not None:
+                sale_bal = _to_decimal(entry.balance_due)
+                if dec_amount > sale_bal:
+                    raise ValidationError(
+                        f"Le montant ({dec_amount:,.2f} DA) dépasse le reste dû sur cette créance ({sale_bal:,.2f} DA)."
+                    )
 
             applied = await self.apply_payment_to_entry(sale_kind, row_id, dec_amount)
             if applied <= Decimal("0"):
@@ -407,6 +413,7 @@ class PaymentsService:
             if payment["sale_kind"] == "finished" and payment["sale_id"]:
                 stmt = (
                     select(
+                        literal("finished").label("item_kind"),
                         Sale.id,
                         Sale.client_id,
                         Client.name.label("client_name"),
@@ -427,6 +434,7 @@ class PaymentsService:
             elif payment["sale_kind"] == "raw" and payment["raw_sale_id"]:
                 stmt = (
                     select(
+                        literal("raw").label("item_kind"),
                         RawSale.id,
                         RawSale.client_id,
                         Client.name.label("client_name"),
@@ -713,30 +721,51 @@ async def _edit_payment_from_form_impl(payment_id: int, form, db: AsyncSession):
     if not payment:
         raise ValueError("Versement introuvable.")
     payment_dict = payment.model_dump()
+    was_initial = bool(getattr(payment, "is_initial_payment", False))
 
     client_id = int(form["client_id"])
     sale_link = form.get("sale_link") or ""
     amount = to_float(form.get("amount"))
     payment_date = form.get("payment_date") or date.today().isoformat()
+    payment_type = (form.get("payment_type") or "versement").strip() or "versement"
     notes = form.get("notes", "").strip()
     before = dict(payment_dict)
 
-    await PaymentsService(db).reverse_payment_allocations(payment_dict)
+    service = PaymentsService(db)
+    await service.reverse_payment_allocations(payment_dict)
     await db.execute(delete(Payment).where(Payment.id == payment_id))
+    await db.flush()
 
-    new_payment_id = await PaymentsService(db).create_payment_record(
-        client_id, amount, payment_date, notes, sale_link, form.get("payment_type", "versement")
+    new_payment_id = await service.create_payment_record(
+        client_id, amount, payment_date, notes, sale_link, payment_type
     )
+    if was_initial and new_payment_id:
+        new_payment_res = await db.execute(select(Payment).where(Payment.id == new_payment_id))
+        new_payment = new_payment_res.scalar_one_or_none()
+        if new_payment is not None:
+            new_payment.is_initial_payment = True
+            await db.flush()
 
     after_res = await db.execute(select(Payment).where(Payment.id == new_payment_id))
     after_obj = after_res.scalar_one_or_none()
     after = after_obj.model_dump() if after_obj else None
 
+    invalidate_cache_domains("sales", "client", "dashboard")
+    emit(
+        DomainEvent(
+            "update",
+            "payment",
+            new_payment_id,
+            f"client #{client_id} {payment_type} montant={amount}",
+            before=before,
+            after=after,
+        )
+    )
     log_activity(
         "update_payment",
         "payment",
         payment_id,
-        f"client #{client_id} {form.get('payment_type', 'versement')} montant={amount}",
+        f"client #{client_id} {payment_type} montant={amount}",
     )
     audit_event("update_payment", "payment", payment_id, before=before, after=after)
     mark_backup_needed("update_payment")

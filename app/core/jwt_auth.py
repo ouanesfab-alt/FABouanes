@@ -45,13 +45,22 @@ def _jwt_key() -> bytes:
     return derive_subkey("jwt_auth")
 
 
-def create_access_token(user_id: int, role: str) -> str:
+def create_access_token(user_id: int, role: str, token_version: int | None = None) -> str:
     now = datetime.now(timezone.utc)
     expires = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    if token_version is None:
+        try:
+            row = query_db("SELECT token_version FROM users WHERE id = %s", (int(user_id),), one=True)
+            resolved_tv = int(row.get("token_version", 1) or 1) if row else 1
+        except Exception:
+            resolved_tv = 1
+    else:
+        resolved_tv = int(token_version)
     return pyjwt.encode(
         {
             "sub": str(user_id),
             "role": role,
+            "tv": resolved_tv,
             "iat": now,
             "exp": expires,
             "jti": uuid.uuid4().hex,
@@ -113,11 +122,12 @@ def _validate_refresh_core(token: str, *, raise_http: bool = True) -> dict[str, 
     if payload.get("type") != "refresh":
         raise HTTPException(401, "Jeton de rafraîchissement requis")
 
-    # 2. Check in database (FOR UPDATE prevents concurrent double-rotation in real PG tx)
+    # 2. Check in database (FOR UPDATE prevents concurrent double-rotation on PostgreSQL)
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    for_update = "" if database.is_sqlite() else " FOR UPDATE"
 
     all_row = query_db(
-        "SELECT id, user_id, revoked_at FROM api_refresh_tokens WHERE token_hash = %s",
+        f"SELECT id, user_id, revoked_at FROM api_refresh_tokens WHERE token_hash = %s{for_update}",
         (token_hash,),
         one=True,
     )
@@ -138,7 +148,7 @@ def _validate_refresh_core(token: str, *, raise_http: bool = True) -> dict[str, 
         raise _RefreshTokenReplayError(msg)
 
     user_row = query_db("SELECT id, is_active FROM users WHERE id = %s", (user_id,), one=True)
-    if user_row is not None and not bool(user_row.get("is_active", 1)):
+    if user_row is None or not bool(user_row.get("is_active", 1)):
         raise HTTPException(401, "Compte utilisateur inactif ou désactivé")
 
     execute_db(
@@ -149,7 +159,17 @@ def _validate_refresh_core(token: str, *, raise_http: bool = True) -> dict[str, 
 
 
 def validate_mobile_refresh_token(token: str) -> dict[str, Any]:
-    return _validate_refresh_core(token, raise_http=True)
+    replay_detail: str | None = None
+    payload: dict[str, Any] | None = None
+    with database.db_manager.db_transaction():
+        try:
+            payload = _validate_refresh_core(token, raise_http=False)
+        except _RefreshTokenReplayError as replay_exc:
+            replay_detail = replay_exc.detail
+    if replay_detail is not None:
+        raise HTTPException(401, replay_detail)
+    assert payload is not None
+    return payload
 
 
 def rotate_mobile_refresh_token(token: str) -> tuple[dict[str, Any], str]:
@@ -195,9 +215,17 @@ def get_current_user_id(
         user_id = int(payload["sub"])
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(401, "Token invalide ou expiré") from exc
-    user_row = query_db("SELECT id, is_active FROM users WHERE id = %s", (user_id,), one=True)
+    user_row = query_db("SELECT id, is_active, token_version FROM users WHERE id = %s", (user_id,), one=True)
     if not user_row or not user_row.get("is_active"):
         raise HTTPException(401, "Compte utilisateur inactif ou désactivé")
+    if "tv" in payload:
+        current_tv = int(user_row.get("token_version", 1) or 1)
+        try:
+            token_tv = int(payload["tv"])
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(401, "Token invalide ou expiré") from exc
+        if token_tv != current_tv:
+            raise HTTPException(401, "Token révoqué")
     return user_id
 
 

@@ -34,7 +34,7 @@ VALID_ROLES = {ROLE_ADMIN, ROLE_MANAGER, ROLE_OPERATOR}
 
 async def attempt_login(username: str, password: str, request: Request | None = None):
     normalized = (username or "").strip()
-    ip = client_ip()
+    ip = client_ip(request)
 
     user_key = f"user_account:{normalized.lower()}" if normalized else None
 
@@ -81,7 +81,11 @@ async def attempt_login(username: str, password: str, request: Request | None = 
                 except Exception:
                     locked_until = None
             if isinstance(locked_until, datetime):
-                now_cmp = datetime.now(timezone.utc) if locked_until.tzinfo is not None else datetime.now()
+                now_cmp = (
+                    datetime.now(timezone.utc)
+                    if locked_until.tzinfo is not None
+                    else datetime.now(timezone.utc).replace(tzinfo=None)
+                )
                 if locked_until > now_cmp:
                     audit_event(
                         action="account_lockout",
@@ -169,6 +173,15 @@ async def change_user_password(user_id: int, current_password: str, new_password
         return {"ok": False, "message": "La confirmation du mot de passe ne correspond pas."}
     before = {"must_change_password": int(user["must_change_password"] or 0)}
     await update_password(user_id, generate_password_hash(new_password), False)
+
+    try:
+        await execute_sql_async(
+            "UPDATE users SET token_version = COALESCE(token_version, 1) + 1, "
+            "failed_login_count = 0, locked_until = NULL WHERE id = :user_id",
+            {"user_id": user_id},
+        )
+    except Exception as exc:
+        logging.getLogger("fabouanes.auth").warning("Could not bump token_version on password change: %s", exc)
 
     try:
         await execute_sql_async(

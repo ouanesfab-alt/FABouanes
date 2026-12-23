@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.async_db import get_async_sessionmaker
 from app.core.model_utils import _now
-from app.core.models import FinishedProduct, RawMaterial, StockAlert
+from app.core.models import FinishedProduct, RawMaterial, StockAlert, User
+from app.core.permissions import PERMISSION_CONTACTS_READ, PERMISSION_DASHBOARD_READ, has_permission
 from app.core.uow import unit_of_work
 from app.infra.websockets import manager
 
@@ -91,7 +92,21 @@ async def _broadcast_overdue_alerts_impl(db: AsyncSession) -> int:
                 ],
             }
         )
-        manager.broadcast_sync(payload)
+        connected_ids = [uid for uid, conns in list(manager.user_connections.items()) if conns]
+        if connected_ids:
+            users_res = await db.execute(
+                select(User.id, User.role, User.is_active, User.custom_permissions_json).where(
+                    User.id.in_(connected_ids)
+                )
+            )
+            for u_row in users_res.all():
+                u_dict = dict(u_row._mapping)
+                if not bool(u_dict.get("is_active", False)):
+                    continue
+                if has_permission(u_dict, PERMISSION_CONTACTS_READ) or has_permission(
+                    u_dict, PERMISSION_DASHBOARD_READ
+                ):
+                    await manager.broadcast_to_user_async(int(u_dict["id"]), payload)
         logger.info("Alerte : clients en retard.", extra={"count": len(overdue)})
     return len(overdue)
 

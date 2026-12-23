@@ -14,7 +14,7 @@ from app.api.deps import api_error, require_api_user
 from app.core.async_db import get_async_session
 from app.core.exceptions import ConflictError, ValidationError
 from app.core.idempotency import check_idempotency, save_idempotency
-from app.core.permissions import PERMISSION_OPERATIONS_WRITE
+from app.core.permissions import PERMISSION_OPERATIONS_WRITE, PERMISSION_SETTINGS_MANAGE
 from app.core.rate_limit import limiter
 from app.modules.production.schemas import ProductionBatchCreate
 from app.infra.worker import enqueue_background_task
@@ -39,8 +39,16 @@ async def sync_operation(request: Request, db: AsyncSession = Depends(get_async_
     Gère l'idempotence pour éviter les doublons lors des retries réseau.
     Retourne 200 si succès, 4xx si erreur métier, 5xx si erreur serveur.
     """
-    require_api_user(request, PERMISSION_OPERATIONS_WRITE)
+    user = require_api_user(request, PERMISSION_OPERATIONS_WRITE)
+    user_id = int(user["id"])
     body = await request.json()
+
+    op_type = body.get("type")
+    payload = body.get("payload", {})
+
+    # Check permission for purchase BEFORE idempotency lookup
+    if op_type == "create_purchase":
+        require_api_user(request, PERMISSION_SETTINGS_MANAGE)
 
     mutation_id = (
         request.headers.get("X-Idempotency-Key")
@@ -50,16 +58,9 @@ async def sync_operation(request: Request, db: AsyncSession = Depends(get_async_
         or body.get("key")
     )
     if mutation_id:
-        cached_res = await check_idempotency(mutation_id, db=db)
+        cached_res = await check_idempotency(mutation_id, db=db, user_id=user_id)
         if cached_res is not None:
             return JSONResponse(cached_res["content"], status_code=cached_res.get("status_code", 200))
-
-    op_type = body.get("type")
-    payload = body.get("payload", {})
-
-    # Check permission for purchase before try block
-    if op_type == "create_purchase":
-        require_api_user(request, "admin")
 
     try:
         if op_type == "create_sale":
@@ -98,7 +99,7 @@ async def sync_operation(request: Request, db: AsyncSession = Depends(get_async_
             api_error("unknown_type", f"Type inconnu : {op_type}", 400)
 
         if mutation_id:
-            await save_idempotency(mutation_id, {"content": res_payload, "status_code": 200}, db=db)
+            await save_idempotency(mutation_id, {"content": res_payload, "status_code": 200}, db=db, user_id=user_id)
         return JSONResponse(res_payload)
 
     except HTTPException:
@@ -120,7 +121,8 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
     Si 'staging' est vrai, écrit dans la table de staging et lance le worker en tâche de fond.
     Sinon, exécute chaque mutation individuellement dans un UoW dédié (Dead-Letter Queue).
     """
-    require_api_user(request, PERMISSION_OPERATIONS_WRITE)
+    user = require_api_user(request, PERMISSION_OPERATIONS_WRITE)
+    user_id = int(user["id"])
     body = await request.json()
     operations = body.get("operations") or []
     use_staging = body.get("staging") or False
@@ -143,19 +145,30 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                 or op.get("key")
             )
 
-            if mutation_id:
-                cached_res = await check_idempotency(mutation_id)
-                if cached_res is not None:
-                    results.append(
-                        {
-                            "mutation_id": mutation_id,
-                            "idempotency_key": mutation_id,
-                            "status": "synced",
-                            "status_code": cached_res.get("status_code", 200),
-                            "response": cached_res.get("content", cached_res),
-                        }
-                    )
-                    continue
+            if not mutation_id or not str(mutation_id).strip():
+                results.append(
+                    {
+                        "mutation_id": mutation_id,
+                        "idempotency_key": mutation_id,
+                        "status": "conflict",
+                        "status_code": 400,
+                        "response": {"error": "mutation_id requis en mode staging."},
+                    }
+                )
+                continue
+
+            cached_res = await check_idempotency(mutation_id, user_id=user_id)
+            if cached_res is not None:
+                results.append(
+                    {
+                        "mutation_id": mutation_id,
+                        "idempotency_key": mutation_id,
+                        "status": "synced",
+                        "status_code": cached_res.get("status_code", 200),
+                        "response": cached_res.get("content", cached_res),
+                    }
+                )
+                continue
 
             try:
                 table_name = _STAGING_TABLES.get(op_type)
@@ -217,25 +230,10 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
             or op.get("key")
         )
 
-        # 1. Check idempotency
-        if mutation_id:
-            cached_res = await check_idempotency(mutation_id)
-            if cached_res is not None:
-                results.append(
-                    {
-                        "mutation_id": mutation_id,
-                        "idempotency_key": mutation_id,
-                        "status": "synced",
-                        "status_code": cached_res.get("status_code", 200),
-                        "response": cached_res.get("content", cached_res),
-                    }
-                )
-                continue
-
-        # 2. Permission check for admin operations
+        # 1. Permission check for admin operations BEFORE idempotency lookup
         if op_type == "create_purchase":
             try:
-                require_api_user(request, "admin")
+                require_api_user(request, PERMISSION_SETTINGS_MANAGE)
             except HTTPException as he:
                 results.append(
                     {
@@ -245,6 +243,21 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                         "status_code": he.status_code,
                         "error": str(he.detail),
                         "response": {"status": "conflict", "reason": str(he.detail)},
+                    }
+                )
+                continue
+
+        # 2. Check idempotency
+        if mutation_id:
+            cached_res = await check_idempotency(mutation_id, user_id=user_id)
+            if cached_res is not None:
+                results.append(
+                    {
+                        "mutation_id": mutation_id,
+                        "idempotency_key": mutation_id,
+                        "status": "synced",
+                        "status_code": cached_res.get("status_code", 200),
+                        "response": cached_res.get("content", cached_res),
                     }
                 )
                 continue
@@ -304,7 +317,9 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
 
                 # Save idempotency on success
                 if mutation_id:
-                    await save_idempotency(mutation_id, {"content": res_payload, "status_code": 200}, db=op_db)
+                    await save_idempotency(
+                        mutation_id, {"content": res_payload, "status_code": 200}, db=op_db, user_id=user_id
+                    )
 
             results.append(
                 {

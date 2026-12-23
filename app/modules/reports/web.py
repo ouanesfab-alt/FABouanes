@@ -9,6 +9,7 @@ import logging
 import re
 from datetime import date
 from decimal import Decimal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
@@ -321,9 +322,9 @@ async def export_marge_brute(
     for r in rows:
         qty = Decimal(str(r["total_qty"] or 0))
         rev = Decimal(str(r["total_revenue"] or 0))
-        unit_cost = Decimal(str(r["avg_cost"] or 0))
-        cogs = qty * unit_cost
-        margin = rev - cogs
+        margin = Decimal(str(r.get("total_profit") or 0))
+        cogs = rev - margin
+        unit_cost = (cogs / qty) if qty > Decimal("0") else Decimal(str(r["avg_cost"] or 0))
         margin_pct = (margin / rev * Decimal("100")) if rev > Decimal("0") else Decimal("0")
 
         writer.writerow(
@@ -506,7 +507,7 @@ async def pdf_reader_submit(request: Request):
         flash(request, str(exc), "danger" if "acceptes" in str(exc) else "warning")
         return RedirectResponse("/bons", status_code=303)
     flash(request, f"PDF ajouté : {filename}", "success")
-    return RedirectResponse(f"/bons?doc=pdf:{filename}", status_code=303)
+    return RedirectResponse(f"/bons?doc=pdf:{quote(filename)}", status_code=303)
 
 
 @router.get("/pdf-reader/file/{filename:path}", name="pdf_reader_file")

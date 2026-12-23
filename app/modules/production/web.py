@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
@@ -13,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.async_db import get_async_session
 from app.core.permissions import PERMISSION_PRODUCTION_DELETE, PERMISSION_PRODUCTION_READ, PERMISSION_PRODUCTION_WRITE
 from app.core.request_state import set_state_value
+from app.modules.catalog.schemas import parse_decimal
 from app.modules.production.schemas import ProductionBatchCreate
 from app.modules.production.service import (
     create_production_from_form,
@@ -32,7 +31,7 @@ def parse_production_form(form) -> dict:
 
     output_qty_str = form.get("output_quantity")
     try:
-        output_quantity = Decimal(str(output_qty_str)) if output_qty_str else None
+        output_quantity = parse_decimal(output_qty_str) if output_qty_str else None
     except Exception:
         output_quantity = None
 
@@ -48,7 +47,7 @@ def parse_production_form(form) -> dict:
             try:
                 items.append({
                     "raw_material_id": int(r_id) if r_id else None,
-                    "quantity": Decimal(str(qty)) if qty else None,
+                    "quantity": parse_decimal(qty) if qty else None,
                 })
             except Exception:
                 items.append({"raw_material_id": r_id, "quantity": qty})

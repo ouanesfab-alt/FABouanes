@@ -107,9 +107,10 @@ async def _append_purchase_documents(documents: list[dict], limit: int, db: Asyn
         text("""
         SELECT p.id, p.purchase_date, p.total, p.notes,
                COALESCE(s.name, 'Non renseigne') AS partner_name,
-               COALESCE(NULLIF(p.custom_item_name, ''), rm.name) AS item_name
+               COALESCE(NULLIF(p.custom_item_name, ''), fp.name, rm.name) AS item_name
         FROM purchases p
-        JOIN raw_materials rm ON rm.id = p.raw_material_id
+        LEFT JOIN raw_materials rm ON rm.id = p.raw_material_id
+        LEFT JOIN finished_products fp ON fp.id = p.finished_product_id
         LEFT JOIN suppliers s ON s.id = p.supplier_id
         WHERE p.document_id IS NULL
         ORDER BY p.purchase_date DESC, p.id DESC
@@ -372,11 +373,10 @@ async def _list_bon_space_documents_impl(
     db: AsyncSession,
 ) -> list[dict]:
     limit = max(20, min(int(limit or DEFAULT_LIMIT), 200))
-    source_limit = max(limit, 80)
-    documents: list[dict] = []
-
     normalized_kind = str(kind or "").strip().lower()
     search_query = str(q or "").strip()
+    source_limit = 10000 if search_query else max(limit, 80)
+    documents: list[dict] = []
 
     # Charger uniquement les sources demandées pour optimiser les performances
     # et éviter de polluer la liste par défaut ("Tous") avec les historiques de tous les clients

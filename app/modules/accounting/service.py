@@ -162,6 +162,11 @@ async def _transactions_context_impl(
             (p_unit_lower.in_(["tonne", "tonnes", "t"]), Purchase.unit_price / 1000),
             else_=Purchase.unit_price,
         )
+        p_unit = case(
+            (p_unit_lower.like("sac%"), literal("kg")),
+            (p_unit_lower.in_(["qt", "quintal", "tonne", "tonnes", "t"]), literal("kg")),
+            else_=p_unit_raw,
+        )
         p_designation = case(
             (Purchase.finished_product_id.isnot(None), FinishedProduct.name),
             else_=RawMaterial.name,
@@ -176,7 +181,7 @@ async def _transactions_context_impl(
                 func.coalesce(Supplier.name, "-").label("partner_name"),
                 p_designation.label("designation"),
                 p_qty.label("quantity"),
-                p_unit_raw.label("unit"),
+                p_unit.label("unit"),
                 p_price.label("unit_price"),
                 Purchase.total.label("total"),
                 cast(None, Numeric).label("paid"),
@@ -587,11 +592,18 @@ async def reconcile_scf_balance(db: AsyncSession | None = None) -> dict:
     try:
         async with unit_of_work(db) as session:
             async with session.begin_nested():
-                balance = await SCFService.get_balance_generale(db=session)
-            total_debiteur = sum(acc.get("solde_debiteur", 0.0) for acc in balance)
-            total_crediteur = sum(acc.get("solde_crediteur", 0.0) for acc in balance)
-            diff = round(abs(total_debiteur - total_crediteur), 2)
-            is_ok = diff <= 0.05
+                balance = await SCFService.get_balance_generale(db=session, include_counterpart=True)
+            total_debiteur_dec = sum(
+                (Decimal(str(acc.get("solde_debiteur") or 0)) for acc in balance), Decimal("0.00")
+            )
+            total_crediteur_dec = sum(
+                (Decimal(str(acc.get("solde_crediteur") or 0)) for acc in balance), Decimal("0.00")
+            )
+            diff_dec = abs(total_debiteur_dec - total_crediteur_dec).quantize(Decimal("0.01"))
+            is_ok = diff_dec <= Decimal("0.05")
+            total_debiteur = float(total_debiteur_dec)
+            total_crediteur = float(total_crediteur_dec)
+            diff = float(diff_dec)
             return {
                 "ok": is_ok,
                 "status": "Conforme" if is_ok else "Déséquilibre balance SCF",

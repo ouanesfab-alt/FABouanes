@@ -5,6 +5,13 @@ from app.core.database import db_manager, db_task
 logger = logging.getLogger("fabouanes.document_numbering")
 
 
+def _safe_int(value, default: int = 0) -> int:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+
+
 @db_task
 def next_doc_number(doc_type: str, year: int) -> str:
     """
@@ -53,7 +60,7 @@ def next_doc_number(doc_type: str, year: int) -> str:
             cur = db.execute("SELECT value FROM app_settings WHERE key = %s", (key,))
             cur_val = cur.fetchone()
             cur.close()
-            if not cur_val or int(cur_val["value"]) < max_seq:
+            if not cur_val or _safe_int(cur_val["value"], 0) < max_seq:
                 cur = db.execute(
                     """
                     INSERT INTO app_settings (key, value, updated_at)
@@ -72,14 +79,19 @@ def next_doc_number(doc_type: str, year: int) -> str:
                 INSERT INTO app_settings (key, value, updated_at)
                 VALUES (%s, '1', CURRENT_TIMESTAMP)
                 ON CONFLICT (key) DO UPDATE
-                SET value = (app_settings.value::int + 1)::text, updated_at = CURRENT_TIMESTAMP
+                SET value = (
+                    CASE
+                        WHEN app_settings.value ~ '^[0-9]+$' THEN app_settings.value::int
+                        ELSE 0
+                    END + 1
+                )::text, updated_at = CURRENT_TIMESTAMP
                 RETURNING value
             """,
                 (key,),
             )
             row = cur.fetchone()
             cur.close()
-            seq = int(row["value"])
+            seq = _safe_int(row["value"] if row else None, 1)
             candidate = f"{doc_type}-{year}-{seq:05d}"
 
             # Double vérification finale anti-collision

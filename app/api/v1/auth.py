@@ -60,7 +60,12 @@ async def api_auth_login(request: Request, payload: UserLoginSchema):
 
 @router.post("/refresh")
 async def api_auth_refresh(request: Request):
-    payload = await request.json()
+    try:
+        payload = await request.json()
+    except Exception:
+        api_error("invalid_json", "Corps JSON invalide.", 400)
+    if not isinstance(payload, dict):
+        api_error("invalid_json", "Corps JSON invalide.", 400)
     raw_refresh = str(payload.get("refresh_token", "") or "").strip()
     user = await validate_refresh_token(raw_refresh)
     if not user:
@@ -85,12 +90,18 @@ async def api_auth_refresh(request: Request):
 @router.post("/logout")
 async def api_auth_logout(request: Request):
     user = await asyncio.to_thread(require_api_user, request)
-    payload = await request.json()
+    try:
+        payload = await request.json()
+    except Exception:
+        api_error("invalid_json", "Corps JSON invalide.", 400)
+    if not isinstance(payload, dict):
+        api_error("invalid_json", "Corps JSON invalide.", 400)
     raw_refresh = str(payload.get("refresh_token", "") or "").strip()
+    user_id = int(user["id"])
     if raw_refresh:
-        await revoke_refresh_token(raw_refresh)
+        await revoke_refresh_token(raw_refresh, user_id=user_id)
     else:
-        await revoke_all_user_tokens(int(user["id"]))
+        await revoke_all_user_tokens(user_id)
     await asyncio.to_thread(log_activity, "api_logout", "user", user["id"], f"API logout {user['username']}")
     await asyncio.to_thread(
         audit_event, "api_logout", "user", user["id"], source="api", after={"username": user["username"]}

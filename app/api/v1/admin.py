@@ -61,4 +61,4 @@ async def api_unlock_user(user_id: int, request: Request):
         raise HTTPException(404, "Utilisateur non trouvé")
     unlocked = await unlock_user_account(user_id)
     audit_event("account_unlock", "user", user_id, after={"username": user["username"]})
-    return api_success({"unlocked": unlocked, "user_id": user_id})
+    return json_response(api_success({"unlocked": unlocked, "user_id": user_id}))

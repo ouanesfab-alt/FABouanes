@@ -23,7 +23,14 @@ def serializer() -> URLSafeTimedSerializer:
 
 
 def create_access_token(user) -> str:
-    return serializer().dumps({"sub": int(user["id"]), "role": user["role"], "username": user["username"]})
+    return serializer().dumps(
+        {
+            "sub": int(user["id"]),
+            "role": user["role"],
+            "username": user["username"],
+            "tv": int(user.get("token_version", 1) or 1),
+        }
+    )
 
 
 def refresh_token_hash(token: str) -> str:
@@ -61,11 +68,30 @@ def decode_access_token(raw_token: str) -> dict[str, Any]:
         raise HTTPException(
             status_code=401, detail={"code": "access_token_invalid", "message": "Jeton d'acces invalide."}
         ) from exc
+    try:
+        user_id = int(payload.get("sub"))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=401, detail={"code": "access_token_invalid", "message": "Jeton d'acces invalide."}
+        ) from exc
+
     from app.core.database import query_db
 
-    user = query_db("SELECT * FROM users WHERE id = %s", (int(payload.get("sub", 0) or 0),), one=True)
+    user = query_db("SELECT * FROM users WHERE id = %s", (user_id,), one=True)
     if not user or not int(user.get("is_active", 1) or 0):
         raise HTTPException(status_code=401, detail={"code": "unauthorized", "message": "Utilisateur indisponible."})
+    if "tv" in payload:
+        current_tv = int(user.get("token_version", 1) or 1)
+        try:
+            token_tv = int(payload["tv"])
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=401, detail={"code": "access_token_invalid", "message": "Jeton d'acces invalide."}
+            ) from exc
+        if token_tv != current_tv:
+            raise HTTPException(
+                status_code=401, detail={"code": "access_token_revoked", "message": "Jeton d'acces revoque."}
+            )
     return user
 
 
@@ -101,14 +127,21 @@ def require_api_user(request: Request, permission: str | None = None) -> dict[st
         )
         api_error("forbidden", "Permission refusee.", status.HTTP_403_FORBIDDEN, {"permission": permission})
     request.state.user = user
+    request.state.api_auth_verified = True
     return user
 
 
-async def revoke_refresh_token(raw_token: str) -> None:
-    await execute_db_async(
-        "UPDATE api_refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE token_hash = %s AND revoked_at IS NULL",
-        (refresh_token_hash(raw_token),),
-    )
+async def revoke_refresh_token(raw_token: str, user_id: int | None = None) -> None:
+    if user_id is not None:
+        await execute_db_async(
+            "UPDATE api_refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE token_hash = %s AND user_id = %s AND revoked_at IS NULL",
+            (refresh_token_hash(raw_token), int(user_id)),
+        )
+    else:
+        await execute_db_async(
+            "UPDATE api_refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE token_hash = %s AND revoked_at IS NULL",
+            (refresh_token_hash(raw_token),),
+        )
 
 
 async def revoke_all_user_tokens(user_id: int) -> None:

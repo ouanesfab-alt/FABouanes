@@ -115,7 +115,10 @@ class PaymentFormSchema(BaseModel):
 
             p_type = data.get("payment_type")
             if p_type:
-                data["payment_type"] = p_type.strip()
+                cleaned_type = str(p_type).strip().lower()
+                if cleaned_type not in {"versement", "avance"}:
+                    raise ValueError("Type de paiement invalide (attendu : versement ou avance).")
+                data["payment_type"] = cleaned_type
             else:
                 data["payment_type"] = "versement"
 

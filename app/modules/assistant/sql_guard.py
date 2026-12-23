@@ -263,9 +263,7 @@ def _contains_disallowed_readonly_table(statement: Any) -> str | None:
         if table_name in PROTECTED_TABLE_NAMES or table_parts & PROTECTED_SCHEMA_NAMES:
             return table_name
         if table_name not in ALLOWED_READONLY_TABLES:
-            # Reject system/pg_ tables unconditionally; allow only explicit business tables
-            if table_name.startswith("pg_") or table_name.startswith("sql_"):
-                return table_name
+            return table_name
     return None
 
 

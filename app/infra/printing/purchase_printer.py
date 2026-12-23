@@ -65,11 +65,13 @@ async def _build_purchase_payload_impl(
                    ELSE rm.unit
                END AS base_unit,
                CASE
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%'
+                        OR lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('qt', 'quintal', 'tonne', 'tonnes', 't') THEN 'kg'
                    WHEN p.finished_product_id IS NOT NULL THEN COALESCE(p.unit, fp.default_unit, 'kg')
                    ELSE COALESCE(p.unit, rm.unit, 'kg')
                END AS display_unit,
                CASE
-                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%' THEN p.quantity * COALESCE(NULLIF(substring(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg') FROM '([0-9]+(?:\\.[0-9]+)?)'), '')::numeric, 50)
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%' THEN p.quantity * COALESCE(NULLIF(NULLIF(substring(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg') FROM '([0-9]+(?:\\.[0-9]+)?)'), '')::numeric, 0), 50)
                    WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('qt', 'quintal') THEN p.quantity * 100
                    WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('tonne', 'tonnes', 't') THEN p.quantity * 1000
                    ELSE p.quantity
@@ -160,11 +162,13 @@ async def _build_purchase_document_payload_impl(
                    ELSE rm.unit
                END AS base_unit,
                CASE
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%'
+                        OR lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('qt', 'quintal', 'tonne', 'tonnes', 't') THEN 'kg'
                    WHEN p.finished_product_id IS NOT NULL THEN COALESCE(p.unit, fp.default_unit, 'kg')
                    ELSE COALESCE(p.unit, rm.unit, 'kg')
                END AS display_unit,
                CASE
-                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%' THEN p.quantity * COALESCE(NULLIF(substring(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg') FROM '([0-9]+(?:\\.[0-9]+)?)'), '')::numeric, 50)
+                   WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) LIKE 'sac%' THEN p.quantity * COALESCE(NULLIF(NULLIF(substring(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg') FROM '([0-9]+(?:\\.[0-9]+)?)'), '')::numeric, 0), 50)
                    WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('qt', 'quintal') THEN p.quantity * 100
                    WHEN lower(COALESCE(p.unit, fp.default_unit, rm.unit, 'kg')) IN ('tonne', 'tonnes', 't') THEN p.quantity * 1000
                    ELSE p.quantity

@@ -54,15 +54,18 @@
         </div>
         <div class="span-4">
           <label for="stockInput" class="form-label mb-1">Stock</label>
-          <input name="stock_qty" id="stockInput" type="text" inputmode="decimal" class="form-control" value="{{ product.stock_qty|round|int if product.stock_qty is not none else '0' }}">
+          {% set _stock = (product.stock_qty|string) if product.stock_qty is not none else '0' %}
+          <input name="stock_qty" id="stockInput" type="text" inputmode="decimal" class="form-control" value="{{ (_stock.rstrip('0').rstrip('.') or '0') if '.' in _stock else _stock }}">
         </div>
         <div class="span-4">
           <label for="salePriceKg" class="form-label mb-1">Prix de vente par kg</label>
-          <input id="salePriceKg" name="sale_price" type="text" inputmode="decimal" class="form-control" value="{{ product.sale_price|round|int if product.sale_price is not none else '0' }}">
+          {% set _price = (product.sale_price|string) if product.sale_price is not none else '0' %}
+          <input id="salePriceKg" name="sale_price" type="text" inputmode="decimal" class="form-control" value="{{ (_price.rstrip('0').rstrip('.') or '0') if '.' in _price else _price }}">
         </div>
         <div class="span-12">
           <label for="avgCostKg" class="form-label mb-1">Prix de production / coût moyen par kg</label>
-          <input id="avgCostKg" name="avg_cost" type="text" inputmode="decimal" class="form-control" value="{{ product.avg_cost|round|int if product.avg_cost is not none else '0' }}">
+          {% set _cost = (product.avg_cost|string) if product.avg_cost is not none else '0' %}
+          <input id="avgCostKg" name="avg_cost" type="text" inputmode="decimal" class="form-control" value="{{ (_cost.rstrip('0').rstrip('.') or '0') if '.' in _cost else _cost }}">
         </div>
         <div class="span-12">
           <div class="product-edit-note list-num">

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from app.core.audit import list_audit_logs
 from app.core.database import db_manager
 from app.core.permissions import (
     PERMISSION_AUDIT_READ,
+    PERMISSION_BACKUP_RESTORE,
     PERMISSION_SETTINGS_MANAGE,
     PERMISSION_USERS_MANAGE,
     has_permission,
@@ -27,6 +29,7 @@ from app.infra.storage import (
     list_restore_backups,
     resolve_backup_path,
     restore_database_from,
+    validate_pg_dump_binary_path,
 )
 from app.modules.assistant.schema_context import get_encryption_key
 from app.modules.users.repository import list_users
@@ -220,7 +223,7 @@ async def api_verify_backup(request: Request):
 
 @router.post("/backups/upload-restore")
 async def api_upload_and_restore_backup(request: Request, file: UploadFile = File(...)):
-    enforce_permission(request, PERMISSION_SETTINGS_MANAGE)
+    enforce_permission(request, PERMISSION_BACKUP_RESTORE)
     if not file.filename:
         return {"ok": False, "message": "Fichier manquant."}
 
@@ -270,7 +273,7 @@ async def api_trigger_backup(request: Request, db: AsyncSession = Depends(get_as
 
 @router.put("/backups/restore")
 async def api_restore_backup(request: Request):
-    enforce_permission(request, PERMISSION_SETTINGS_MANAGE)
+    enforce_permission(request, PERMISSION_BACKUP_RESTORE)
     try:
         data = await request.json()
     except Exception as exc:
@@ -294,7 +297,58 @@ async def api_save_backup_settings(request: Request, db: AsyncSession = Depends(
         logger.warning("api_save_backup_settings invalid JSON: %s", exc)
         raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
 
-    return await save_backup_settings_from_form(data, db=db)
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.")
+
+    validated = dict(data)
+
+    for ret_key, default_val in (("backup_local_retention", 30), ("backup_event_retention", 100)):
+        raw_ret = data.get(ret_key, default_val)
+        if isinstance(raw_ret, bool) or raw_ret is None or str(raw_ret).strip() == "":
+            raise HTTPException(status_code=400, detail=f"La valeur de {ret_key} doit être un entier positif.")
+        try:
+            ret_int = int(raw_ret)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=f"La valeur de {ret_key} doit être un entier positif.") from exc
+        if ret_int <= 0:
+            raise HTTPException(status_code=400, detail=f"La valeur de {ret_key} doit être un entier strictement positif.")
+        validated[ret_key] = ret_int
+
+    snapshot_time = str(data.get("backup_snapshot_time", "02:00") or "").strip()
+    if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", snapshot_time):
+        raise HTTPException(status_code=400, detail="backup_snapshot_time doit être au format HH:MM (00:00 à 23:59).")
+    validated["backup_snapshot_time"] = snapshot_time
+
+    pg_dump_path = str(data.get("pg_dump_path") or "").strip()
+    if pg_dump_path:
+        try:
+            validated["pg_dump_path"] = validate_pg_dump_binary_path(pg_dump_path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    else:
+        validated["pg_dump_path"] = ""
+
+    gdrive_dir = str(data.get("gdrive_backup_dir") or "").strip()
+    if gdrive_dir:
+        if "\x00" in gdrive_dir:
+            raise HTTPException(status_code=400, detail="Chemin gdrive_backup_dir invalide.")
+        gdrive_path = Path(gdrive_dir)
+        if ".." in gdrive_path.parts or not gdrive_path.is_absolute():
+            raise HTTPException(
+                status_code=400,
+                detail="gdrive_backup_dir doit être un chemin absolu sans traversal ('..').",
+            )
+        resolved_gdrive = gdrive_path.resolve(strict=False)
+        if resolved_gdrive == resolved_gdrive.parent:
+            raise HTTPException(
+                status_code=400,
+                detail="gdrive_backup_dir ne peut pas pointer vers la racine du système de fichiers.",
+            )
+        validated["gdrive_backup_dir"] = str(gdrive_path)
+    else:
+        validated["gdrive_backup_dir"] = ""
+
+    return await save_backup_settings_from_form(validated, db=db)
 
 
 # ==========================================

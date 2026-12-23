@@ -214,8 +214,11 @@ async def replay_dead_letter_events_task(ctx: dict[str, Any]) -> int:
     events_replayed = 0
     try:
         async with get_async_sessionmaker()() as session:
+            from app.core.database import is_sqlite
+
+            lock_clause = "" if is_sqlite() else " FOR UPDATE SKIP LOCKED"
             cur = await session.execute(
-                sa_text("SELECT id, event_type, payload FROM dead_letter_events ORDER BY id ASC")
+                sa_text(f"SELECT id, event_type, payload FROM dead_letter_events ORDER BY id ASC{lock_clause}")
             )
             rows = cur.mappings().all()
 
@@ -295,9 +298,10 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
         emb = await get_embedding(text, api_key)
         if emb:
             emb_val = f"[{','.join(str(x) for x in emb)}]" if has_vector else json.dumps(emb)
+            emb_expr = "CAST(:embedding AS vector)" if has_vector else ":embedding"
             await execute_sql_async(
-                "INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
-                "VALUES ('raw', :item_id, :text_content, :embedding) ON CONFLICT DO NOTHING",
+                f"INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
+                f"VALUES ('raw', :item_id, :text_content, {emb_expr}) ON CONFLICT DO NOTHING",
                 {"item_id": item_id, "text_content": text, "embedding": emb_val},
             )
             processed += 1
@@ -321,9 +325,10 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
         emb = await get_embedding(text, api_key)
         if emb:
             emb_val = f"[{','.join(str(x) for x in emb)}]" if has_vector else json.dumps(emb)
+            emb_expr = "CAST(:embedding AS vector)" if has_vector else ":embedding"
             await execute_sql_async(
-                "INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
-                "VALUES ('finished', :item_id, :text_content, :embedding) ON CONFLICT DO NOTHING",
+                f"INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
+                f"VALUES ('finished', :item_id, :text_content, {emb_expr}) ON CONFLICT DO NOTHING",
                 {"item_id": item_id, "text_content": text, "embedding": emb_val},
             )
             processed += 1
@@ -353,9 +358,10 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
         emb = await get_embedding(text, api_key)
         if emb:
             emb_val = f"[{','.join(str(x) for x in emb)}]" if has_vector else json.dumps(emb)
+            emb_expr = "CAST(:embedding AS vector)" if has_vector else ":embedding"
             await execute_sql_async(
-                "INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
-                "VALUES ('manual', :item_id, :text_content, :embedding) ON CONFLICT DO NOTHING",
+                f"INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
+                f"VALUES ('manual', :item_id, :text_content, {emb_expr}) ON CONFLICT DO NOTHING",
                 {"item_id": m_id, "text_content": text, "embedding": emb_val},
             )
             processed += 1
@@ -747,7 +753,21 @@ def _worker_poll_loop():
                             listen_conn.commit()
                         except Exception:
                             logger.debug("LISTEN connection commit failed, will reconnect")
+                            try:
+                                if listen_conn is not None:
+                                    listen_conn.close()
+                            except Exception:
+                                pass
+                            listen_conn = None
+                            listen_fileno = None
+                            time.sleep(1.0)
                 except (OSError, ValueError):
+                    try:
+                        if listen_conn is not None:
+                            listen_conn.close()
+                    except Exception:
+                        pass
+                    listen_conn = None
                     listen_fileno = None
                     time.sleep(5.0)
             else:

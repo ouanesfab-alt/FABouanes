@@ -267,9 +267,8 @@ async def verify_csrf_token(request: Request):
         return
     if request.url.path.startswith("/api/v1/"):
         return
-    # Skip CSRF for Bearer token / API Key authenticated requests
-    auth_header = request.headers.get("Authorization", "")
-    if auth_header.startswith("Bearer ") or request.headers.get("X-API-Key"):
+    # Skip CSRF only when Bearer/API-Key authentication has actually been verified
+    if getattr(request.state, "api_auth_verified", False):
         return
 
     expected = ensure_csrf_token(request)

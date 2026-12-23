@@ -61,7 +61,7 @@ async def login_submit(request: Request):
         )
         return response
     flash(request, result["message"], "danger")
-    status_code = 429 if result.get("status") == 429 else 200
+    status_code = result.get("status") if result.get("status") in (423, 429) else 200
     return templates.TemplateResponse("login.html", template_context(request), status_code=status_code)
 
 

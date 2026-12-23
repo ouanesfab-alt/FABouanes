@@ -381,8 +381,8 @@ class ReportsRepository:
     @staticmethod
     def _qty_in_kg_expr(unit_col, qty_col):
         unit_lower = func.lower(func.coalesce(unit_col, "kg"))
-        extracted_num = func.nullif(func.regexp_replace(func.coalesce(unit_col, ""), "[^0-9.]", "", "g"), "")
-        sac_multiplier = cast(func.coalesce(extracted_num, "50"), Numeric)
+        extracted_num = func.nullif(func.substring(func.coalesce(unit_col, ""), r"([0-9]+(?:\.[0-9]+)?)"), "")
+        sac_multiplier = func.coalesce(func.nullif(cast(extracted_num, Numeric), 0), 50)
         return case(
             (unit_lower.like("sac%"), qty_col * sac_multiplier),
             (unit_lower.in_(["qt", "quintal"]), qty_col * 100),

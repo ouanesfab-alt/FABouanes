@@ -69,9 +69,15 @@ async def handle_production(
             if not recipe_items:
                 return {"error": "La recette sélectionnée ne contient aucune matière première."}
 
+            base_output_qty = getattr(db_recipe, "base_output_qty", None)
+            if base_output_qty is not None and Decimal(str(base_output_qty)) > Decimal("0"):
+                scale_factor = quantity_dec / Decimal(str(base_output_qty))
+            else:
+                scale_factor = Decimal("1")
+
             needed_stock: dict[int, Decimal] = defaultdict(lambda: Decimal("0"))
             for item in recipe_items:
-                needed_stock[item.raw_material_id] += Decimal(str(item.quantity or 0)) * quantity_dec
+                needed_stock[item.raw_material_id] += Decimal(str(item.quantity or 0)) * scale_factor
 
             materials_cache = {}
             for raw_id in sorted(needed_stock.keys()):
@@ -95,7 +101,7 @@ async def handle_production(
 
             for item in recipe_items:
                 material = materials_cache[item.raw_material_id]
-                req_qty = Decimal(str(item.quantity or 0)) * quantity_dec
+                req_qty = Decimal(str(item.quantity or 0)) * scale_factor
                 unit_cost_dec = Decimal(str(material.avg_cost or 0))
                 line_cost = req_qty * unit_cost_dec
                 recipe_lines.append(

@@ -130,6 +130,7 @@ class SCFService:
         total_ventes_prod: Decimal | float,
         total_ventes_raw: Decimal | float,
         solde_fournisseurs: Decimal | float = _ZERO,
+        include_counterpart: bool = False,
     ) -> List[Dict[str, Any]]:
         d_raw = _to_dec(val_stock_raw)
         d_fin = _to_dec(val_stock_fin)
@@ -167,6 +168,20 @@ class SCFService:
             {"code": "707", "label": "Ventes de matières / marchandises", "debit": _ZERO, "credit": d_vr},
         ]
 
+        if include_counterpart:
+            total_debit = sum((acc["debit"] for acc in accounts), _ZERO)
+            total_credit = sum((acc["credit"] for acc in accounts), _ZERO)
+            ecart = (total_debit - total_credit).quantize(_CENT, rounding=ROUND_HALF_UP)
+            if ecart != _ZERO:
+                accounts.append(
+                    {
+                        "code": "101",
+                        "label": "Capital social / Contrepartie d'ouverture synthétique",
+                        "debit": abs(ecart) if ecart < _ZERO else _ZERO,
+                        "credit": ecart if ecart > _ZERO else _ZERO,
+                    }
+                )
+
         # Calcul des soldes débiteurs et créditeurs en Decimal
         for acc in accounts:
             net = (acc["debit"] - acc["credit"]).quantize(_CENT, rounding=ROUND_HALF_UP)
@@ -176,7 +191,9 @@ class SCFService:
         return accounts
 
     @staticmethod
-    async def _get_balance_generale_orm(session: AsyncSession) -> List[Dict[str, Any]]:
+    async def _get_balance_generale_orm(
+        session: AsyncSession, include_counterpart: bool = False
+    ) -> List[Dict[str, Any]]:
         """Calcule la balance générale via requêtes typées SQLAlchemy 2.0 Asynchrones."""
         # 1. Ventilation des Ventes (Compte 700 / 707)
         ventes_prod_res = await session.execute(select(func.coalesce(func.sum(Sale.total), 0)))
@@ -243,18 +260,19 @@ class SCFService:
             total_ventes_prod=total_ventes_prod,
             total_ventes_raw=total_ventes_raw,
             solde_fournisseurs=solde_fournisseurs,
+            include_counterpart=include_counterpart,
         )
 
     @staticmethod
-    def _get_balance_generale_raw() -> List[Dict[str, Any]]:
+    def _get_balance_generale_raw(include_counterpart: bool = False) -> List[Dict[str, Any]]:
         """Fallback via requêtes SQL brutes compatibles avec query_db."""
         sales_row = query_db("SELECT COALESCE(SUM(total), 0) as total FROM sales", one=True)
         raw_sales_row = query_db("SELECT COALESCE(SUM(total), 0) as total FROM raw_sales", one=True)
-        total_ventes_prod = _safe_float(sales_row["total"]) if sales_row else 0.0
-        total_ventes_raw = _safe_float(raw_sales_row["total"]) if raw_sales_row else 0.0
+        total_ventes_prod = _safe_float(sales_row["total"]) if sales_row else _ZERO
+        total_ventes_raw = _safe_float(raw_sales_row["total"]) if raw_sales_row else _ZERO
 
         purchases_row = query_db("SELECT COALESCE(SUM(total), 0) as total FROM purchases", one=True)
-        total_achats = _safe_float(purchases_row["total"]) if purchases_row else 0.0
+        total_achats = _safe_float(purchases_row["total"]) if purchases_row else _ZERO
 
         payments_row = query_db("SELECT COALESCE(SUM(amount), 0) as total FROM payments", one=True)
         cash_sales_row = query_db("SELECT COALESCE(SUM(amount_paid), 0) as total FROM sales WHERE sale_type = 'cash'", one=True)
@@ -262,24 +280,24 @@ class SCFService:
         expenses_row = query_db("SELECT COALESCE(SUM(amount), 0) as total FROM expenses", one=True)
         sp_row = query_db("SELECT COALESCE(SUM(amount), 0) as total FROM supplier_payments", one=True)
         total_encaisse = (
-            (_safe_float(payments_row["total"]) if payments_row else 0.0)
-            + (_safe_float(cash_sales_row["total"]) if cash_sales_row else 0.0)
-            + (_safe_float(cash_raw_row["total"]) if cash_raw_row else 0.0)
+            (_safe_float(payments_row["total"]) if payments_row else _ZERO)
+            + (_safe_float(cash_sales_row["total"]) if cash_sales_row else _ZERO)
+            + (_safe_float(cash_raw_row["total"]) if cash_raw_row else _ZERO)
         )
-        total_depenses = _safe_float(expenses_row["total"]) if expenses_row else 0.0
-        total_sp = _safe_float(sp_row["total"]) if sp_row else 0.0
+        total_depenses = _safe_float(expenses_row["total"]) if expenses_row else _ZERO
+        total_sp = _safe_float(sp_row["total"]) if sp_row else _ZERO
         solde_caisse = total_encaisse - total_depenses - total_sp
         solde_fournisseurs = total_achats - total_sp
 
         clients_row = query_db("SELECT COALESCE(SUM(current_debt), 0) as total_debt FROM clients_with_stats", one=True)
-        solde_clients = _safe_float(clients_row["total_debt"]) if clients_row else 0.0
+        solde_clients = _safe_float(clients_row["total_debt"]) if clients_row else _ZERO
 
         raw_stock_row = query_db("SELECT COALESCE(SUM(stock_qty * avg_cost), 0) as val FROM raw_materials", one=True)
         fin_stock_row = query_db(
             "SELECT COALESCE(SUM(stock_qty * avg_cost), 0) as val FROM finished_products", one=True
         )
-        val_stock_raw = _safe_float(raw_stock_row["val"]) if raw_stock_row else 0.0
-        val_stock_fin = _safe_float(fin_stock_row["val"]) if fin_stock_row else 0.0
+        val_stock_raw = _safe_float(raw_stock_row["val"]) if raw_stock_row else _ZERO
+        val_stock_fin = _safe_float(fin_stock_row["val"]) if fin_stock_row else _ZERO
 
         return SCFService._build_balance_accounts(
             val_stock_raw=val_stock_raw,
@@ -291,31 +309,35 @@ class SCFService:
             total_ventes_prod=total_ventes_prod,
             total_ventes_raw=total_ventes_raw,
             solde_fournisseurs=solde_fournisseurs,
+            include_counterpart=include_counterpart,
         )
 
     @staticmethod
-    async def get_balance_generale(db: AsyncSession | None = None) -> List[Dict[str, Any]]:
+    async def get_balance_generale(
+        db: AsyncSession | None = None,
+        include_counterpart: bool = False,
+    ) -> List[Dict[str, Any]]:
         """
         Calcule la Balance Générale (Comptes 1 à 7) avec débits, crédits et soldes débiteurs/créditeurs.
         Si une session AsyncSession est fournie ou accessible, exécute des requêtes ORM Async typées.
         """
         if db is not None:
-            return await SCFService._get_balance_generale_orm(db)
+            return await SCFService._get_balance_generale_orm(db, include_counterpart=include_counterpart)
 
         # Si query_db est patché (ex. dans des tests unitaires mockés), utiliser le fallback
         try:
             from unittest.mock import Mock
 
             if isinstance(query_db, Mock) or getattr(query_db, "side_effect", None) is not None:
-                return SCFService._get_balance_generale_raw()
+                return SCFService._get_balance_generale_raw(include_counterpart=include_counterpart)
         except Exception as exc:
             logger.debug("SCF mock detection skipped: %s", exc)
 
         try:
             async with get_async_sessionmaker()() as session:
-                return await SCFService._get_balance_generale_orm(session)
+                return await SCFService._get_balance_generale_orm(session, include_counterpart=include_counterpart)
         except Exception:
-            return SCFService._get_balance_generale_raw()
+            return SCFService._get_balance_generale_raw(include_counterpart=include_counterpart)
 
     @staticmethod
     async def get_tcr(

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
-from sqlalchemy import case, func, literal_column, select, table, union_all
+from sqlalchemy import case, column, func, literal_column, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import api_error, api_success, require_api_user
@@ -19,7 +19,7 @@ from app.api.v1._common import (
 )
 from app.modules.admin.activity_service import log_activity
 from app.core.async_db import get_async_session
-from app.core.audit import audit_event
+from app.core.audit import _csv_safe, audit_event
 from app.infra.perf_cache import invalidate_cache_domains
 from app.core.models import Client, ClientHistory, Payment, RawSale, Sale, Supplier
 from app.core.permissions import (
@@ -84,27 +84,32 @@ async def export_clients_csv(request: Request, db: AsyncSession = Depends(get_as
     from datetime import date
 
     async def _build_export():
-        sub_sales = select(func.max(Sale.sale_date).label("d")).where(Sale.client_id == Client.id)
-        sub_raw_sales = select(func.max(RawSale.sale_date).label("d")).where(RawSale.client_id == Client.id)
-        union_sales = union_all(sub_sales, sub_raw_sales).subquery()
-        derniere_vente_expr = select(func.max(union_sales.c.d)).scalar_subquery()
+        c_id = literal_column("c.id")
+        sub_sales = select(func.max(Sale.sale_date)).where(Sale.client_id == c_id).scalar_subquery()
+        sub_raw_sales = select(func.max(RawSale.sale_date)).where(RawSale.client_id == c_id).scalar_subquery()
+        derniere_vente_expr = case(
+            (sub_sales.is_(None), sub_raw_sales),
+            (sub_raw_sales.is_(None), sub_sales),
+            (sub_sales >= sub_raw_sales, sub_sales),
+            else_=sub_raw_sales,
+        )
 
         dernier_paiement_expr = (
-            select(func.max(Payment.payment_date)).where(Payment.client_id == Client.id).scalar_subquery()
+            select(func.max(Payment.payment_date)).where(Payment.client_id == c_id).scalar_subquery()
         )
 
         stmt = (
             select(
-                literal_column("id"),
-                literal_column("name"),
-                literal_column("current_balance").label("balance"),
-                literal_column("total_sales").label("total_achats"),
-                literal_column("total_payments").label("total_verses"),
+                literal_column("c.id").label("id"),
+                literal_column("c.name").label("name"),
+                literal_column("c.current_balance").label("balance"),
+                literal_column("c.total_sales").label("total_achats"),
+                (column("total_versements") + column("total_avances")).label("total_verses"),
                 derniere_vente_expr.label("derniere_vente"),
                 dernier_paiement_expr.label("dernier_paiement"),
             )
             .select_from(table("clients_with_stats").alias("c"))
-            .order_by(literal_column("current_balance").desc())
+            .order_by(literal_column("c.current_balance").desc())
         )
 
         res = await db.execute(stmt)
@@ -128,12 +133,12 @@ async def export_clients_csv(request: Request, db: AsyncSession = Depends(get_as
             writer.writerow(
                 {
                     "id": row["id"],
-                    "nom": row["name"],
+                    "nom": _csv_safe(row["name"]),
                     "solde_actuel": row["balance"],
                     "total_achats": row["total_achats"],
                     "total_versements": row["total_verses"],
-                    "derniere_vente": row["derniere_vente"] or "",
-                    "dernier_paiement": row["dernier_paiement"] or "",
+                    "derniere_vente": _csv_safe(str(row["derniere_vente"] or "")),
+                    "dernier_paiement": _csv_safe(str(row["dernier_paiement"] or "")),
                 }
             )
         return buf.getvalue()
@@ -277,11 +282,31 @@ async def import_client_history(
     import os
     import tempfile
 
-    suffix = os.path.splitext(file.filename)[1]
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        content = await file.read()
-        tmp.write(content)
-        temp_path = tmp.name
+    MAX_EXCEL_SIZE = 50 * 1024 * 1024
+    filename = (file.filename or "").strip()
+    suffix = os.path.splitext(filename)[1].lower()
+    if suffix not in {".xlsx", ".xls"}:
+        api_error("bad_request", "Format de fichier non autorisé (seuls .xlsx et .xls sont acceptés).", 400)
+    if file.size is not None and file.size > MAX_EXCEL_SIZE:
+        api_error("bad_request", "Le fichier est trop volumineux (max 50 Mo).", 400)
+
+    temp_path = ""
+    total_bytes = 0
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            temp_path = tmp.name
+            while chunk := await file.read(65536):
+                total_bytes += len(chunk)
+                if total_bytes > MAX_EXCEL_SIZE:
+                    raise HTTPException(400, "Le fichier est trop volumineux (max 50 Mo).")
+                tmp.write(chunk)
+    except HTTPException:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+        raise
 
     try:
         from app.infra.worker import enqueue_background_task
@@ -601,22 +626,43 @@ async def bulk_import_client_history(
         await asyncio.to_thread(Path(zip_path).write_bytes, buf)
 
         try:
+            tmpdir_resolved = Path(tmpdir).resolve()
+            MAX_UNCOMPRESSED_SIZE = 100 * 1024 * 1024
             with zipfile.ZipFile(zip_path, "r") as zf:
-                xlsx_files = [
-                    name for name in zf.namelist() if name.lower().endswith(".xlsx") and not name.startswith("__MACOSX")
-                ]
-                if not xlsx_files:
+                infos = zf.infolist()
+                total_uncompressed = 0
+                xlsx_infos = []
+                for zinfo in infos:
+                    name = zinfo.filename
+                    win_path = PureWindowsPath(name)
+                    if (
+                        name.startswith(("/", "\\"))
+                        or win_path.is_absolute()
+                        or bool(win_path.drive)
+                        or ".." in win_path.parts
+                        or ".." in Path(name).parts
+                        or ((zinfo.external_attr >> 16) & 0o170000) == 0o120000
+                    ):
+                        raise HTTPException(400, "Chemin de fichier invalide dans l'archive ZIP")
+                    total_uncompressed += max(int(zinfo.file_size or 0), 0)
+                    if total_uncompressed > MAX_UNCOMPRESSED_SIZE:
+                        raise HTTPException(400, "Archive ZIP trop volumineuse après décompression (max 100 Mo)")
+                    if name.lower().endswith(".xlsx") and not name.startswith("__MACOSX"):
+                        xlsx_infos.append(zinfo)
+
+                if not xlsx_infos:
                     raise HTTPException(400, "Aucun fichier .xlsx trouvé dans le ZIP")
 
-                for xlsx_name in xlsx_files:
-                    extracted = os.path.join(tmpdir, xlsx_name)
-                    zf.extract(xlsx_name, tmpdir)
+                for zinfo in xlsx_infos:
+                    extracted = Path(zf.extract(zinfo, tmpdir)).resolve()
+                    if not extracted.is_relative_to(tmpdir_resolved):
+                        raise HTTPException(400, "Chemin de fichier invalide dans l'archive ZIP")
                     try:
                         service = ClientService(db)
-                        rapport = await service.import_client_history_from_excel(extracted, None, True)
+                        rapport = await service.import_client_history_from_excel(str(extracted), None, True)
                         results.append(rapport)
                     except Exception as e:
-                        errors.append({"fichier": xlsx_name, "erreur": str(e)})
+                        errors.append({"fichier": zinfo.filename, "erreur": str(e)})
         except zipfile.BadZipFile as exc:
             raise HTTPException(400, "Fichier ZIP invalide ou corrompu") from exc
 

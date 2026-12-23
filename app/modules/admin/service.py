@@ -16,7 +16,8 @@ from app.core.database import db_manager as helper_db_manager
 from app.infra.perf_cache import async_cached_result, invalidate_cache_domains
 from app.core.security import validate_password_strength
 from app.infra.storage import (
-    backup_database,
+    capture_local_backup_snapshot,
+    clear_backup_needed,
     list_restore_backups,
     mark_backup_needed,
     resolve_backup_path,
@@ -42,6 +43,7 @@ from app.modules.admin.activity_service import (
 from app.modules.users.service import validate_new_user_payload
 from app.modules.admin.backup_service import (
     enqueue_backup_snapshot,
+    enqueue_backup_upload,
     get_backup_settings,
     list_backup_jobs,
     save_backup_configuration,
@@ -84,7 +86,7 @@ async def update_user_account(
         if not ok:
             return {"ok": False, "message": password_msg}
     before = dict(user)
-    # Prevent deactivating or demoting the last active admin
+    # Prevent deactivating or demoting the last active admin (fail-closed)
     if before.get("role") == "admin" and (str(role).lower() != "admin" or not bool(is_active)):
         try:
             all_users = await list_users(db=db)
@@ -95,24 +97,30 @@ async def update_user_account(
             if not other_admins:
                 return {"ok": False, "message": "Impossible de désactiver ou rétrograder le dernier administrateur actif."}
         except Exception as exc:
-            logger.debug("Last-admin guard skipped: %s", exc)
+            logger.error("Last-admin guard failed closed on update_user_account: %s", exc)
+            return {
+                "ok": False,
+                "message": "Impossible de vérifier les administrateurs actifs. Modification annulée par sécurité.",
+            }
     await update_user_role_and_status(user_id, role, bool(is_active), db=db)
     if password_changed or not bool(is_active) or str(role).lower() != str(before.get("role", "")).lower():
         # Revoke all mobile refresh tokens & bump token_version on security-sensitive account updates
         try:
             from sqlalchemy import text as _sa_text
 
-            if db is not None:
-                await db.execute(
+            from app.core.uow import unit_of_work
+
+            async with unit_of_work(db) as session:
+                await session.execute(
                     _sa_text("DELETE FROM api_refresh_tokens WHERE user_id = :uid"),
                     {"uid": int(user_id)},
                 )
-                await db.execute(
+                await session.execute(
                     _sa_text("UPDATE users SET token_version = COALESCE(token_version, 1) + 1 WHERE id = :uid"),
                     {"uid": int(user_id)},
                 )
         except Exception as exc:
-            logger.debug("Could not revoke tokens on update_user_account: %s", exc)
+            logger.warning("Could not revoke tokens on update_user_account: %s", exc)
     if password_changed:
         await update_password(user_id, generate_password_hash(password), False, db=db)
         if str(user["username"]) == DEFAULT_ADMIN_USERNAME:
@@ -143,6 +151,21 @@ async def delete_user_account(user_id: int, db: AsyncSession | None = None):
 
     if str(user["username"]) == DEFAULT_ADMIN_USERNAME:
         return {"ok": False, "message": "Le compte administrateur par défaut ne peut pas être supprimé."}
+    if user.get("role") == "admin" and user.get("is_active"):
+        try:
+            all_users = await list_users(db=db)
+            other_admins = [
+                u for u in all_users
+                if u.get("role") == "admin" and u.get("is_active") and int(u.get("id", 0)) != int(user_id)
+            ]
+            if not other_admins:
+                return {"ok": False, "message": "Impossible de supprimer le dernier administrateur actif."}
+        except Exception as exc:
+            logger.error("Last-admin guard failed closed on delete_user_account: %s", exc)
+            return {
+                "ok": False,
+                "message": "Impossible de vérifier les administrateurs actifs. Suppression annulée par sécurité.",
+            }
     try:
         before = dict(user)
         # Tenter la suppression dans le repository
@@ -198,7 +221,12 @@ async def restore_backup_by_value(backup_value: str):
     if backup_path is None or not backup_path.exists():
         return {"ok": False, "message": "Sauvegarde introuvable."}
     try:
-        await asyncio.to_thread(backup_database, "before_restore", backup_type="manual")
+        safety_path = await asyncio.to_thread(capture_local_backup_snapshot, "before_restore")
+        try:
+            await enqueue_backup_upload("before_restore", "manual", safety_path)
+            clear_backup_needed()
+        except Exception as enqueue_exc:
+            logger.warning("Could not enqueue before_restore backup upload: %s", enqueue_exc)
         await asyncio.to_thread(restore_database_from, str(backup_path))
     except Exception as exc:
         audit_event(

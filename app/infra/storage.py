@@ -37,6 +37,7 @@ BACKUP_SUFFIX = ".sql.gz.enc"
 
 
 _ENCRYPTION_KEY_CACHE: dict[str, bytes] = {}
+_BACKGROUND_BACKUP_TASKS: set[asyncio.Task[object]] = set()
 
 
 def _get_encryption_key() -> bytes:
@@ -249,6 +250,8 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
             username,
             "-F",
             "p",  # format texte (plain SQL)
+            "--clean",
+            "--if-exists",
             "--inserts",
             "--column-inserts",
             "--no-owner",
@@ -361,7 +364,6 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
                 tmp_sql2 = Path(tmp_f.name)
                 tmp_f.write("-- FABOuanes Fallback SQL Dump (pg8000)\n")
                 tmp_f.write(f"-- Created at: {datetime.now().isoformat()}\n\n")
-                tmp_f.write("BEGIN;\n")
                 tmp_f.write("SET CONSTRAINTS ALL DEFERRED;\n\n")
 
                 from app.core.database import validate_identifier
@@ -421,8 +423,6 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
                         tmp_f.write(f'INSERT INTO "{table}" ({cols_str}) VALUES ({vals_str});\n')
                     tmp_f.write("\n")
 
-                tmp_f.write("COMMIT;\n")
-
         finally:
             conn.close()
 
@@ -465,9 +465,11 @@ def backup_database(reason: str = "manual", backup_type: str = "event") -> Path:
         except RuntimeError:
             loop = None
         if loop is not None and loop.is_running():
-            loop.create_task(
+            task = loop.create_task(
                 enqueue_backup_upload(reason, backup_type, target, requested_by_user_id=requested_by)
             )
+            _BACKGROUND_BACKUP_TASKS.add(task)
+            task.add_done_callback(_BACKGROUND_BACKUP_TASKS.discard)
         else:
             asyncio.run(
                 enqueue_backup_upload(reason, backup_type, target, requested_by_user_id=requested_by)

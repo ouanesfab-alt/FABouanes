@@ -299,17 +299,21 @@ async def _build_dashboard_snapshot(today: str, db: AsyncSession) -> dict:
     }
 
 
+def _qty_in_kg_expr(unit_col, qty_col):
+    unit_lower = func.lower(func.coalesce(unit_col, "kg"))
+    extracted = func.nullif(func.substring(func.coalesce(unit_col, ""), r"([0-9]+(?:\.[0-9]+)?)"), "")
+    sac_multiplier = func.coalesce(func.nullif(extracted.cast(Numeric), 0), 50)
+    return case(
+        (unit_lower.like("sac%"), qty_col * sac_multiplier),
+        (unit_lower.in_(["qt", "quintal"]), qty_col * 100),
+        (unit_lower.in_(["t", "tonne", "tonnes"]), qty_col * 1000),
+        else_=qty_col,
+    )
+
+
 async def _build_stock_materials(cutoff_30d: str, db: AsyncSession) -> list[dict]:
     cutoff_date = date.fromisoformat(cutoff_30d) if isinstance(cutoff_30d, str) else cutoff_30d
-    raw_sale_qty_expr = case(
-        (
-            func.lower(RawSale.unit).like("sac%"),
-            RawSale.quantity
-            * func.coalesce(func.nullif(func.regexp_replace(RawSale.unit, "[^0-9.]", "", "g"), "").cast(Numeric), 50),
-        ),
-        (func.lower(RawSale.unit).in_(["qt", "quintal"]), RawSale.quantity * 100),
-        else_=RawSale.quantity,
-    )
+    raw_sale_qty_expr = _qty_in_kg_expr(RawSale.unit, RawSale.quantity)
 
     raw_sale_sub = select(RawSale.raw_material_id, raw_sale_qty_expr.label("qty")).where(
         RawSale.sale_date >= cutoff_date
@@ -545,23 +549,11 @@ async def _dashboard_cumulative_summary(db: AsyncSession) -> dict[str, Decimal]:
         + func.coalesce(select(func.sum(RawSale.total)).scalar_subquery(), 0)
     ).scalar_subquery()
 
-    raw_sale_cog_expr = (
-        case(
-            (
-                func.lower(RawSale.unit).like("sac%"),
-                RawSale.quantity
-                * func.coalesce(
-                    func.nullif(func.regexp_replace(RawSale.unit, "[^0-9.]", "", "g"), "").cast(Numeric), 50
-                ),
-            ),
-            (func.lower(RawSale.unit).in_(["qt", "quintal"]), RawSale.quantity * 100),
-            else_=RawSale.quantity,
-        )
-        * RawSale.cost_price_snapshot
-    )
+    sale_cog_expr = _qty_in_kg_expr(Sale.unit, Sale.quantity) * Sale.cost_price_snapshot
+    raw_sale_cog_expr = _qty_in_kg_expr(RawSale.unit, RawSale.quantity) * RawSale.cost_price_snapshot
 
     cost_of_goods_sub = select(
-        func.coalesce(select(func.sum(Sale.quantity * Sale.cost_price_snapshot)).scalar_subquery(), 0)
+        func.coalesce(select(func.sum(sale_cog_expr)).scalar_subquery(), 0)
         + func.coalesce(select(func.sum(raw_sale_cog_expr)).scalar_subquery(), 0)
     ).scalar_subquery()
 
@@ -734,7 +726,10 @@ async def _list_recent_operations_impl(
             Purchase.id.label("row_id"),
             Purchase.purchase_date.label("event_date"),
             func.coalesce(Supplier.name, "Sans fournisseur").label("partner_name"),
-            RawMaterial.name.label("item_name"),
+            case(
+                (Purchase.finished_product_id.is_not(None), FinishedProduct.name),
+                else_=RawMaterial.name,
+            ).label("item_name"),
             Purchase.notes,
             Purchase.total.label("amount"),
             literal_column("0").label("balance_due"),
@@ -742,7 +737,8 @@ async def _list_recent_operations_impl(
         )
         .select_from(Purchase)
         .outerjoin(Supplier, Supplier.id == Purchase.supplier_id)
-        .join(RawMaterial, RawMaterial.id == Purchase.raw_material_id)
+        .outerjoin(RawMaterial, RawMaterial.id == Purchase.raw_material_id)
+        .outerjoin(FinishedProduct, FinishedProduct.id == Purchase.finished_product_id)
     )
 
     # productions

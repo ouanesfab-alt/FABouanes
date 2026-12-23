@@ -141,9 +141,8 @@ async def handle_contacts(
                 rows = (
                     await session.execute(
                         text(
-                            """SELECT id, name, phone,
-                                  COALESCE((SELECT SUM(balance_due) FROM sales WHERE client_id = c.id), 0) AS debt
-                           FROM clients c WHERE lower(name) LIKE :q LIMIT 50"""
+                            """SELECT id, name, phone, COALESCE(current_debt, 0) AS debt
+                           FROM clients_with_stats WHERE lower(name) LIKE :q LIMIT 50"""
                         ),
                         {"q": f"%{q.lower()}%"},
                     )
@@ -221,9 +220,18 @@ async def handle_contacts(
             return {"error": f"Erreur de lecture du fichier Excel : {str(e)}"}
 
         imported_count = 0
+        skipped_count = 0
         async with unit_of_work(session_factory=lambda: session_maker) as session:
+            existing_rows = (
+                await session.execute(text("SELECT lower(name) FROM clients"))
+            ).fetchall()
+            seen_names = {str(r[0] or "").strip().lower() for r in existing_rows if r and r[0]}
             service = client_service_pkg.ClientService(session)
             for c_data in parsed_clients:
+                name_key = str(c_data.get("name") or "").strip().lower()
+                if not name_key or name_key in seen_names:
+                    skipped_count += 1
+                    continue
                 try:
                     schema = ClientCreateSchema(
                         name=c_data["name"],
@@ -233,13 +241,14 @@ async def handle_contacts(
                         opening_credit=c_data["opening_credit"],
                     )
                     await service.create_client(schema)
+                    seen_names.add(name_key)
                     imported_count += 1
                 except Exception as e:
                     logger.warning("Échec d'importation du client bulk %s : %s", c_data.get("name"), e)
 
         return {
             "success": True,
-            "message": f"Importation en masse réussie : {imported_count}/{len(parsed_clients)} clients importés avec succès.",
+            "message": f"Importation en masse réussie : {imported_count}/{len(parsed_clients)} clients importés ({skipped_count} doublon(s) ignoré(s)).",
         }
 
     return None

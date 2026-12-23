@@ -58,7 +58,7 @@ class PurchaseService:
         # Fetch suppliers
         stmt = select(Supplier).order_by(Supplier.name)
         res = await self.session.execute(stmt)
-        suppliers = [dict(s._mapping) for s in res.fetchall()]
+        suppliers = [s.model_dump() for s in res.scalars().all()]
         return {"suppliers": suppliers, "raw_materials": raw_choices, "units": unit_choices()}
 
     async def get_purchase_document_context(self, document_id: int) -> dict | None:
@@ -335,7 +335,12 @@ class PurchaseService:
             from app.core.request_state import get_state_value
 
             actor = get_state_value("user")
-            username = actor["username"] if actor else "system"
+            if isinstance(actor, dict) and "username" in actor:
+                username = str(actor["username"])
+            elif hasattr(actor, "username"):
+                username = str(actor.username)
+            else:
+                username = "system"
 
             movement = StockMovement(
                 item_kind=item_kind,
@@ -563,6 +568,8 @@ class PurchaseService:
         purchase_date = schema.purchase_date
         notes = schema.notes
         lines = schema.lines
+        if not lines:
+            raise ValidationError("Le bon d'achat doit contenir au moins une ligne d'article.")
 
         if len(lines) > 1:
             # Promote to multi-line

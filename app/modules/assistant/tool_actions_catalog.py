@@ -146,7 +146,7 @@ async def handle_catalog(
                 raw = (
                     await session.execute(
                         text(
-                            "SELECT id, name, avg_cost, unit, stock_qty FROM raw_materials WHERE lower(name) LIKE :q LIMIT 50"
+                            "SELECT id, name, avg_cost, unit, stock_qty, sale_price FROM raw_materials WHERE lower(name) LIKE :q LIMIT 50"
                         ),
                         {"q": f"%{q.lower()}%"},
                     )
@@ -170,7 +170,7 @@ async def handle_catalog(
                         "id": r[0],
                         "name": r[1],
                         "category": "raw",
-                        "sale_price": 0.0,
+                        "sale_price": float(r[5] or 0) if len(r) > 5 else 0.0,
                         "avg_cost": float(r[2] or 0),
                         "unit": r[3],
                         "stock_qty": float(r[4] or 0),
@@ -201,10 +201,22 @@ async def handle_catalog(
         from app.modules.catalog.schemas import FinishedProductCreateSchema, RawMaterialCreateSchema
         from app.modules.catalog.service import CatalogService
 
+        from sqlmodel import text
+
         imported_count = 0
+        skipped_count = 0
+        target_table = "raw_materials" if is_raw else "finished_products"
         async with unit_of_work(session_factory=lambda: session_maker) as session:
+            existing_rows = (
+                await session.execute(text(f"SELECT lower(name) FROM {target_table}"))
+            ).fetchall()
+            seen_names = {str(r[0] or "").strip().lower() for r in existing_rows if r and r[0]}
             service = CatalogService(session)
             for p_data in parsed_products:
+                name_key = str(p_data.get("name") or "").strip().lower()
+                if not name_key or name_key in seen_names:
+                    skipped_count += 1
+                    continue
                 try:
                     if is_raw:
                         schema = RawMaterialCreateSchema(
@@ -225,6 +237,7 @@ async def handle_catalog(
                             avg_cost=p_data["avg_cost"],
                         )
                         await service.create_finished_product(schema)
+                    seen_names.add(name_key)
                     imported_count += 1
                 except Exception as e:
                     logger.warning("Échec d'importation du produit bulk %s : %s", p_data.get("name"), e)
@@ -232,7 +245,7 @@ async def handle_catalog(
         label = "matières premières" if is_raw else "produits finis"
         return {
             "success": True,
-            "message": f"Importation en masse réussie : {imported_count}/{len(parsed_products)} {label} importés avec succès.",
+            "message": f"Importation en masse réussie : {imported_count}/{len(parsed_products)} {label} importés ({skipped_count} doublon(s) ignoré(s)).",
         }
 
     elif func_name == "get_enum_values":

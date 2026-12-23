@@ -29,7 +29,7 @@ async def test_offline_sync_mutation_id_idempotency_hit():
 
     req.json.side_effect = mock_json
 
-    with patch("app.api.v1.offline.require_api_user"):
+    with patch("app.api.v1.offline.require_api_user", return_value={"id": 1, "role": "admin"}):
         with patch(
             "app.api.v1.offline.check_idempotency",
             return_value={"content": {"ok": True, "id": 42}, "status_code": 200},
@@ -38,7 +38,9 @@ async def test_offline_sync_mutation_id_idempotency_hit():
                 res = await sync_operation(req, db=MagicMock(spec=AsyncSession))
                 assert res.status_code == 200
                 assert b'"ok":true' in res.body
-                mock_check.assert_called_once_with(mutation_id, db=mock_check.call_args[1].get("db"))
+                mock_check.assert_called_once_with(
+                    mutation_id, db=mock_check.call_args[1].get("db"), user_id=1
+                )
                 mock_save.assert_not_called()
 
 
@@ -64,7 +66,7 @@ async def test_offline_sync_creates_expense_and_saves_idempotency():
 
     req.json.side_effect = mock_json
 
-    with patch("app.api.v1.offline.require_api_user"):
+    with patch("app.api.v1.offline.require_api_user", return_value={"id": 1, "role": "admin"}):
         with patch("app.api.v1.offline.check_idempotency", return_value=None):
             with patch("app.modules.expenses.service.add_expense", return_value=99) as mock_add_exp:
                 with patch("app.api.v1.offline.save_idempotency") as mock_save:
@@ -109,7 +111,7 @@ async def test_offline_bulk_dead_letter_queue_isolation():
 
     req.json.side_effect = mock_json
 
-    with patch("app.api.v1.offline.require_api_user"):
+    with patch("app.api.v1.offline.require_api_user", return_value={"id": 1, "role": "admin"}):
         with patch("app.api.v1.offline.check_idempotency", return_value=None):
             with patch("app.api.v1.offline.save_idempotency") as mock_save:
                 with patch(

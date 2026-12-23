@@ -327,6 +327,18 @@ async def _apply_retention_to_directory(directory: Path, backup_type: str, db: A
     for pattern in ("*.sql.gz.enc", "*.sql.gz", "*.sql"):
         all_files.extend(directory.glob(pattern))
     files = sorted(set(all_files), key=lambda p: p.stat().st_mtime, reverse=True)
+    if backup_type == "nightly":
+        typed_files = [p for p in files if "nightly" in p.name.lower()]
+        if typed_files:
+            files = typed_files
+        else:
+            files = [
+                p
+                for p in files
+                if not any(tok in p.name.lower() for tok in ("event", "manual", "before_restore", "before_upload"))
+            ]
+    else:
+        files = [p for p in files if "nightly" not in p.name.lower()]
     limit = max(1, int(await _retention_limit_for_type(backup_type, db) or 1))
     for old_file in files[limit:]:
         try:
@@ -406,14 +418,16 @@ async def run_pending_backup_jobs(limit: int = 3) -> int:
             {"limit": int(limit)},
         )
         jobs = [dict(row._mapping) for row in jobs_res.all()]
+        if jobs:
+            job_ids = [int(job["id"]) for job in jobs]
+            await session.execute(
+                text("UPDATE backup_jobs SET status = 'running', started_at = CURRENT_TIMESTAMP WHERE id = ANY(:ids)"),
+                {"ids": job_ids},
+            )
+            await session.commit()
 
         for job in jobs:
             processed += 1
-            await session.execute(
-                text("UPDATE backup_jobs SET status = 'running', started_at = CURRENT_TIMESTAMP WHERE id = :id"),
-                {"id": job["id"]},
-            )
-            await session.commit()
 
             sync_file_name = ""
             details = "local-only"

@@ -32,23 +32,43 @@ async def handle_operations(
         from app.modules.sales.schemas import SaleFormSchema, SaleLineSchema
         from app.modules.sales.service import SalesService
 
+        total_amount = round(Decimal(str(quantity)) * Decimal(str(unit_price)), 2)
+        amount_paid_dec = Decimal(str(amount_paid or 0))
+        is_fully_paid = total_amount > Decimal("0") and amount_paid_dec >= total_amount
+        sale_type = "cash" if (is_fully_paid or not client_id) else "credit"
+
         line = SaleLineSchema(item_key=f"{item_kind}:{item_id}", quantity=quantity, unit=unit, unit_price=unit_price)
-        schema = SaleFormSchema(client_id=client_id, notes=notes, lines=[line])
+        schema = SaleFormSchema(client_id=client_id, sale_type=sale_type, notes=notes, lines=[line])
         async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = SalesService(session)
             res = await service.create_sale_from_form(schema)
-            if amount_paid > 0 and client_id:
+            if not is_fully_paid and amount_paid_dec > Decimal("0") and client_id:
+                from app.core.models import RawSale, Sale
                 from app.modules.payments.schemas import PaymentFormSchema
                 from app.modules.payments.service import PaymentsService
+
+                first_kind = res.get("first_line_kind")
+                first_id = res.get("first_line_id") or res.get("print_item_id")
+                sale_link = f"{first_kind}:{first_id}" if first_kind and first_id else ""
 
                 pay_service = PaymentsService(session)
                 pay_schema = PaymentFormSchema(
                     client_id=client_id,
+                    sale_link=sale_link,
                     amount=amount_paid,
                     payment_type="versement",
-                    notes=f"Paiement partiel vente {res.get('sale_id') or res.get('document_id')}",
+                    notes=f"Paiement partiel vente {res.get('sale_id') or res.get('document_id') or first_id}",
                 )
                 await pay_service.create_payment_from_form(pay_schema)
+
+                if first_kind in ("finished", "raw") and first_id:
+                    sale_model = Sale if first_kind == "finished" else RawSale
+                    sale_obj = await session.get(sale_model, int(first_id))
+                    if isinstance(sale_obj, (Sale, RawSale)):
+                        paid_clamped = min(amount_paid_dec, Decimal(str(sale_obj.total or 0)))
+                        sale_obj.amount_paid = paid_clamped
+                        sale_obj.balance_due = max(Decimal("0.00"), Decimal(str(sale_obj.total or 0)) - paid_clamped)
+                        session.add(sale_obj)
         return {"success": True, "sale_id": res.get("sale_id") or res.get("document_id") or res.get("print_item_id")}
 
     elif func_name == "add_purchase":
@@ -486,9 +506,10 @@ async def handle_operations(
         if document_id:
             document_id = int(document_id)
 
+        from sqlalchemy import false, or_, text
         from sqlmodel import select
 
-        from app.core.models import Client, Payment
+        from app.core.models import Payment, RawSale, Sale
         from app.core.models_pkg.sales import SaleDocument
 
         payments_list = []
@@ -497,9 +518,14 @@ async def handle_operations(
 
         async with session_maker() as session:
             if client_id:
-                cl_obj = await session.get(Client, client_id)
-                if cl_obj:
-                    client_info = {"id": cl_obj.id, "name": cl_obj.name, "balance": float(cl_obj.balance or 0)}
+                cl_row = (
+                    await session.execute(
+                        text("SELECT id, name, current_balance FROM clients_with_stats WHERE id = :id"),
+                        {"id": client_id},
+                    )
+                ).fetchone()
+                if cl_row:
+                    client_info = {"id": cl_row[0], "name": cl_row[1], "balance": float(cl_row[2] or 0)}
             if document_id:
                 doc_obj = await session.get(SaleDocument, document_id)
                 if doc_obj:
@@ -516,7 +542,18 @@ async def handle_operations(
             if client_id:
                 stmt = stmt.where(Payment.client_id == client_id)
             if document_id:
-                stmt = stmt.where(Payment.sale_id == document_id)
+                sale_ids = list(
+                    (await session.execute(select(Sale.id).where(Sale.document_id == document_id))).scalars().all()
+                )
+                raw_sale_ids = list(
+                    (await session.execute(select(RawSale.id).where(RawSale.document_id == document_id))).scalars().all()
+                )
+                doc_filters = []
+                if sale_ids:
+                    doc_filters.append(Payment.sale_id.in_(sale_ids))
+                if raw_sale_ids:
+                    doc_filters.append(Payment.raw_sale_id.in_(raw_sale_ids))
+                stmt = stmt.where(or_(*doc_filters) if doc_filters else false())
 
             res = await session.execute(stmt)
             for item in res.scalars().all():
@@ -551,18 +588,40 @@ async def handle_operations(
 
         from sqlmodel import func, select
 
-        from app.core.models import Expense, Purchase, Sale
+        from app.core.models import Expense, Purchase, RawSale, Sale
 
         async with session_maker() as session:
-            # Sales total
-            sales_res = await session.execute(
-                select(func.sum(Sale.total)).where(Sale.sale_date >= start_date, Sale.sale_date <= end_date)
+            # Sales total (finished + raw)
+            s_total_sub = (
+                select(func.coalesce(func.sum(Sale.total), 0))
+                .where(Sale.sale_date >= start_date, Sale.sale_date <= end_date)
+                .scalar_subquery()
             )
+            rs_total_sub = (
+                select(func.coalesce(func.sum(RawSale.total), 0))
+                .where(RawSale.sale_date >= start_date, RawSale.sale_date <= end_date)
+                .scalar_subquery()
+            )
+            sales_res = await session.execute(select(s_total_sub + rs_total_sub))
             sales_total_dec = Decimal(str(sales_res.scalar() or 0))
+
+            # Gross profit (finished + raw)
+            s_profit_sub = (
+                select(func.coalesce(func.sum(Sale.profit_amount), 0))
+                .where(Sale.sale_date >= start_date, Sale.sale_date <= end_date)
+                .scalar_subquery()
+            )
+            rs_profit_sub = (
+                select(func.coalesce(func.sum(RawSale.profit_amount), 0))
+                .where(RawSale.sale_date >= start_date, RawSale.sale_date <= end_date)
+                .scalar_subquery()
+            )
+            profit_res = await session.execute(select(s_profit_sub + rs_profit_sub))
+            gross_profit_dec = Decimal(str(profit_res.scalar() or 0))
 
             # Purchases total
             purchases_res = await session.execute(
-                select(func.sum(Purchase.total)).where(
+                select(func.coalesce(func.sum(Purchase.total), 0)).where(
                     Purchase.purchase_date >= start_date, Purchase.purchase_date <= end_date
                 )
             )
@@ -570,11 +629,11 @@ async def handle_operations(
 
             # Expenses total
             expenses_res = await session.execute(
-                select(func.sum(Expense.amount)).where(Expense.date >= start_date, Expense.date <= end_date)
+                select(func.coalesce(func.sum(Expense.amount), 0)).where(Expense.date >= start_date, Expense.date <= end_date)
             )
             expenses_total_dec = Decimal(str(expenses_res.scalar() or 0))
 
-        net_profit_dec = sales_total_dec - purchases_total_dec - expenses_total_dec
+        net_profit_dec = gross_profit_dec - expenses_total_dec
 
         return {
             "success": True,
@@ -583,6 +642,7 @@ async def handle_operations(
             "total_sales": float(sales_total_dec),
             "total_purchases": float(purchases_total_dec),
             "total_expenses": float(expenses_total_dec),
+            "gross_profit": float(gross_profit_dec),
             "net_profit": float(net_profit_dec),
         }
 

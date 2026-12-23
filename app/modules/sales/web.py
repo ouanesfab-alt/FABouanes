@@ -125,7 +125,7 @@ async def edit_sale_document_page(request: Request, document_id: int, db: AsyncS
     # Fetch clients list for dropdown
     stmt = select(Client).order_by(Client.name)
     res = await db.execute(stmt)
-    form_context["clients"] = [dict(c._mapping) for c in res.fetchall()]
+    form_context["clients"] = [c.model_dump() for c in res.scalars().all()]
 
     return templates.TemplateResponse("sale_edit.html", template_context(request, **form_context))
 
@@ -184,7 +184,7 @@ async def edit_sale_page(request: Request, kind: str, row_id: int, db: AsyncSess
     # Fetch clients
     stmt = select(Client).order_by(Client.name)
     res = await db.execute(stmt)
-    form_context["clients"] = [dict(c._mapping) for c in res.fetchall()]
+    form_context["clients"] = [c.model_dump() for c in res.scalars().all()]
 
     return templates.TemplateResponse("sale_edit.html", template_context(request, **form_context))
 
