@@ -6355,6 +6355,213 @@ body:not(.print-route) .pagination .page-link {
   }
 }
 
+/* ── Dashboard Hero, AI Assistant & KPI Toolbar Upgrade ── */
+.dash-ai-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--vf-bg-subtle);
+  border: 1px solid var(--vf-border-outer);
+  backdrop-filter: var(--vf-blur-input);
+  -webkit-backdrop-filter: var(--vf-blur-input);
+  color: var(--muted);
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.dash-ai-status:hover {
+  background: var(--vf-bg-strong);
+  border-color: var(--vf-border);
+  color: var(--text);
+  transform: translateY(-1px);
+}
+
+.dash-ai-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.dash-ai-status.ready .dash-ai-dot {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
+  animation: pulseGreenDot 2.4s infinite;
+}
+
+.dash-ai-status.setup .dash-ai-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+}
+
+body:not(.print-route) .fab-search-row {
+  max-width: 720px;
+}
+
+body:not(.print-route) .fab-search-bar {
+  border-radius: 26px !important;
+  padding: 7px 10px 7px 12px !important;
+}
+
+.dash-ai-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  background: rgba(100, 116, 139, 0.12);
+  border: 1px solid var(--vf-border-outer);
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+body:not(.print-route) .fab-chat-area {
+  max-width: 760px;
+  max-height: 440px;
+  padding: 14px 10px;
+  gap: 14px;
+}
+
+body:not(.print-route) .fab-chat-bubble {
+  border-radius: 18px;
+  padding: 12px 16px;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+body:not(.print-route) .fab-chat-bubble.user {
+  border-bottom-right-radius: 5px;
+  box-shadow: 0 6px 18px rgba(0, 122, 255, 0.26);
+}
+
+body:not(.print-route) .fab-chat-bubble.model {
+  background: var(--vf-bg-strong);
+  border: 1px solid var(--vf-border-outer);
+  backdrop-filter: var(--vf-blur-input);
+  -webkit-backdrop-filter: var(--vf-blur-input);
+  border-bottom-left-radius: 5px;
+  max-width: 86%;
+}
+
+.dash-kpi-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.dash-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dash-qa-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--text);
+  background: var(--vf-bg-subtle);
+  border: 1px solid var(--vf-border-outer);
+  backdrop-filter: var(--vf-blur-input);
+  -webkit-backdrop-filter: var(--vf-blur-input);
+  box-shadow: var(--vf-highlight);
+  transition: transform 0.16s var(--ease-spring), background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.dash-qa-btn:hover {
+  background: var(--vf-bg-strong);
+  border-color: var(--vf-border);
+  color: var(--text);
+  transform: translateY(-1px);
+}
+
+.dash-qa-btn.primary {
+  background: linear-gradient(180deg, var(--accent) 0%, #0068D6 100%);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: var(--shadow-btn-primary);
+}
+
+.dash-qa-btn.primary:hover {
+  color: #ffffff;
+  box-shadow: var(--shadow-btn-primary-hover);
+}
+
+.dash-kpi-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dash-kpi-head .kpi-label {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.kpi-value-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.kpi-value-row .kpi-value {
+  margin-top: 0;
+}
+
+.kpi-unit {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+@media (max-width: 575px) {
+  .dash-kpi-toolbar {
+    gap: 8px;
+  }
+
+  .dash-quick-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .dash-qa-btn {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 7px 8px;
+    font-size: 0.78rem;
+  }
+
+  .kpi-value-row .kpi-value {
+    font-size: 1.55rem;
+  }
+}
+
 @media (prefers-reduced-transparency: reduce) {
 
   body:not(.print-route) .card,

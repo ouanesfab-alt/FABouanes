@@ -977,6 +977,14 @@
 		<div class="fab-logo-wrap">
 			<div class="fab-logo-text-main">fabouanes</div>
 			<div class="fab-logo-text-sub">FABRICATION D'ALIMENTS DE BÉTAIL</div>
+			<a href="/admin?focus=assistant" class="dash-ai-status {{ 'ready' if has_key else 'setup' }}" title="Paramètres de l'Assistant IA">
+				<span class="dash-ai-dot"></span>
+				{% if has_key %}
+					<span>Assistant IA prêt · {{ 'Ollama local' if selected_model in ('local', 'ollama') else selected_model }}</span>
+				{% else %}
+					<span>Configurer l'Assistant IA</span>
+				{% endif %}
+			</a>
 		</div>
 
 		<!-- Mobile clock (hidden on desktop, shown on mobile via CSS) -->
@@ -1041,7 +1049,9 @@
 				<button id="fabAttachBtn" style="display:none;" type="button"></button>
 				<input type="file" id="fabFileInput" accept="image/*,application/pdf,.xlsx,.xlsm" style="display:none;">
 
-				<textarea id="fabChatInput" placeholder="Posez une question à l'assistant IA..." rows="1"></textarea>
+				<textarea id="fabChatInput" placeholder="Posez une question à l'assistant IA... (Entrée pour envoyer)" rows="1"></textarea>
+
+				<kbd class="dash-ai-kbd d-none d-md-inline-flex" title="Raccourci clavier">Ctrl J</kbd>
 
 				<!-- Clear chat (trash) -->
 				<button type="button" class="fab-bar-btn" id="fabClearChatBtn" title="Effacer la discussion">
@@ -1077,23 +1087,35 @@
 	</section>
 
 	<!-- ═══ KPIs ═══ -->
-	<!-- Sélecteur de période KPI -->
-	<div class="kpi-period-bar" id="kpiPeriodBar">
-		<button class="kpi-period-btn active" data-period="today">
-			<i class="bi bi-sun"></i> Aujourd'hui
-		</button>
-		<button class="kpi-period-btn" data-period="week">
-			<i class="bi bi-calendar-week"></i> Semaine
-		</button>
-		<button class="kpi-period-btn" data-period="month">
-			<i class="bi bi-calendar-month"></i> Mois
-		</button>
+	<!-- Barre de période KPI + Actions rapides -->
+	<div class="dash-kpi-toolbar">
+		<div class="kpi-period-bar mb-0" id="kpiPeriodBar">
+			<button class="kpi-period-btn active" data-period="today">
+				<i class="bi bi-sun"></i> Aujourd'hui
+			</button>
+			<button class="kpi-period-btn" data-period="week">
+				<i class="bi bi-calendar-week"></i> Semaine
+			</button>
+			<button class="kpi-period-btn" data-period="month">
+				<i class="bi bi-calendar-month"></i> Mois
+			</button>
+		</div>
+		<div class="dash-quick-actions">
+			<a href="{{ url_for('new_sale') }}" class="dash-qa-btn primary"><i class="bi bi-plus-lg"></i><span>Vente</span></a>
+			<a href="{{ url_for('new_payment') }}" class="dash-qa-btn"><i class="bi bi-cash-coin"></i><span>Versement</span></a>
+			<a href="{{ url_for('new_purchase') }}" class="dash-qa-btn"><i class="bi bi-bag-plus"></i><span>Achat</span></a>
+		</div>
 	</div>
 	<div class="dashboard-kpis">
 		<div class="card kpi-card" role="button" tabindex="0" data-kpi-key="sales" data-kpi-label="Ventes">
-			<div class="kpi-icon"><i class="bi bi-graph-up-arrow"></i></div>
-			<div class="kpi-label">Ventes du jour</div>
-			<div class="kpi-value">{{ (sales_today|money).replace(' DA','') }}</div>
+			<div class="dash-kpi-head">
+				<div class="kpi-icon"><i class="bi bi-graph-up-arrow"></i></div>
+				<div class="kpi-label">Ventes du jour</div>
+			</div>
+			<div class="kpi-value-row">
+				<div class="kpi-value">{{ (sales_today|money).replace(' DA','') }}</div>
+				<span class="kpi-unit">DA</span>
+			</div>
 			{% if sales_delta_pct is not none %}<div class="kpi-delta {{ 'up' if sales_delta_pct >= 0 else 'down' }}">{{
 				'↑' if sales_delta_pct >= 0 else '↓' }} {{ '+' if sales_delta_pct > 0 else '' }}{{ sales_delta_pct }}%
 				vs J-7</div>{% endif %}
@@ -1113,10 +1135,14 @@
 			</div>
 		</div>
 		<div class="card kpi-card green" role="button" tabindex="0" data-kpi-key="cash" data-kpi-label="Encaisse">
-			<div class="kpi-icon text-success" style="background: rgba(22,163,74,.12);"><i class="bi bi-cash-stack"></i>
+			<div class="dash-kpi-head">
+				<div class="kpi-icon text-success" style="background: rgba(22,163,74,.12);"><i class="bi bi-cash-stack"></i></div>
+				<div class="kpi-label">Encaisse du jour</div>
 			</div>
-			<div class="kpi-label">Encaisse du jour</div>
-			<div class="kpi-value">{{ (cash_today|money).replace(' DA','') }}</div>
+			<div class="kpi-value-row">
+				<div class="kpi-value">{{ (cash_today|money).replace(' DA','') }}</div>
+				<span class="kpi-unit">DA</span>
+			</div>
 			<!-- SVG Sparkline Encaisse (Gradient Fill & Endpoint Glow) -->
 			<div class="kpi-sparkline-wrap">
 				<svg class="kpi-sparkline" viewBox="0 0 120 32" preserveAspectRatio="none">
@@ -1133,10 +1159,14 @@
 			</div>
 		</div>
 		<div class="card kpi-card green" role="button" tabindex="0" data-kpi-key="profit" data-kpi-label="Profit">
-			<div class="kpi-icon text-success" style="background: rgba(22,163,74,.12);"><i class="bi bi-piggy-bank"></i>
+			<div class="dash-kpi-head">
+				<div class="kpi-icon text-success" style="background: rgba(22,163,74,.12);"><i class="bi bi-piggy-bank"></i></div>
+				<div class="kpi-label">Profit du jour</div>
 			</div>
-			<div class="kpi-label">Profit du jour</div>
-			<div class="kpi-value text-success">{{ (profit_today|money).replace(' DA','') }}</div>
+			<div class="kpi-value-row">
+				<div class="kpi-value text-success">{{ (profit_today|money).replace(' DA','') }}</div>
+				<span class="kpi-unit">DA</span>
+			</div>
 			<!-- SVG Sparkline Profit (Gradient Fill & Endpoint Glow) -->
 			<div class="kpi-sparkline-wrap">
 				<svg class="kpi-sparkline" viewBox="0 0 120 32" preserveAspectRatio="none">
@@ -1153,10 +1183,14 @@
 			</div>
 		</div>
 		<div class="card kpi-card red" role="button" tabindex="0" data-kpi-key="receivables" data-kpi-label="Créances">
-			<div class="kpi-icon text-danger" style="background: rgba(220,38,38,.12);"><i
-					class="bi bi-exclamation-triangle"></i></div>
-			<div class="kpi-label">Créances clients</div>
-			<div class="kpi-value text-danger">{{ (total_receivables|money).replace(' DA','') }}</div>
+			<div class="dash-kpi-head">
+				<div class="kpi-icon text-danger" style="background: rgba(220,38,38,.12);"><i class="bi bi-exclamation-triangle"></i></div>
+				<div class="kpi-label">Créances clients</div>
+			</div>
+			<div class="kpi-value-row">
+				<div class="kpi-value text-danger">{{ (total_receivables|money).replace(' DA','') }}</div>
+				<span class="kpi-unit">DA</span>
+			</div>
 			<!-- SVG Sparkline Créances (Gradient Fill & Endpoint Glow) -->
 			<div class="kpi-sparkline-wrap">
 				<svg class="kpi-sparkline" viewBox="0 0 120 32" preserveAspectRatio="none">
