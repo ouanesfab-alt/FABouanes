@@ -2358,11 +2358,27 @@ html {
   color: #007AFF !important;
 }
 
+.page-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
 .page-hero,
 .section-head,
 .table-toolbar {
   position: relative !important;
   z-index: 30 !important;
+}
+
+@media (max-width: 767px) {
+  .page-hero {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
 }
 
 .dropdown.show,
