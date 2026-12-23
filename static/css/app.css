@@ -1581,6 +1581,8 @@ h6,
 .pagination-container [role="navigation"],
 .pagination-container .btn-group {
   display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   gap: 8px !important;
   box-shadow: none !important;
 }
@@ -5802,8 +5804,17 @@ body:not(.print-route) .dash-panel:hover {
 
   .pagination-container {
     flex-direction: column !important;
-    align-items: stretch !important;
-    gap: 12px !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 10px !important;
+    width: 100%;
+    text-align: center;
+  }
+
+  .pagination-container [role="navigation"] {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
     width: 100%;
   }
 
@@ -7409,19 +7420,27 @@ body:not(.print-route) .fab-chip-btn:hover {
 }
 
 .list-pagination-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
   gap: 10px;
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid var(--table-row-border, var(--line));
 }
 
+.list-pagination-bar > :first-child {
+  justify-self: start;
+}
+
+.list-pagination-bar > [role="navigation"] {
+  justify-self: center;
+}
+
 .list-page-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   padding: 5px 12px;
   border-radius: 999px;
@@ -7432,6 +7451,21 @@ body:not(.print-route) .fab-chip-btn:hover {
   color: var(--text);
   text-decoration: none;
   transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+@media (max-width: 767px) {
+  .list-pagination-bar {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  .list-pagination-bar > :first-child,
+  .list-pagination-bar > [role="navigation"] {
+    justify-self: center;
+    text-align: center;
+  }
 }
 
 .list-page-btn:hover:not(.disabled) {
