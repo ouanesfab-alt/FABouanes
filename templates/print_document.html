@@ -13,72 +13,51 @@
     --print-body-padding:{{ print_layout.body_padding_mm }}mm;
     --print-screen-scale:{{ print_layout.screen_scale }};
     --print-summary-width:{{ print_layout.summary_width_px }}px;
+    --ink:#0f172a;
+    --ink-soft:#334155;
+    --ink-muted:#64748b;
+    --ink-accent:#0284c7;
+    --ink-accent-soft:#f0f9ff;
+    --ink-border:#cbd5e1;
+    --ink-border-light:#e2e8f0;
+    --ink-bg:#f8fafc;
   }
   html,body{overflow-x:auto!important;}
   body.print-route .app-content{min-width:var(--print-content-width);}
   .print-doc-shell{width:var(--print-content-width);min-width:var(--print-content-width);max-width:none;margin:0 auto;display:flex;flex-direction:column;gap:var(--print-gap);}
-  .print-doc-paper{background:#fff;border:1px solid #d7dee8;border-radius:6px;box-shadow:0 6px 18px rgba(15,23,42,.05);overflow:hidden;min-height:var(--print-paper-height);font-family:"Plus Jakarta Sans",Arial,Helvetica,sans-serif;}
+  .print-doc-paper{background:#fff;color:var(--ink);border:1px solid var(--ink-border);border-top:4px solid var(--ink-accent);border-radius:8px;box-shadow:0 10px 28px rgba(15,23,42,.08);overflow:hidden;min-height:var(--print-paper-height);font-family:"Plus Jakarta Sans",Arial,Helvetica,sans-serif;}
 
-  /* ===== TITRE DANS LE CADRE ===== */
-  .print-doc-invoice-title-wrap{
-    background:#000;
-    border-radius:3px 3px 0 0;
-    margin:-5mm -6mm 4mm -6mm;
-    padding:4mm 5mm;
-    text-align:center;
-    -webkit-print-color-adjust:exact;
-    print-color-adjust:exact;
-  }
-  .print-doc-invoice-title{
-    margin:0;
-    font-family:Arial,Helvetica,sans-serif;
-    font-size:20pt;
-    font-weight:900;
-    color:#ffffff !important;
-    letter-spacing:2px;
-    text-transform:uppercase;
-    line-height:1.1;
-    -webkit-print-color-adjust:exact;
-    print-color-adjust:exact;
-  }
-  .print-doc-invoice-subtitle{
-    margin:2mm 0 0;
-    font-size:8.5pt;
-    color:#cccccc;
-    font-weight:400;
-    letter-spacing:0.5px;
-  }
-
-  /* ===== EN-TÊTE ===== */
-  .print-doc-header{padding:var(--print-header-padding) var(--print-body-padding) 6mm;border-bottom:1px solid #d7dee8;break-inside:avoid;page-break-inside:avoid;}
-  .print-doc-top-grid{display:grid;grid-template-columns:minmax(0,1fr) 68mm;gap:8mm;align-items:start;}
-  .print-doc-brand-row{display:block;min-width:0;max-width:128mm;}
-  .print-doc-brand-logo{display:block;width:min(128mm,100%);height:auto;max-height:45mm;object-fit:contain;object-position:left top;}
-  .print-doc-contact-list{display:grid;grid-template-columns:1fr;gap:3mm;margin-top:6mm;color:#222;font-size:10.2pt;line-height:1.2;}
-  .print-doc-contact-row{display:grid;grid-template-columns:8mm minmax(0,1fr);gap:3mm;align-items:center;}
-  .print-doc-contact-row i{font-size:12pt;color:#000;text-align:center;}
+  /* ===== EN-TÊTE (Éco-encre aligné PDF ReportLab) ===== */
+  .print-doc-header{padding:var(--print-header-padding) var(--print-body-padding) 6mm;border-bottom:1px solid var(--ink-border-light);break-inside:avoid;page-break-inside:avoid;}
+  .print-doc-top-grid{display:grid;grid-template-columns:minmax(0,1fr) 74mm;gap:8mm;align-items:start;}
+  .print-doc-brand-row{display:block;min-width:0;max-width:120mm;}
+  .print-doc-brand-logo{display:block;width:min(120mm,100%);height:auto;max-height:40mm;object-fit:contain;object-position:left top;}
+  .print-doc-contact-list{display:grid;grid-template-columns:1fr;gap:2.2mm;margin-top:4.5mm;color:var(--ink-soft);font-size:9.2pt;line-height:1.25;}
+  .print-doc-contact-row{display:grid;grid-template-columns:6mm minmax(0,1fr);gap:2.5mm;align-items:center;}
+  .print-doc-contact-row i{font-size:10pt;color:var(--ink-accent);text-align:center;}
 
   /* ===== BOITE RÉFÉRENCES ===== */
-  .print-doc-invoice-box{border:1.5px solid #000;border-radius:5px;padding:5mm 6mm;background:#fff;}
-  .print-doc-refrow{display:grid;grid-template-columns:34mm 1fr;gap:3mm;align-items:center;margin:2.4mm 0;color:#111;font-size:9.5pt;}
-  .print-doc-refrow span{font-weight:800;color:#000;white-space:nowrap;}
-  .print-doc-refrow strong{font-weight:500;text-align:right;color:#222;overflow-wrap:anywhere;}
+  .print-doc-invoice-box{border:1px solid var(--ink-border);border-top:3px solid var(--ink);border-radius:6px;padding:4mm 5mm;background:var(--ink-bg);-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+  .print-doc-invoice-title-wrap{border-bottom:1px solid var(--ink-border-light);margin-bottom:3mm;padding-bottom:2.5mm;}
+  .print-doc-invoice-title{margin:0;font-family:"Plus Jakarta Sans",Arial,Helvetica,sans-serif;font-size:15pt;font-weight:900;color:var(--ink);letter-spacing:.04em;text-transform:uppercase;line-height:1.15;}
+  .print-doc-invoice-subtitle{margin:1mm 0 0;font-size:8pt;color:var(--ink-muted);font-weight:500;}
+  .print-doc-refrow{display:grid;grid-template-columns:28mm 1fr;gap:2mm;align-items:center;margin:1.8mm 0;color:var(--ink-soft);font-size:8.8pt;}
+  .print-doc-refrow span{font-weight:700;color:var(--ink-muted);white-space:nowrap;}
+  .print-doc-refrow strong{font-weight:700;text-align:right;color:var(--ink);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;}
 
-  /* ===== CLIENT BOX ===== */
-  .print-doc-client-box{position:relative;margin-top:10mm;border:1.2px solid #333;border-radius:5px;min-height:0;padding:9mm 6mm 5mm;background:#fff;}
-  .print-doc-client-tab{position:absolute;top:-7mm;left:0;min-width:28mm;padding:2mm 6mm;border-radius:5px 5px 0 0;background:#000;color:#fff;text-align:center;font-size:10.5pt;font-weight:800;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
-  .print-doc-client-meta-row{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,.85fr);gap:8mm;align-items:start;color:#222;}
+  /* ===== BLOC PARTENAIRE ===== */
+  .print-doc-client-box{position:relative;margin-top:7mm;border:1px solid var(--ink-border);border-left:3.5px solid var(--ink-accent);border-radius:6px;padding:4mm 5mm;background:#fff;}
+  .print-doc-client-tab{display:inline-block;padding:.8mm 3mm;margin-bottom:1.8mm;border-radius:4px;background:var(--ink-accent-soft);color:var(--ink-accent);font-size:7.2pt;font-weight:800;letter-spacing:.08em;text-transform:uppercase;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+  .print-doc-client-meta-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.85fr);gap:6mm;align-items:start;color:var(--ink);}
   .print-doc-client-meta-cell{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2mm;align-items:baseline;min-width:0;}
-  .print-doc-client-meta-cell span{font-weight:800;color:#000;white-space:nowrap;}
-  .print-doc-client-meta-cell strong{font-weight:600;color:#222;overflow-wrap:anywhere;}
-  .print-doc-client-meta-cell.is-partner{display:block;font-size:18pt;line-height:1.1;}
-  .print-doc-client-meta-cell.is-partner strong{display:block;font-weight:800;}
-  .print-doc-client-meta-cell.is-prepared{font-size:9.4pt;color:#555;align-self:center;}
-  .print-doc-client-meta-cell.is-prepared span{color:#111;}
-  .print-doc-client-meta-cell.is-prepared strong{font-weight:500;color:#333;}
-  .print-doc-client-row{display:grid;grid-template-columns:8mm minmax(0,1fr);gap:4mm;align-items:center;margin:5mm 0 0;font-size:10.5pt;color:#222;}
-  .print-doc-client-row i{font-size:12pt;color:#000;text-align:center;}
-  .print-doc-client-row strong{font-weight:500;overflow-wrap:anywhere;}
+  .print-doc-client-meta-cell span{font-weight:700;color:var(--ink-muted);white-space:nowrap;}
+  .print-doc-client-meta-cell strong{font-weight:600;color:var(--ink);overflow-wrap:anywhere;}
+  .print-doc-client-meta-cell.is-partner{display:block;font-size:14pt;line-height:1.15;}
+  .print-doc-client-meta-cell.is-partner strong{display:block;font-weight:800;color:var(--ink);}
+  .print-doc-client-meta-cell.is-prepared{font-size:8.6pt;color:var(--ink-muted);align-self:center;justify-self:end;}
+  .print-doc-client-details{display:flex;flex-wrap:wrap;gap:2mm 7mm;margin-top:2.2mm;font-size:9pt;color:var(--ink-soft);}
+  .print-doc-client-row{display:inline-flex;align-items:center;gap:2mm;}
+  .print-doc-client-row i{font-size:9.5pt;color:var(--ink-accent);}
 
   /* ===== TABLEAU ===== */
   .print-doc-info-meta{display:none;}
@@ -86,22 +65,37 @@
   .print-doc-table{width:100%;border-collapse:collapse;table-layout:fixed;}
   .print-doc-table thead{display:table-header-group;}
   .print-doc-table tfoot{display:table-footer-group;}
-  .print-doc-table thead th{padding:2.2mm 2.6mm;border:1px solid #d7dee8;background:#111;color:#fff;font-size:7.3pt;font-weight:800;letter-spacing:.06em;text-transform:uppercase;text-align:left;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
-  .print-doc-table tbody td{padding:2.4mm 2.6mm;border:1px solid #d7dee8;vertical-align:top;color:#111827;font-size:8.4pt;overflow-wrap:anywhere;word-break:break-word;line-height:1.25;}
+  .print-doc-table thead th{padding:2.6mm 3mm;border-top:2px solid var(--ink);border-bottom:1.5px solid var(--ink-border);background:var(--ink-bg);color:var(--ink);font-size:7.4pt;font-weight:800;letter-spacing:.07em;text-transform:uppercase;text-align:left;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+  .print-doc-table tbody td{padding:2.6mm 3mm;border-bottom:1px solid var(--ink-border-light);vertical-align:top;color:var(--ink);font-size:8.8pt;overflow-wrap:anywhere;word-break:break-word;line-height:1.3;font-variant-numeric:tabular-nums;}
+  .print-doc-table tbody tr:nth-child(even) td{background:#fafcff;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
   .print-doc-table tbody tr{break-inside:avoid-page;page-break-inside:avoid;}
   .print-doc-table .col-right{text-align:right;white-space:nowrap;}
+  .print-doc-table .col-index{text-align:center;color:var(--ink-muted);font-size:8pt;}
 
-  /* ===== TOTAUX ===== */
-  .print-doc-summary{display:flex;justify-content:flex-end;padding:5mm var(--print-body-padding) 0;break-inside:avoid;page-break-inside:avoid;}
-  .print-doc-summary-box{width:min(100%,var(--print-summary-width));border:1px solid #d7dee8;border-radius:6px;padding:6px 12px;background:#fff;break-inside:avoid;page-break-inside:avoid;}
-  .print-doc-summary-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #eef2f7;}
+  /* ===== BAS DE PAGE (OBSERVATIONS + TOTAUX) ===== */
+  .print-doc-bottom-grid{display:grid;grid-template-columns:minmax(0,1fr) min(100%,var(--print-summary-width));gap:6mm;align-items:start;padding:6mm var(--print-body-padding) 0;break-inside:avoid;page-break-inside:avoid;}
+  .print-doc-notes-box{border:1px solid var(--ink-border-light);border-radius:6px;padding:3.5mm 4.5mm;background:var(--ink-bg);min-height:22mm;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+  .print-doc-notes-title{font-size:7pt;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-muted);margin:0 0 1.5mm;}
+  .print-doc-notes-text{font-size:8.5pt;color:var(--ink-soft);margin:0;line-height:1.4;white-space:pre-line;}
+
+  .print-doc-summary-box{width:100%;border:1px solid var(--ink-border);border-radius:6px;overflow:hidden;background:#fff;break-inside:avoid;page-break-inside:avoid;}
+  .print-doc-summary-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:2.6mm 4mm;border-bottom:1px solid var(--ink-border-light);font-variant-numeric:tabular-nums;}
   .print-doc-summary-row:last-child{border-bottom:none;}
-  .print-doc-summary-row span{font-size:.68rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#6b7280;}
-  .print-doc-summary-row strong{font-size:.92rem;color:#111827;text-align:right;white-space:nowrap;}
-  .print-doc-summary-row.total strong{font-size:1.05rem;font-weight:800;}
+  .print-doc-summary-row span{font-size:7.4pt;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-muted);}
+  .print-doc-summary-row strong{font-size:9.4pt;color:var(--ink);text-align:right;white-space:nowrap;}
+  .print-doc-summary-row.due-pos strong{color:#dc2626;}
+  .print-doc-summary-row.due-ok strong{color:#15803d;}
+  .print-doc-summary-row.total{background:var(--ink-accent-soft);border-top:2px solid var(--ink-accent);padding:3.2mm 4mm;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+  .print-doc-summary-row.total span{color:var(--ink);font-size:8pt;}
+  .print-doc-summary-row.total strong{font-size:12pt;font-weight:900;color:var(--ink-accent);}
+
+  /* ===== SIGNATURES ===== */
+  .print-doc-signatures{display:grid;grid-template-columns:1fr 1fr;gap:16mm;padding:7mm var(--print-body-padding) 4mm;text-align:center;break-inside:avoid;page-break-inside:avoid;}
+  .print-doc-signature-title{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-muted);margin-bottom:14mm;}
+  .print-doc-signature-line{width:58mm;max-width:100%;height:1px;border-top:1px dashed var(--ink-border);margin:0 auto;}
 
   /* ===== PIED DE PAGE ===== */
-  .print-doc-footer{padding:5mm var(--print-body-padding) var(--print-body-padding);text-align:center;font-size:8pt;color:#6b7280;border-top:1px solid #eef2f7;break-inside:avoid;page-break-inside:avoid;}
+  .print-doc-footer{padding:3.5mm var(--print-body-padding) var(--print-body-padding);text-align:center;font-size:7.8pt;color:var(--ink-muted);border-top:1px solid var(--ink-border-light);break-inside:avoid;page-break-inside:avoid;}
   .print-doc-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;}
 
   @page{size:A4 portrait;margin:{{ print_layout.page_margin_mm }}mm;}
@@ -164,14 +158,17 @@
       width: 100% !important;
       box-shadow: none !important;
       border: 0 !important;
+      border-top: 3px solid #0284c7 !important;
       border-radius: 0 !important;
       min-height: auto !important;
       overflow: visible !important;
       opacity: 1 !important;
       visibility: visible !important;
       padding: 0 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
     }
-    .print-doc-header, .print-doc-top-grid, .print-doc-client-box, .print-doc-summary, .print-doc-footer {
+    .print-doc-header, .print-doc-top-grid, .print-doc-client-box, .print-doc-bottom-grid, .print-doc-signatures, .print-doc-footer {
       break-inside: avoid-page;
       page-break-inside: avoid;
     }
@@ -188,28 +185,6 @@
     .print-doc-table tr {
       break-inside: avoid-page;
       page-break-inside: avoid;
-    }
-    .print-doc-invoice-title-wrap {
-      background: #000 !important;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
-    .print-doc-invoice-title {
-      color: #fff !important;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
-    .print-doc-table thead th {
-      background: #111 !important;
-      color: #fff !important;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
-    .print-doc-client-tab {
-      background: #000 !important;
-      color: #fff !important;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
     }
   }
 </style>
@@ -236,10 +211,10 @@
             <h1 class="print-doc-invoice-title">{{ doc.title|upper }}</h1>
             {% if doc.subtitle %}<div class="print-doc-invoice-subtitle">{{ doc.subtitle }}</div>{% endif %}
           </div>
-          <div class="print-doc-refrow"><span>N&deg; document :</span><strong>{{ doc.number }}</strong></div>
-          <div class="print-doc-refrow"><span>Date :</span><strong>{{ doc.printed_date or doc.date }}</strong></div>
-          {% if doc.printed_time %}<div class="print-doc-refrow"><span>Heure :</span><strong>{{ doc.printed_time }}</strong></div>{% endif %}
-          {% if doc.payment_mode and doc.payment_mode != '-' %}<div class="print-doc-refrow"><span>Paiement :</span><strong>{{ doc.payment_mode }}</strong></div>{% endif %}
+          <div class="print-doc-refrow"><span>N&deg; document</span><strong>{{ doc.number }}</strong></div>
+          <div class="print-doc-refrow"><span>Date</span><strong>{{ doc.printed_date or doc.date }}</strong></div>
+          {% if doc.printed_time %}<div class="print-doc-refrow"><span>Heure</span><strong>{{ doc.printed_time }}</strong></div>{% endif %}
+          {% if doc.payment_mode and doc.payment_mode != '-' %}<div class="print-doc-refrow"><span>Paiement</span><strong>{{ doc.payment_mode }}</strong></div>{% endif %}
         </section>
       </section>
 
@@ -247,13 +222,17 @@
         <div class="print-doc-client-tab">{{ doc.partner_label }}</div>
         <div class="print-doc-client-meta-row">
           <div class="print-doc-client-meta-cell is-partner"><strong>{{ doc.partner_name }}</strong></div>
-          <div class="print-doc-client-meta-cell is-prepared"><span>Préparé par :</span><strong>{{ printed_by }}</strong></div>
+          <div class="print-doc-client-meta-cell is-prepared"><span>Pr&eacute;par&eacute; par :</span><strong>{{ printed_by }}</strong></div>
         </div>
-        {% if doc.partner_label != 'Client' and doc.partner_phone %}
-        <div class="print-doc-client-row"><i class="bi bi-telephone-fill"></i><span>{{ doc.partner_phone }}</span></div>
-        {% endif %}
-        {% if doc.partner_address %}
-        <div class="print-doc-client-row"><i class="bi bi-geo-alt-fill"></i><span>{{ doc.partner_address }}</span></div>
+        {% if doc.partner_phone or doc.partner_address %}
+        <div class="print-doc-client-details">
+          {% if doc.partner_phone %}
+          <div class="print-doc-client-row"><i class="bi bi-telephone-fill"></i><span>{{ doc.partner_phone }}</span></div>
+          {% endif %}
+          {% if doc.partner_address %}
+          <div class="print-doc-client-row"><i class="bi bi-geo-alt-fill"></i><span>{{ doc.partner_address }}</span></div>
+          {% endif %}
+        </div>
         {% endif %}
       </section>
     </header>
@@ -261,15 +240,17 @@
     <section class="print-doc-table-wrap">
       <table class="print-doc-table">
         <colgroup>
-          <col style="width:52%">
+          <col style="width:6%">
+          <col style="width:46%">
           <col style="width:16%">
           <col style="width:16%">
           <col style="width:16%">
         </colgroup>
         <thead>
           <tr>
+            <th class="col-index">#</th>
             <th>{{ doc.item_label }}</th>
-            <th class="col-right">Quantité</th>
+            <th class="col-right">Quantit&eacute;</th>
             <th class="col-right">PU</th>
             <th class="col-right">Total</th>
           </tr>
@@ -277,9 +258,10 @@
         <tbody>
           {% for line in doc.lines or [{'item_name': doc.item_name, 'quantity': doc.quantity, 'unit': doc.unit, 'unit_price': doc.unit_price, 'total': doc.total}] %}
           <tr>
+            <td class="col-index">{{ loop.index }}</td>
             <td><strong>{{ line.item_name }}</strong></td>
-            <td class="col-right">{% if line.quantity is not none %}{{ line.quantity|qty }} {{ line.unit }}{% else %}-{% endif %}</td>
-            <td class="col-right">{% if line.unit_price is not none %}{{ line.unit_price|money }}{% else %}-{% endif %}</td>
+            <td class="col-right">{% if line.quantity is not none %}{{ line.quantity|qty }} {{ line.unit }}{% else %}&mdash;{% endif %}</td>
+            <td class="col-right">{% if line.unit_price is not none %}{{ line.unit_price|money }}{% else %}&mdash;{% endif %}</td>
             <td class="col-right"><strong>{{ line.total|money }}</strong></td>
           </tr>
           {% endfor %}
@@ -287,18 +269,23 @@
       </table>
     </section>
 
-    <section class="print-doc-summary">
+    <section class="print-doc-bottom-grid">
+      <div class="print-doc-notes-box">
+        <div class="print-doc-notes-title">Observations / Notes</div>
+        <p class="print-doc-notes-text">{{ doc.notes if doc.notes else 'Merci pour votre confiance.' }}</p>
+      </div>
+
       <div class="print-doc-summary-box">
         {% if doc.paid is not none %}
         <div class="print-doc-summary-row">
-          <span>Payé</span>
+          <span>Pay&eacute;</span>
           <strong>{{ doc.paid|money }}</strong>
         </div>
         {% endif %}
         {% if doc.due is not none %}
-        <div class="print-doc-summary-row">
+        <div class="print-doc-summary-row {{ 'due-pos' if doc.due > 0 else 'due-ok' }}">
           <span>Reste</span>
-          <strong>{{ doc.due|money }}</strong>
+          <strong>{{ (doc.due|money) if doc.due > 0 else 'Réglé' }}</strong>
         </div>
         {% endif %}
         <div class="print-doc-summary-row total">
@@ -308,8 +295,19 @@
       </div>
     </section>
 
+    <section class="print-doc-signatures">
+      <div>
+        <div class="print-doc-signature-title">Signature du {{ (doc.partner_label or 'client')|lower }}</div>
+        <div class="print-doc-signature-line"></div>
+      </div>
+      <div>
+        <div class="print-doc-signature-title">Cachet &amp; Signature</div>
+        <div class="print-doc-signature-line"></div>
+      </div>
+    </section>
+
     <footer class="print-doc-footer">
-      FABOuanes &mdash; Document commercial
+      {{ company.name }}{% if company.subtitle %} &mdash; {{ company.subtitle }}{% endif %}
     </footer>
   </article>
 
@@ -320,8 +318,8 @@
       <button class="btn btn-success d-inline-flex align-items-center" type="button" id="btnShareNative" style="background:#25D366;border-color:#25D366;color:#fff;">
         <i class="bi bi-whatsapp me-2"></i>Partager
       </button>
-      <button class="btn btn-outline-dark js-print-page" type="button"><i class="bi bi-printer me-2"></i>Imprimer la page</button>
-      <a href="?format=pdf" class="btn btn-dark" id="btnPrint" target="_blank" rel="noopener noreferrer"><i class="bi bi-file-earmark-pdf me-2"></i>Télécharger PDF</a>
+      <button class="btn btn-outline-dark js-print-page" type="button"><i class="bi bi-printer me-2"></i>Imprimer</button>
+      <a href="?format=pdf" class="btn btn-dark" id="btnPrint" target="_blank" rel="noopener noreferrer"><i class="bi bi-file-earmark-pdf me-2"></i>T&eacute;l&eacute;charger PDF</a>
     </div>
   </div>
   {% endif %}
@@ -348,22 +346,30 @@
   const shareBtn = document.getElementById('btnShareNative');
   if (shareBtn) {
     shareBtn.addEventListener('click', async function(){
-      const docTitle = document.title || 'Document commercial';
-      const shareUrl = window.location.href;
+      const summaryLines = [
+        {{ (company.name ~ ' — ' ~ doc.title)|tojson }},
+        'N° : ' + {{ doc.number|tojson }},
+        'Date : ' + {{ (doc.printed_date or doc.date)|tojson }},
+        {{ (doc.partner_label ~ ' : ' ~ doc.partner_name)|tojson }},
+        'Total : ' + {{ (doc.total|money)|tojson }}
+      ];
+      {% if doc.paid is not none %}
+      summaryLines.push('Payé : ' + {{ (doc.paid|money)|tojson }});
+      {% endif %}
+      {% if doc.due is not none %}
+      summaryLines.push('Reste : ' + {{ ((doc.due|money) if doc.due > 0 else 'Réglé')|tojson }});
+      {% endif %}
+      const shareText = summaryLines.join('\n');
       if (navigator.share) {
         try {
-          await navigator.share({
-            title: docTitle,
-            text: 'Bonjour, voici le document commercial FABOuanes :',
-            url: shareUrl
-          });
+          await navigator.share({ title: {{ doc.number|tojson }}, text: shareText });
         } catch(err) {
           if (err.name !== 'AbortError') {
-            window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent('Document FABOuanes : ' + shareUrl), '_blank');
+            window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent(shareText), '_blank', 'noopener,noreferrer');
           }
         }
       } else {
-        window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent('Document FABOuanes : ' + shareUrl), '_blank');
+        window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent(shareText), '_blank', 'noopener,noreferrer');
       }
     });
   }
