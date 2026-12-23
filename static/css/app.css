@@ -7299,46 +7299,99 @@ html[data-perf="perf"] .fab-chat-bubble {
   animation: none !important;
 }
 
-/* Mode Luxe : effets macOS/iOS complets (plus gourmand en GPU) */
+/* Mode Luxe (GPU max) : Liquid Glass visionOS / macOS Sequoia complet */
 html[data-perf="luxe"] {
-  --vf-blur: blur(22px) saturate(195%);
-  --vf-blur-strong: blur(28px) saturate(210%);
-  --vf-blur-input: blur(14px) saturate(165%);
-  --vf-blur-mobile: blur(16px) saturate(180%);
-  --backdrop-blur: blur(24px) saturate(190%);
+  --vf-bg: rgba(255, 255, 255, 0.30);
+  --vf-bg-strong: rgba(255, 255, 255, 0.46);
+  --vf-bg-subtle: rgba(255, 255, 255, 0.22);
+  --vf-bg-input: rgba(255, 255, 255, 0.42);
+  --vf-border: rgba(255, 255, 255, 0.88);
+  --vf-border-outer: rgba(255, 255, 255, 0.62);
+  --vf-highlight: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 1px 0 0 rgba(255, 255, 255, 0.52), inset 0 -1px 0 rgba(255, 255, 255, 0.25);
+  --vf-shadow: 0 18px 46px rgba(31, 45, 78, 0.16), 0 4px 12px rgba(31, 45, 78, 0.08);
+  --vf-shadow-lg: 0 28px 68px rgba(31, 45, 78, 0.24), 0 8px 20px rgba(31, 45, 78, 0.10);
+  --vf-blur: blur(26px) saturate(215%);
+  --vf-blur-strong: blur(34px) saturate(230%);
+  --vf-blur-input: blur(16px) saturate(185%);
+  --vf-blur-mobile: blur(20px) saturate(200%);
+  --backdrop-blur: blur(26px) saturate(215%);
+}
+
+html[data-perf="luxe"][data-theme="dark"],
+html[data-perf="luxe"][data-theme="windows-dark"] {
+  --vf-bg: rgba(16, 22, 38, 0.46);
+  --vf-bg-strong: rgba(20, 28, 48, 0.64);
+  --vf-bg-subtle: rgba(14, 19, 34, 0.36);
+  --vf-bg-input: rgba(20, 28, 48, 0.52);
+  --vf-border: rgba(255, 255, 255, 0.24);
+  --vf-border-outer: rgba(255, 255, 255, 0.15);
+  --vf-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 1px 0 0 rgba(255, 255, 255, 0.10), inset 0 -1px 0 rgba(0, 0, 0, 0.32);
+  --vf-shadow: 0 22px 54px rgba(0, 0, 0, 0.48), 0 4px 14px rgba(0, 0, 0, 0.28);
+  --vf-shadow-lg: 0 32px 76px rgba(0, 0, 0, 0.62), 0 10px 26px rgba(10, 132, 255, 0.18);
+}
+
+/* Fond aurore boréale riche & vivant visible à travers le verre */
+html[data-perf="luxe"] .sequoia-backdrop {
+  background-image:
+    radial-gradient(ellipse 65% 58% at 8% 10%, rgba(14, 165, 233, 0.62) 0%, transparent 62%),
+    radial-gradient(ellipse 60% 55% at 92% 8%, rgba(168, 85, 247, 0.58) 0%, transparent 62%),
+    radial-gradient(ellipse 58% 52% at 82% 88%, rgba(244, 63, 94, 0.48) 0%, transparent 60%),
+    radial-gradient(ellipse 58% 52% at 14% 86%, rgba(16, 185, 129, 0.46) 0%, transparent 60%),
+    linear-gradient(135deg, #d8e6ff 0%, #ead8ff 46%, #ffdce8 100%);
+}
+
+html[data-perf="luxe"][data-theme="dark"] .sequoia-backdrop,
+html[data-perf="luxe"][data-theme="windows-dark"] .sequoia-backdrop {
+  background-color: #05070e;
+  background-image:
+    radial-gradient(ellipse 65% 55% at 10% 12%, rgba(10, 132, 255, 0.52) 0%, transparent 58%),
+    radial-gradient(ellipse 60% 50% at 88% 10%, rgba(191, 90, 242, 0.48) 0%, transparent 56%),
+    radial-gradient(ellipse 55% 50% at 50% 55%, rgba(56, 189, 248, 0.24) 0%, transparent 58%),
+    radial-gradient(ellipse 58% 52% at 12% 88%, rgba(48, 209, 88, 0.36) 0%, transparent 56%),
+    radial-gradient(ellipse 60% 52% at 88% 85%, rgba(255, 55, 95, 0.40) 0%, transparent 56%);
 }
 
 html[data-perf="luxe"] .sequoia-backdrop::before,
 html[data-perf="luxe"] .sequoia-backdrop::after {
-  filter: blur(80px);
-  -webkit-filter: blur(80px);
-  opacity: 0.78;
-  animation: ambientMeshFloat 22s ease-in-out infinite alternate;
+  filter: blur(72px);
+  -webkit-filter: blur(72px);
+  opacity: 0.92;
+  animation: ambientMeshFloat 16s ease-in-out infinite alternate;
 }
 
-html[data-perf="luxe"] .dash-ai-status.ready .dash-ai-dot {
-  animation: pulseGreenDot 2.2s infinite;
-}
-
-html[data-perf="luxe"] body:not(.print-route) .dash-ai-status,
-html[data-perf="luxe"] body:not(.print-route) .dash-qa-btn,
-html[data-perf="luxe"] body:not(.print-route) .fab-chip-btn,
-html[data-perf="luxe"] body:not(.print-route) .kpi-period-btn {
-  backdrop-filter: var(--vf-blur-input) !important;
-  -webkit-backdrop-filter: var(--vf-blur-input) !important;
-}
-
-html[data-perf="luxe"] body:not(.print-route) .fab-search-bar:focus-within {
-  animation: borderGlowPulse 4s infinite alternate ease-in-out !important;
-}
-
-html[data-perf="luxe"] body:not(.print-route) .fab-search-bar.thinking {
-  animation: borderShimmer 2.5s infinite linear !important;
+/* Halo spéculaire & lueur de survol Liquid Glass */
+html[data-perf="luxe"] body:not(.print-route) .card,
+html[data-perf="luxe"] body:not(.print-route) .kpi-card,
+html[data-perf="luxe"] body:not(.print-route) .rpt-kpi,
+html[data-perf="luxe"] body:not(.print-route) .rpt-chart-card,
+html[data-perf="luxe"] body:not(.print-route) .rpt-top-card {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, border-color 0.24s ease, background-color 0.24s ease !important;
 }
 
 html[data-perf="luxe"] body:not(.print-route) .card:hover,
-html[data-perf="luxe"] body:not(.print-route) .kpi-card:hover {
-  transform: translateY(-2px) !important;
+html[data-perf="luxe"] body:not(.print-route) .kpi-card:hover,
+html[data-perf="luxe"] body:not(.print-route) .rpt-kpi:hover {
+  transform: translateY(-3px) scale(1.004) !important;
+  border-color: rgba(56, 189, 248, 0.55) !important;
+  box-shadow:
+    var(--vf-highlight),
+    0 24px 56px rgba(10, 132, 255, 0.20),
+    0 0 28px rgba(168, 85, 247, 0.16) !important;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .kpi-card.green:hover {
+  border-color: rgba(52, 211, 153, 0.6) !important;
+  box-shadow: var(--vf-highlight), 0 24px 56px rgba(16, 185, 129, 0.24) !important;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .kpi-card.red:hover {
+  border-color: rgba(251, 113, 133, 0.6) !important;
+  box-shadow: var(--vf-highlight), 0 24px 56px rgba(244, 63, 94, 0.24) !important;
+}
+
+html[data-perf="luxe"][data-theme="dark"] body:not(.print-route) .kpi-value,
+html[data-perf="luxe"][data-theme="windows-dark"] body:not(.print-route) .kpi-value {
+  text-shadow: 0 0 24px rgba(56, 189, 248, 0.28);
 }
 
 html[data-perf="luxe"] body:not(.print-route) .table-card:hover,
@@ -7350,6 +7403,69 @@ html[data-perf="luxe"] body:not(.print-route) .expenses-table-card:hover,
 html[data-perf="luxe"] body:not(.print-route) .bons-table-card:hover,
 html[data-perf="luxe"] body:not(.print-route) .dash-panel:hover {
   transform: none !important;
+}
+
+/* Barre IA Apple Intelligence & pilles givrées */
+html[data-perf="luxe"] .dash-ai-status.ready .dash-ai-dot {
+  animation: pulseGreenDot 1.9s infinite;
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.28), 0 0 12px rgba(34, 197, 94, 0.65);
+}
+
+html[data-perf="luxe"] body:not(.print-route) .dash-ai-status,
+html[data-perf="luxe"] body:not(.print-route) .dash-qa-btn,
+html[data-perf="luxe"] body:not(.print-route) .fab-chip-btn,
+html[data-perf="luxe"] body:not(.print-route) .kpi-period-btn {
+  backdrop-filter: var(--vf-blur-input) !important;
+  -webkit-backdrop-filter: var(--vf-blur-input) !important;
+  box-shadow: var(--vf-highlight), 0 8px 22px rgba(15, 23, 42, 0.14) !important;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .fab-chip-btn:hover,
+html[data-perf="luxe"] body:not(.print-route) .dash-qa-btn:hover {
+  transform: translateY(-2px) !important;
+  border-color: rgba(56, 189, 248, 0.55) !important;
+  box-shadow: var(--vf-highlight), 0 12px 28px rgba(10, 132, 255, 0.26) !important;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .fab-search-bar {
+  box-shadow:
+    var(--vf-highlight),
+    0 0 0 1px rgba(56, 189, 248, 0.24),
+    0 20px 50px rgba(10, 132, 255, 0.20),
+    0 0 40px rgba(168, 85, 247, 0.16) !important;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .fab-search-bar:focus-within {
+  animation: borderGlowPulse 3.4s infinite alternate ease-in-out !important;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .fab-search-bar.thinking {
+  animation: borderShimmer 2s infinite linear !important;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .fab-chat-area .fab-chat-bubble.model {
+  backdrop-filter: var(--vf-blur-input) !important;
+  -webkit-backdrop-filter: var(--vf-blur-input) !important;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .btn-primary:hover {
+  box-shadow: 0 10px 26px rgba(10, 132, 255, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+  transform: translateY(-1px);
+}
+
+html[data-perf="luxe"] .app-navbar {
+  box-shadow: 0 10px 36px rgba(15, 23, 42, 0.14), inset 0 -1px 0 rgba(255, 255, 255, 0.65) !important;
+}
+
+html[data-perf="luxe"][data-theme="dark"] .app-navbar,
+html[data-perf="luxe"][data-theme="windows-dark"] .app-navbar {
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+
+html[data-perf="luxe"] .js-perf-mode[data-perf-mode="luxe"].active {
+  border-color: rgba(245, 158, 11, 0.75) !important;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(168, 85, 247, 0.16)) !important;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25), 0 10px 28px rgba(168, 85, 247, 0.22) !important;
 }
 
 /* Ensure mobile drawer surface is highly readable in both light and dark modes */
