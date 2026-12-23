@@ -5,14 +5,11 @@
   .hist-shell { max-width: 1080px; margin: 0 auto; }
 
   .mac-surface {
-    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-    box-shadow: 0 4px 16px rgba(0,0,0,.04); overflow: hidden;
-    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    background: var(--vf-bg); border: 1px solid var(--vf-border-outer); border-radius: 20px;
+    box-shadow: var(--vf-highlight), var(--vf-shadow); overflow: hidden;
+    backdrop-filter: var(--vf-blur); -webkit-backdrop-filter: var(--vf-blur);
   }
-  [data-theme="dark"] .mac-surface {
-    background: rgba(13,20,38,.55); border-color: rgba(255,255,255,.08);
-    box-shadow: 0 8px 32px rgba(0,0,0,.3);
-  }
+  .hist-balance-value, .hist-stat-value { font-variant-numeric: tabular-nums; }
 
   /* Header */
   .hist-header {
@@ -110,12 +107,15 @@
   <section class="mac-surface">
     <!-- Compact Header -->
     <header class="hist-header">
-      <div style="min-width:0;">
-        <a href="{{ url_for('client_detail', client_id=client.id) }}" class="hist-back">
-          <i class="bi bi-arrow-left"></i> Client #{{ client.id }}
-        </a>
-        <h1 class="hist-name">{{ client.name }}</h1>
-        <p class="hist-meta">{{ client.phone or '-' }} · {{ client.address or '-' }}</p>
+      <div style="min-width:0;" class="d-flex align-items-center gap-3">
+        <span class="list-avatar client" style="width:44px;height:44px;border-radius:13px;font-size:1rem;" aria-hidden="true">{{ (client.name or '?')[:2] }}</span>
+        <div style="min-width:0;">
+          <a href="{{ url_for('client_detail', client_id=client.id) }}" class="hist-back">
+            <i class="bi bi-arrow-left"></i> Client #{{ client.id }}
+          </a>
+          <h1 class="hist-name">{{ client.name }}</h1>
+          <p class="hist-meta">{{ client.phone or '—' }} · {{ client.address or '—' }}</p>
+        </div>
       </div>
       <div class="hist-balance-box">
         <div class="hist-balance-label">Solde Actuel</div>

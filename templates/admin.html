@@ -66,7 +66,7 @@
               </select>
             </div>
             <div class="col-12 mt-3">
-              <button type="submit" class="btn btn-dark w-100">
+              <button type="submit" class="btn btn-primary w-100">
                 <span class="spinner-border spinner-border-sm me-1 btn-spinner" style="display:none;"></span>
                 Créer le compte
               </button>
@@ -169,7 +169,7 @@
             </div>
 
             <div>
-              <button type="submit" class="btn btn-dark w-100">
+              <button type="submit" class="btn btn-primary w-100">
                 <span class="spinner-border spinner-border-sm me-1 btn-spinner" style="display:none;"></span>
                 Enregistrer les paramètres
               </button>
@@ -222,7 +222,7 @@
 
             <!-- Test de connexion -->
             <div class="mt-2">
-              <button type="button" class="btn btn-outline-dark w-100" id="btnTestSabrinaConn">
+              <button type="button" class="btn btn-page-action-secondary w-100" id="btnTestSabrinaConn">
                 <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true" style="display:none;" id="testSabrinaSpinner"></span>
                 <i class="bi bi-arrow-repeat me-1" id="testSabrinaIcon"></i> Tester la connexion Gemini
               </button>
@@ -247,7 +247,7 @@
               <h5 class="section-title fw-bold text-primary"><i class="bi bi-sd-card me-1"></i> Sauvegardes locales</h5>
               <div class="small text-muted mt-1">Lancer une sauvegarde instantanée ou restaurer la base.</div>
             </div>
-            <button class="btn btn-dark btn-sm" id="btnTriggerBackupNow">
+            <button class="btn btn-primary btn-sm" id="btnTriggerBackupNow">
               <span class="spinner-border spinner-border-sm me-1 btn-spinner" style="display:none;"></span>
               <i class="bi bi-plus-lg me-1"></i> Sauvegarder
             </button>
@@ -323,7 +323,7 @@
               <input name="backup_event_retention" id="retentionEventInput" type="number" min="1" class="form-control form-control-sm">
             </div>
             <div class="col-12 d-grid mt-3">
-              <button type="submit" class="btn btn-outline-dark btn-sm">
+              <button type="submit" class="btn btn-page-action-secondary btn-sm">
                 <span class="spinner-border spinner-border-sm me-1 btn-spinner" style="display:none;"></span>
                 Enregistrer la configuration
               </button>
@@ -348,7 +348,7 @@
           <h5 class="section-title fw-bold text-primary"><i class="bi bi-shield-check me-1"></i> Journal d'Audit Approfondi & Traçabilité</h5>
           <div class="small text-muted mt-1">Superviser toutes les transactions, modifications, suppressions et connexions en temps réel.</div>
         </div>
-        <button class="btn btn-outline-dark btn-sm" id="btnExportAuditCSV"><i class="bi bi-file-earmark-spreadsheet me-1"></i> Exporter CSV</button>
+        <button class="btn btn-page-action-secondary btn-sm" id="btnExportAuditCSV"><i class="bi bi-file-earmark-spreadsheet me-1"></i> Exporter CSV</button>
       </div>
 
       <!-- Indicateurs KPI d'Audit -->
@@ -488,7 +488,7 @@
           </div>
 
           <div class="d-grid gap-2">
-            <button class="btn btn-outline-dark" id="btnRunMaintenance">
+            <button class="btn btn-page-action-secondary" id="btnRunMaintenance">
               <span class="spinner-border spinner-border-sm me-1 btn-spinner" style="display:none;"></span>
               <i class="bi bi-speedometer me-1"></i> Lancer la maintenance base
             </button>
@@ -822,7 +822,7 @@
               </td>
               <td>
                 <div class="d-flex align-items-center gap-1">
-                  <button class="btn btn-sm btn-outline-dark btn-save-user" data-uid="${u.id}">Sauver</button>
+                  <button class="btn btn-sm btn-page-action-secondary btn-save-user" data-uid="${u.id}">Sauver</button>
                   <button class="btn btn-sm btn-outline-danger btn-delete-user" data-uid="${escHtml(u.id)}" data-username="${escHtml(u.username)}" title="Supprimer définitivement l'utilisateur">
                     <i class="bi bi-trash"></i>
                   </button>

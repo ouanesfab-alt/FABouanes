@@ -216,7 +216,7 @@
           {% if preview.rows %}
             {% if preview.token %}
               <div class="mb-3">
-                <button type="button" class="btn btn-dark w-100" style="border-radius:10px;" id="btnConfirmBatch" data-token="{{ preview.token }}" data-total="{{ preview.rows|length }}">
+                <button type="button" class="btn btn-primary w-100" style="border-radius:10px;" id="btnConfirmBatch" data-token="{{ preview.token }}" data-total="{{ preview.rows|length }}">
                   <i class="bi bi-check2-circle me-1"></i>Confirmer cet import
                 </button>
               </div>
@@ -360,7 +360,7 @@
         
         <div class="d-flex justify-content-end gap-2 d-none flex-wrap" id="progressCloseContainer">
           <button type="button" class="btn btn-outline-primary btn-sm d-none" id="progressDownloadReportBtn"><i class="bi bi-download me-1"></i>Rapport CSV</button>
-          <a href="/contacts?type=client" class="btn btn-dark btn-sm d-none" id="progressViewClientsBtn">Voir les clients</a>
+          <a href="/contacts?type=client" class="btn btn-primary btn-sm d-none" id="progressViewClientsBtn">Voir les clients</a>
           <button type="button" class="btn btn-outline-secondary btn-sm" id="progressCloseBtn" data-bs-dismiss="modal">Fermer</button>
         </div>
       </div>

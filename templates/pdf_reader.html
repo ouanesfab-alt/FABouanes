@@ -418,7 +418,7 @@
           <span>Sélectionner un fichier PDF</span>
           <input type="file" id="pdfInput" name="pdf_file" accept=".pdf,application/pdf">
         </label>
-        <button class="btn btn-sm btn-dark" type="button" id="uploadButton"><i class="bi bi-plus-lg me-1"></i>Ajouter PDF</button>
+        <button class="btn btn-sm btn-primary" type="button" id="uploadButton"><i class="bi bi-plus-lg me-1"></i>Ajouter PDF</button>
       </form>
     </div>
   </div>
@@ -438,7 +438,7 @@
       <div class="mac-modal-actions-wrap">
         <a class="btn btn-sm btn-outline-secondary js-no-transition" id="modalSourceLink" href="#" title="Aller à la source"><i class="bi bi-box-arrow-up-right"></i></a>
         <a class="btn btn-sm btn-outline-secondary js-no-transition" id="modalPdfLink" href="#" target="_blank" rel="noopener noreferrer" title="Télécharger le PDF"><i class="bi bi-file-earmark-pdf"></i></a>
-        <button class="btn btn-sm btn-dark js-no-transition" id="modalPrintBtn" title="Imprimer"><i class="bi bi-printer"></i></button>
+        <button class="btn btn-sm btn-primary js-no-transition" id="modalPrintBtn" title="Imprimer"><i class="bi bi-printer"></i></button>
         <form method="post" action="{{ url_for('bons_space') }}" class="m-0 d-inline-block js-confirm-submit" data-confirm="Supprimer ce PDF ?" id="modalDeleteForm">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="action" value="delete">
