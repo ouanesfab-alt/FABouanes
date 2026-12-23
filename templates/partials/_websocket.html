@@ -31,7 +31,7 @@
               } else {
                   if (data === 'refresh_operations') {
                       showToast("Nouvelle opération enregistrée à distance.", "info", true);
-                      if (window.location.pathname.startsWith('/operations') && typeof window.onOperationsRefresh === 'function') {
+                      if (/^\/(operations|transactions)/.test(window.location.pathname) && typeof window.onOperationsRefresh === 'function') {
                           window.onOperationsRefresh();
                       }
                   } else if (data === 'backup_completed') {
@@ -57,7 +57,7 @@
       
       function showToast(message, category = "info", autoRefresh = false) {
           const duration = autoRefresh ? 6000 : 4500;
-          if (typeof window.showToast === 'function') {
+          if (!autoRefresh && typeof window.showToast === 'function') {
               window.showToast(message, category, { autoHide: true, duration });
               return;
           }

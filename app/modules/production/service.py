@@ -88,7 +88,9 @@ def _current_user_id() -> int | None:
 
 async def create_production_from_form(form, db: AsyncSession | None = None):
     async with unit_of_work(db, auto_commit=True) as session:
-        return await ProductionService(session).create_production(form)
+        result = await ProductionService(session).create_production(form)
+    invalidate_sellable_items_cache()
+    return result
 
 
 async def _create_production_from_form_impl(form, db: AsyncSession):
@@ -268,7 +270,6 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
         recipe_dict = recipe_obj.model_dump() if recipe_obj else None
         audit_event("save_recipe", "recipe", recipe_id, after=recipe_dict)
 
-    invalidate_sellable_items_cache()
     mark_backup_needed("create_production")
     remainder = output_qty - total_recipe_qty
     return {
@@ -284,7 +285,10 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
 
 async def delete_production_by_id(batch_id: int, db: AsyncSession | None = None) -> bool:
     async with unit_of_work(db, auto_commit=True) as session:
-        return await ProductionService(session).delete_production(batch_id)
+        ok = await ProductionService(session).delete_production(batch_id)
+    if ok:
+        invalidate_sellable_items_cache()
+    return ok
 
 
 async def _delete_production_by_id_impl(batch_id: int, db: AsyncSession) -> bool:
@@ -296,7 +300,6 @@ async def _delete_production_by_id_impl(batch_id: int, db: AsyncSession) -> bool
     if ok:
         log_activity("delete_production", "production", batch_id, "Suppression production")
         audit_event("delete_production", "production", batch_id, before=batch_dict, after=None)
-        invalidate_sellable_items_cache()
         mark_backup_needed("delete_production")
     return ok
 

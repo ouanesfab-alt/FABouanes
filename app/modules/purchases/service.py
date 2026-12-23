@@ -423,7 +423,7 @@ class PurchaseService:
             await self.session.commit()
 
             created = await self.purchase_repo.get_by_id(created_purchase_id)
-            invalidate_cache_domains("purchases", "catalog", "supplier", "dashboard")
+            invalidate_cache_domains("purchases", "catalog", "supplier", "supplier_detail_context", "sales_sellable_items", "dashboard")
             emit(
                 DomainEvent(
                     "create",
@@ -469,7 +469,7 @@ class PurchaseService:
         await self.session.commit()
 
         created = await self.doc_repo.get_by_id(doc_id)
-        invalidate_cache_domains("purchases", "catalog", "supplier", "dashboard")
+        invalidate_cache_domains("purchases", "catalog", "supplier", "supplier_detail_context", "sales_sellable_items", "dashboard")
         emit(DomainEvent("create", "purchase_document", doc_id, f"{len(lines)} ligne(s)", after=created))
 
         return {
@@ -536,7 +536,7 @@ class PurchaseService:
         await self.session.commit()
 
         after_context = await self.get_purchase_document_context(document_id)
-        invalidate_cache_domains("purchases", "catalog", "supplier", "dashboard")
+        invalidate_cache_domains("purchases", "catalog", "supplier", "supplier_detail_context", "sales_sellable_items", "dashboard")
         emit(
             DomainEvent(
                 "update", "purchase_document", document_id, f"{len(lines)} ligne(s)", before=before, after=after_context
@@ -594,7 +594,7 @@ class PurchaseService:
             await self.session.commit()
 
             created = await self.doc_repo.get_by_id(document_id)
-            invalidate_cache_domains("purchases", "catalog", "supplier", "dashboard")
+            invalidate_cache_domains("purchases", "catalog", "supplier", "supplier_detail_context", "sales_sellable_items", "dashboard")
             emit(
                 DomainEvent(
                     "update", "purchase_document", document_id, f"{len(lines)} ligne(s)", before=before, after=created
@@ -634,7 +634,7 @@ class PurchaseService:
         await self.session.commit()
 
         latest = await self.purchase_repo.get_by_id(new_purchase_id)
-        invalidate_cache_domains("purchases", "catalog", "supplier", "dashboard")
+        invalidate_cache_domains("purchases", "catalog", "supplier", "supplier_detail_context", "sales_sellable_items", "dashboard")
         emit(
             DomainEvent(
                 "update",
@@ -663,7 +663,7 @@ class PurchaseService:
         ok = await self.reverse_purchase(purchase_id)
         if ok:
             await self.session.commit()
-            invalidate_cache_domains("purchases", "catalog", "supplier", "dashboard")
+            invalidate_cache_domains("purchases", "catalog", "supplier", "supplier_detail_context", "sales_sellable_items", "dashboard")
             emit(DomainEvent("delete", "purchase", purchase_id, "Suppression achat", before=before, after=None))
         return ok
 

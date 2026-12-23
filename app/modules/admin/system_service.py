@@ -46,7 +46,7 @@ async def get_system_status(db: AsyncSession | None = None) -> dict:
                 return await _get_system_status_impl(session)
         return await _get_system_status_impl(db)
 
-    return await async_cached_result("system_status_cache", load, ttl_seconds=15.0)
+    return await async_cached_result(("system_status_cache",), load, ttl_seconds=15.0)
 
 
 async def _get_system_status_impl(db: AsyncSession) -> dict:

@@ -179,7 +179,7 @@ function setupGrid(table) {
     const q = input ? normalizeText(input.value) : '';
     currentRows.forEach(function (row) { row.style.display = !q || (row.dataset.searchText || '').includes(q) ? '' : 'none'; });
 
-    if (input && q !== (new URLSearchParams(window.location.search)).get('q')) {
+    if (input && q !== (new URLSearchParams(window.location.search).get('q') || '')) {
       const url = new URL(window.location);
       if (q) url.searchParams.set('q', input.value);
       else url.searchParams.delete('q');

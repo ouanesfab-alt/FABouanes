@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import secrets
 from types import SimpleNamespace
 
 from fastapi import Request
-from starlette.datastructures import FormData, UploadFile
+from starlette.datastructures import FormData, Headers, UploadFile
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.staticfiles import StaticFiles
 
@@ -21,9 +22,23 @@ import os
 from pathlib import Path
 from starlette.responses import Response
 
-_RAM_STATIC_CACHE: dict[str, tuple[bytes, str]] = {}
+_RAM_STATIC_CACHE: dict[str, tuple[bytes, str, str]] = {}
 _MAX_RAM_FILE_SIZE = 10 * 1024 * 1024  # 10 MB per static file limit
 _logger = logging.getLogger("fabouanes.middleware")
+
+
+def _make_etag(content: bytes) -> str:
+    return f'"{hashlib.sha256(content).hexdigest()}"'
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    for candidate in if_none_match.split(","):
+        token = candidate.strip()
+        if token == "*" or token == etag or (token.startswith("W/") and token[2:] == etag):
+            return True
+    return False
 
 
 def _cache_static_file(full_path: str | None, rel_path: str, media_type: str | None) -> None:
@@ -31,7 +46,8 @@ def _cache_static_file(full_path: str | None, rel_path: str, media_type: str | N
         return
     if os.path.isfile(full_path) and os.path.getsize(full_path) <= _MAX_RAM_FILE_SIZE:
         with open(full_path, "rb") as f:
-            _RAM_STATIC_CACHE[rel_path] = (f.read(), media_type or "application/octet-stream")
+            content = f.read()
+        _RAM_STATIC_CACHE[rel_path] = (content, media_type or "application/octet-stream", _make_etag(content))
 
 
 def preload_static_files(directory: str | Path) -> int:
@@ -46,7 +62,7 @@ def preload_static_files(directory: str | Path) -> int:
             try:
                 content = file_path.read_bytes()
                 media_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
-                _RAM_STATIC_CACHE[rel_path] = (content, media_type)
+                _RAM_STATIC_CACHE[rel_path] = (content, media_type, _make_etag(content))
                 count += 1
             except Exception as exc:
                 _logger.debug("Skipped preloading static file %s: %s", file_path, exc)
@@ -58,19 +74,29 @@ class CachedStaticFiles(StaticFiles):
         return super().is_not_modified(response_headers, request_headers)
 
     async def get_response(self, path: str, scope):
+        cache_control = "public, max-age=86400, stale-while-revalidate=604800"
         cached = _RAM_STATIC_CACHE.get(path)
         if cached:
-            content, media_type = cached
-            res = Response(content=content, media_type=media_type)
-            res.headers["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
-            return res
+            content, media_type, etag = cached
+            headers = {"Cache-Control": cache_control, "ETag": etag}
+            req_headers = Headers(scope=scope)
+            if _etag_matches(req_headers.get("if-none-match"), etag):
+                return Response(status_code=304, headers=headers)
+            return Response(content=content, media_type=media_type, headers=headers)
 
         response = await super().get_response(path, scope)
         if response.status_code == 200:
-            response.headers["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
+            response.headers["Cache-Control"] = cache_control
             try:
                 full_path = self.get_path(path)
                 await asyncio.to_thread(_cache_static_file, full_path, path, response.media_type)
+                cached_after = _RAM_STATIC_CACHE.get(path)
+                if cached_after:
+                    etag = cached_after[2]
+                    response.headers["ETag"] = etag
+                    req_headers = Headers(scope=scope)
+                    if _etag_matches(req_headers.get("if-none-match"), etag):
+                        return Response(status_code=304, headers={"Cache-Control": cache_control, "ETag": etag})
             except Exception as exc:
                 _logger.debug("Failed to cache static file %s: %s", path, exc)
         return response

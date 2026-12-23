@@ -193,7 +193,7 @@ export async function fabFetch(url, options = {}) {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      const errorMsg = errorData.error?.message || `Erreur serveur (${response.status})`;
+      const errorMsg = (typeof errorData.error === 'string' ? errorData.error : errorData.error?.message) || errorData.message || `Erreur serveur (${response.status})`;
       showToast(errorMsg, "error");
       throw new Error(errorMsg);
     }

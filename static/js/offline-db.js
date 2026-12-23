@@ -103,7 +103,7 @@ export async function getConflictOperations() {
 }
 
 /** Mettre à jour le statut et l'erreur éventuelle d'une opération */
-export async function updateOperationStatus(id, status, error = null) {
+export async function updateOperationStatus(id, status, error = null, incrementRetry = false) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx    = db.transaction('pending_ops', 'readwrite');
@@ -114,7 +114,9 @@ export async function updateOperationStatus(id, status, error = null) {
       if (!op) return resolve();
       op.status      = status;
       op.error       = error;
-      op.retry_count = (op.retry_count || 0) + (status === 'failed' ? 1 : 0);
+      if (incrementRetry || status === 'failed') {
+        op.retry_count = (op.retry_count || 0) + 1;
+      }
       const put = store.put(op);
       put.onsuccess = () => resolve();
       put.onerror   = () => reject(put.error);

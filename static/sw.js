@@ -1,5 +1,5 @@
-// FABOuanes ERP — Robust PWA Service Worker v2.42
-const CACHE_NAME = 'fabouanes-v2.42';
+// FABOuanes ERP — Robust PWA Service Worker v2.43
+const CACHE_NAME = 'fabouanes-v2.43';
 
 const STATIC_ASSETS = [
   '/static/offline.html',
@@ -89,12 +89,13 @@ self.addEventListener('fetch', (event) => {
     return !cc.includes('no-store') && !cc.includes('private');
   };
 
-  // API v1 & Mobile read queries: Network-First with cache fallback only when explicitly cacheable
+  // API v1 & Mobile read queries: Network-First; private/no-store responses are never stored in SW cache
   if (urlPath.startsWith('/api/v1/') || urlPath.startsWith('/api/mobile/')) {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (isCacheableResponse(response)) {
+          const cc = (response.headers.get('cache-control') || '').toLowerCase();
+          if (isCacheableResponse(response) && cc.includes('public')) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }
@@ -119,9 +120,9 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    caches.match(request, { ignoreSearch: true }).then((cachedResponse) => {
+    caches.match(request).then((cachedResponse) => {
       const fetchPromise = fetch(request).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
+        if (isCacheableResponse(networkResponse)) {
           const copy = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
         }
@@ -133,7 +134,11 @@ self.addEventListener('fetch', (event) => {
         fetchPromise.catch(() => {});
         return cachedResponse;
       }
-      return fetchPromise;
+      return fetchPromise.catch(async (err) => {
+        const fallback = await caches.match(request, { ignoreSearch: true });
+        if (fallback) return fallback;
+        throw err;
+      });
     })
   );
 });

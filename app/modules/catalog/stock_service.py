@@ -530,7 +530,7 @@ async def _create_purchase_record_impl(
         )
 
     await _recalc_purchase_document_totals_impl(document_id, db)
-    invalidate_cache_domains("purchases", "catalog", "dashboard")
+    invalidate_cache_domains("purchases", "catalog", "sales_sellable_items", "productions_context", "dashboard")
     emit(DomainEvent("create", "purchase", purchase_id, f"Achat #{purchase_id}", after=None))
     return purchase_id
 
@@ -665,7 +665,7 @@ async def _create_sale_record_impl(
             await db.flush()
 
         await _recalc_sale_document_totals_impl(document_id, db)
-        invalidate_cache_domains("sales", "client", "dashboard")
+        invalidate_cache_domains("sales", "sales_sellable_items", "client", "dashboard")
         if client_id:
             invalidate_client_cache(client_id)
         emit(DomainEvent("create", "sale", row_id, f"Vente finished {requested_sale_type}", after=None))
@@ -740,7 +740,7 @@ async def _create_sale_record_impl(
         await db.flush()
 
     await _recalc_sale_document_totals_impl(document_id, db)
-    invalidate_cache_domains("sales", "client", "dashboard")
+    invalidate_cache_domains("sales", "sales_sellable_items", "client", "dashboard")
     if client_id:
         invalidate_client_cache(client_id)
     emit(DomainEvent("create", "sale", row_id, f"Vente raw {requested_sale_type}", after=None))
@@ -835,7 +835,7 @@ async def _reverse_purchase_impl(purchase_id: int, db: AsyncSession) -> bool:
 
     if row.document_id:
         await _recalc_purchase_document_totals_impl(int(row.document_id), db)
-    invalidate_cache_domains("purchases", "catalog", "dashboard")
+    invalidate_cache_domains("purchases", "catalog", "sales_sellable_items", "productions_context", "dashboard")
     emit(DomainEvent("delete", "purchase", purchase_id, f"Suppression achat #{purchase_id}", after=None))
     return True
 
@@ -881,7 +881,7 @@ async def _reverse_sale_impl(kind: str, row_id: int, db: AsyncSession) -> bool:
         )
         if row.document_id:
             await _recalc_sale_document_totals_impl(int(row.document_id), db)
-        invalidate_cache_domains("sales", "client", "dashboard")
+        invalidate_cache_domains("sales", "sales_sellable_items", "client", "dashboard")
         if row.client_id:
             invalidate_client_cache(row.client_id)
         emit(DomainEvent("delete", "sale", row_id, "Suppression vente finished", after=None))
@@ -919,7 +919,7 @@ async def _reverse_sale_impl(kind: str, row_id: int, db: AsyncSession) -> bool:
     )
     if row.document_id:
         await _recalc_sale_document_totals_impl(int(row.document_id), db)
-    invalidate_cache_domains("sales", "client", "dashboard")
+    invalidate_cache_domains("sales", "sales_sellable_items", "client", "dashboard")
     if row.client_id:
         invalidate_client_cache(row.client_id)
     emit(DomainEvent("delete", "sale", row_id, "Suppression vente raw", after=None))
@@ -1015,7 +1015,7 @@ async def _apply_finished_production_impl(
         reference_id,
         db=db,
     )
-    invalidate_cache_domains("finished", "raw", "dashboard", "stock")
+    invalidate_cache_domains("finished", "raw", "sales_sellable_items", "productions_context", "dashboard", "stock")
 
 
 async def reverse_production(batch_id: int, db: AsyncSession | None = None) -> bool:
@@ -1100,7 +1100,7 @@ async def _reverse_production_impl(batch_id: int, db: AsyncSession) -> bool:
     await db.delete(batch)
     await db.flush()
 
-    invalidate_cache_domains("finished", "raw", "dashboard", "stock")
+    invalidate_cache_domains("finished", "raw", "sales_sellable_items", "productions_context", "dashboard", "stock")
     emit(
         DomainEvent(
             "delete",

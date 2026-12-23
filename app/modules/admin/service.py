@@ -13,7 +13,7 @@ from app.core.async_db import get_async_sessionmaker
 from app.core.audit import audit_event, list_audit_logs
 from app.core.config import APP_DATA_DIR, DEFAULT_ADMIN_USERNAME
 from app.core.database import db_manager as helper_db_manager
-from app.infra.perf_cache import async_cached_result
+from app.infra.perf_cache import async_cached_result, invalidate_cache_domains
 from app.core.security import validate_password_strength
 from app.infra.storage import (
     backup_database,
@@ -63,6 +63,7 @@ async def create_user_account(username: str, password: str, role: str, db: Async
     created_user = await get_user_by_id(user_id, db=db)
     log_activity("create_user", "user", user_id, f"Creation du compte {username}")
     audit_event("create_user", "user", user_id, after=created_user)
+    invalidate_cache_domains("admin_view_data")
     try:
         mark_backup_needed("create_user")
     except Exception as exc:
@@ -125,6 +126,7 @@ async def update_user_account(
         detail += " mot_de_passe=modifie"
     log_activity("update_user", "user", user_id, detail)
     audit_event("update_user", "user", user_id, before=before, after=updated)
+    invalidate_cache_domains("admin_view_data")
     try:
         mark_backup_needed("update_user_password" if password_changed else "update_user")
     except Exception as exc:
@@ -148,6 +150,7 @@ async def delete_user_account(user_id: int, db: AsyncSession | None = None):
         if deleted:
             log_activity("delete_user", "user", user_id, f"Username={user['username']}")
             audit_event("delete_user", "user", user_id, before=before, after=None)
+            invalidate_cache_domains("admin_view_data")
             try:
                 mark_backup_needed("delete_user")
             except Exception as exc:

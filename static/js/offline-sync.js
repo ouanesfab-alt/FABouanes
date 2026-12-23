@@ -12,6 +12,9 @@ import {
 
 const SYNC_ENDPOINT = '/api/mobile/v1/offline/sync';
 const BULK_SYNC_ENDPOINT = '/api/mobile/v1/offline/sync/bulk';
+const MAX_SYNC_RETRIES = 3;
+const REF_PAGE_SIZE = 100;
+const CONFLICT_STATUS_CODES = new Set([400, 401, 403, 409, 422]);
 
 /** Met à jour le badge dans la navbar (desktop et mobile) */
 async function updatePendingBadge() {
@@ -150,7 +153,7 @@ async function _doSyncPendingOperations() {
       } else {
         const rawText = await res.text();
         let reason = rawText;
-        let isConflict = res.status === 409 || res.status === 422;
+        let isConflict = CONFLICT_STATUS_CODES.has(res.status);
 
         try {
           const json = JSON.parse(rawText);
@@ -159,16 +162,18 @@ async function _doSyncPendingOperations() {
         } catch (_) {}
 
         if (isConflict) {
-          // Dead-Letter Queue : marque en 'conflict' dans IndexedDB sans bloquer les suivantes
+          // Dead-Letter Queue : marque en 'conflict' dans IndexedDB sans bloquer les suivantes (inclut 401/403)
           await updateOperationStatus(op.id, 'conflict', reason);
           conflicts++;
         } else {
-          await updateOperationStatus(op.id, op.retry_count >= 3 ? 'failed' : 'pending', reason);
+          const nextRetry = (op.retry_count || 0) + 1;
+          await updateOperationStatus(op.id, nextRetry >= MAX_SYNC_RETRIES ? 'failed' : 'pending', reason, true);
           failed++;
         }
       }
     } catch (e) {
-      await updateOperationStatus(op.id, 'pending', e.message);
+      const nextRetry = (op.retry_count || 0) + 1;
+      await updateOperationStatus(op.id, nextRetry >= MAX_SYNC_RETRIES ? 'failed' : 'pending', e.message, true);
       failed++;
     }
   }
@@ -187,7 +192,14 @@ export async function syncOperationsBulk(operations) {
   if (!navigator.onLine || !operations || operations.length === 0) {
     return { results: [] };
   }
+  if (_syncInFlight) return _syncInFlight;
+  _syncInFlight = _doSyncOperationsBulk(operations).finally(() => {
+    _syncInFlight = null;
+  });
+  return _syncInFlight;
+}
 
+async function _doSyncOperationsBulk(operations) {
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
   const opsPayload = operations.map(op => ({
     mutation_id: op.mutation_id || op.uuid,
@@ -210,7 +222,25 @@ export async function syncOperationsBulk(operations) {
     });
 
     if (!res.ok) {
-      return { error: await res.text() };
+      const errorText = await res.text();
+      let reason = errorText || `HTTP ${res.status}`;
+      try {
+        const errJson = JSON.parse(errorText);
+        reason = errJson.reason || errJson.error || errJson.detail || reason;
+      } catch (_) {}
+
+      const isConflict = CONFLICT_STATUS_CODES.has(res.status);
+      for (const op of operations) {
+        if (isConflict) {
+          await updateOperationStatus(op.id, 'conflict', reason);
+        } else {
+          const nextRetry = (op.retry_count || 0) + 1;
+          await updateOperationStatus(op.id, nextRetry >= MAX_SYNC_RETRIES ? 'failed' : 'pending', reason, true);
+        }
+      }
+      await updatePendingBadge();
+      showSyncToast(`Échec de la synchronisation groupée (${res.status})`, 'danger');
+      throw new Error(`Bulk sync failed (${res.status}): ${reason}`);
     }
 
     const data = await res.json();
@@ -221,13 +251,23 @@ export async function syncOperationsBulk(operations) {
       const match = results.find(r => r.mutation_id === (op.mutation_id || op.uuid)) || results[i];
       if (!match) continue;
 
-      if (match.status === 'conflict' || match.status_code === 422 || match.status_code === 409) {
+      const statusCode = Number(match.status_code || 0);
+      if (match.status === 'conflict' || CONFLICT_STATUS_CODES.has(statusCode)) {
         const reason = match.error || match.response?.reason || 'Conflit de validation';
         await updateOperationStatus(op.id, 'conflict', reason);
-      } else if (match.status === 'synced' || match.status_code === 200) {
+      } else if (match.status === 'synced' || (statusCode >= 200 && statusCode < 300)) {
         await updateOperationStatus(op.id, 'synced');
-      } else if (match.status_code >= 500) {
-        await updateOperationStatus(op.id, op.retry_count >= 3 ? 'failed' : 'pending', match.error);
+      } else if (statusCode === 429 || statusCode >= 500 || statusCode === 0) {
+        const nextRetry = (op.retry_count || 0) + 1;
+        await updateOperationStatus(
+          op.id,
+          nextRetry >= MAX_SYNC_RETRIES ? 'failed' : 'pending',
+          match.error || `HTTP ${statusCode || 'erreur'}`,
+          true
+        );
+      } else {
+        const reason = match.error || match.response?.reason || `Statut inattendu (${statusCode})`;
+        await updateOperationStatus(op.id, 'conflict', reason);
       }
     }
 
@@ -239,6 +279,31 @@ export async function syncOperationsBulk(operations) {
   }
 }
 
+async function fetchAllPages(endpoint, opts) {
+  const all = [];
+  let page = 1;
+  while (true) {
+    const res = await fetch(`${endpoint}?page_size=${REF_PAGE_SIZE}&page=${page}`, opts);
+    if (res.status === 401 || res.status === 403) {
+      return { authError: true, ok: false, items: [] };
+    }
+    if (!res.ok) {
+      return { authError: false, ok: false, items: all };
+    }
+    const body = await res.json();
+    const items = Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []);
+    all.push(...items);
+    const meta = body.meta || {};
+    const returned = typeof meta.returned === 'number' ? meta.returned : items.length;
+    const total = typeof meta.total === 'number' ? meta.total : null;
+    if (returned < REF_PAGE_SIZE || (total !== null && all.length >= total)) {
+      break;
+    }
+    page++;
+  }
+  return { authError: false, ok: true, items: all };
+}
+
 /** Met en cache les données de référence (clients, catalogue) */
 export async function cacheReferenceData() {
   if (!navigator.onLine) return;
@@ -247,30 +312,32 @@ export async function cacheReferenceData() {
   try {
     const opts = { credentials: 'include' };
     const [clientsRes, catalogRes, suppliersRes, rawMaterialsRes] = await Promise.all([
-      fetch('/api/v1/clients?limit=500', opts),
+      fetchAllPages('/api/v1/clients', opts),
       fetch('/api/v1/sellable-items', opts),
-      fetch('/api/v1/suppliers?limit=500', opts),
-      fetch('/api/v1/raw-materials?limit=500', opts),
+      fetchAllPages('/api/v1/suppliers', opts),
+      fetchAllPages('/api/v1/raw-materials', opts),
     ]);
     // Silently abort if not authenticated (user not logged in yet)
-    if ([clientsRes, catalogRes, suppliersRes, rawMaterialsRes]
-        .some(r => r.status === 401 || r.status === 403)) return;
+    if (
+      clientsRes.authError ||
+      suppliersRes.authError ||
+      rawMaterialsRes.authError ||
+      catalogRes.status === 401 ||
+      catalogRes.status === 403
+    ) return;
 
     if (clientsRes.ok) {
-      const data = await clientsRes.json();
-      await cacheRefData('clients', data.data || data);
+      await cacheRefData('clients', clientsRes.items);
     }
     if (catalogRes.ok) {
       const data = await catalogRes.json();
       await cacheRefData('catalog', data.data || data);
     }
     if (suppliersRes.ok) {
-      const data = await suppliersRes.json();
-      await cacheRefData('suppliers', data.data || data);
+      await cacheRefData('suppliers', suppliersRes.items);
     }
     if (rawMaterialsRes.ok) {
-      const data = await rawMaterialsRes.json();
-      await cacheRefData('raw_materials', data.data || data);
+      await cacheRefData('raw_materials', rawMaterialsRes.items);
     }
   } catch (e) {
     console.warn('[FAB offline] Impossible de mettre en cache les données de référence :', e);

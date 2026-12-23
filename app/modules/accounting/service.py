@@ -63,6 +63,7 @@ class AccountingService:
         args=None,
         path: str = "/operations",
         db: AsyncSession | None = None,
+        export_all: bool = False,
     ) -> dict:
         return await transactions_context(
             filter_type=filter_type,
@@ -72,6 +73,7 @@ class AccountingService:
             args=args,
             path=path,
             db=db,
+            export_all=export_all,
         )
 
     @staticmethod
@@ -107,10 +109,11 @@ async def transactions_context(
     args=None,
     path: str = "/operations",
     db: AsyncSession | None = None,
+    export_all: bool = False,
 ) -> dict:
     async with unit_of_work(db) as session:
         return await _transactions_context_impl(
-            filter_type, filter_name, filter_date, filter_operation, args, path, session
+            filter_type, filter_name, filter_date, filter_operation, args, path, session, export_all=export_all
         )
 
 
@@ -122,6 +125,7 @@ async def _transactions_context_impl(
     args: Any,
     path: str,
     db: AsyncSession,
+    export_all: bool = False,
 ) -> dict:
     name_filter = (filter_name or "").strip().lower()
     date_filter = (filter_date or "").strip()
@@ -373,16 +377,25 @@ async def _transactions_context_impl(
         combined.c.id.desc(),
     )
 
-    requested_size = int((args or {}).get("page_size", 0) or 0)
-    page, page_size, offset = parse_pagination(args)
-    if requested_size > MAX_PAGE_SIZE:
-        page_size = MAX_PAGE_SIZE
-
     count_stmt = select(func.count()).select_from(combined)
     count_res = await db.execute(count_stmt)
     total = int(count_res.scalar() or 0)
 
-    paged_stmt = ordered_stmt.offset(offset).limit(page_size)
+    if export_all:
+        page = 1
+        offset = 0
+        page_size = total or 1
+        paged_stmt = ordered_stmt.offset(0)
+    else:
+        try:
+            requested_size = int((args or {}).get("page_size", 0) or 0)
+        except (ValueError, TypeError):
+            requested_size = 0
+        page, page_size, offset = parse_pagination(args)
+        if requested_size > MAX_PAGE_SIZE:
+            page_size = MAX_PAGE_SIZE
+        paged_stmt = ordered_stmt.offset(offset).limit(page_size)
+
     rows_res = await db.execute(paged_stmt)
     rows = rows_res.all()
 

@@ -77,8 +77,15 @@ export function initShortcutsModule() {
 
     // Ctrl + S or Ctrl + Enter: Submit the active form directly
     if (isCmdOrCtrl && (e.key === 'Enter' || e.key.toLowerCase() === 's')) {
-      const activeForm = document.activeElement?.closest('form') 
-        || document.querySelector('form:not([style*="display: none"]):not([hidden])');
+      if (e.defaultPrevented) return;
+      if (e.key.toLowerCase() === 's' && window.location.pathname.startsWith('/notes')) return;
+      const focusedForm = document.activeElement?.closest('form');
+      const validFocusedForm = focusedForm && !focusedForm.classList.contains('js-logout-form') && !focusedForm.hidden && focusedForm.style.display !== 'none'
+        ? focusedForm
+        : null;
+      const scope = document.getElementById('main-content') || document;
+      const activeForm = validFocusedForm
+        || scope.querySelector('form:not([hidden]):not([style*="display: none"]):not(.js-logout-form)');
       if (activeForm) {
         e.preventDefault();
         const submitBtn = activeForm.querySelector('button[type="submit"], input[type="submit"], .btn-success, .btn-primary');

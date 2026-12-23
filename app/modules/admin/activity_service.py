@@ -301,7 +301,7 @@ async def list_activity_actions(db: AsyncSession | None = None) -> list[str]:
                 return await _list_activity_actions_impl(session)
         return await _list_activity_actions_impl(db)
 
-    return await async_cached_result("activity_actions_list", load, ttl_seconds=60.0)
+    return await async_cached_result(("activity_actions_list",), load, ttl_seconds=60.0)
 
 
 async def _list_activity_actions_impl(db: AsyncSession) -> list[str]:
@@ -316,7 +316,7 @@ async def list_activity_entity_types(db: AsyncSession | None = None) -> list[str
                 return await _list_activity_entity_types_impl(session)
         return await _list_activity_entity_types_impl(db)
 
-    return await async_cached_result("activity_entity_types_list", load, ttl_seconds=60.0)
+    return await async_cached_result(("activity_entity_types_list",), load, ttl_seconds=60.0)
 
 
 async def _list_activity_entity_types_impl(db: AsyncSession) -> list[str]:

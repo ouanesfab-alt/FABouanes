@@ -44,31 +44,32 @@ class ExpenseRepository(AsyncRepository[Expense]):
 # ── CRUD ──
 
 
+def _parse_iso_date(val: Any) -> d_cls | None:
+    if not val:
+        return None
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, d_cls):
+        return val
+    s = str(val).strip()
+    if not s:
+        return None
+    try:
+        return d_cls.fromisoformat(s)
+    except ValueError:
+        return None
+
+
 async def get_all_expenses(db: AsyncSession, filters: dict[str, Any] | None = None) -> list[Expense]:
-    from datetime import date as _date
-
-    def _parse_iso(val):
-        if not val:
-            return None
-        if isinstance(val, _date):
-            return val
-        s = str(val).strip()
-        if not s:
-            return None
-        try:
-            return _date.fromisoformat(s)
-        except ValueError:
-            return None
-
     stmt = select(Expense)
     conditions = []
     if filters:
         if filters.get("category"):
             conditions.append(Expense.category == filters["category"])
-        d_from = _parse_iso(filters.get("date_from"))
+        d_from = _parse_iso_date(filters.get("date_from"))
         if d_from is not None:
             conditions.append(Expense.date >= d_from)
-        d_to = _parse_iso(filters.get("date_to"))
+        d_to = _parse_iso_date(filters.get("date_to"))
         if d_to is not None:
             conditions.append(Expense.date <= d_to)
         if filters.get("q") and str(filters["q"]).strip():
@@ -135,15 +136,13 @@ async def delete_expense(db: AsyncSession, expense_id: int) -> None:
 
 
 async def expenses_total(db: AsyncSession, date_from: str | None = None, date_to: str | None = None) -> float:
-    from datetime import date as _date
-
     stmt = select(func.coalesce(func.sum(Expense.amount), 0.0).label("total"))
     conditions = []
-    if date_from and str(date_from).strip():
-        d_from = date_from if isinstance(date_from, _date) else _date.fromisoformat(str(date_from).strip())
+    d_from = _parse_iso_date(date_from)
+    if d_from is not None:
         conditions.append(Expense.date >= d_from)
-    if date_to and str(date_to).strip():
-        d_to = date_to if isinstance(date_to, _date) else _date.fromisoformat(str(date_to).strip())
+    d_to = _parse_iso_date(date_to)
+    if d_to is not None:
         conditions.append(Expense.date <= d_to)
     if conditions:
         stmt = stmt.where(and_(*conditions))
@@ -154,17 +153,15 @@ async def expenses_total(db: AsyncSession, date_from: str | None = None, date_to
 async def expenses_by_category(
     db: AsyncSession, date_from: str | None = None, date_to: str | None = None
 ) -> list[dict]:
-    from datetime import date as _date
-
     stmt = select(
         Expense.category, func.coalesce(func.sum(Expense.amount), 0.0).label("total"), func.count().label("count")
     )
     conditions = []
-    if date_from and str(date_from).strip():
-        d_from = date_from if isinstance(date_from, _date) else _date.fromisoformat(str(date_from).strip())
+    d_from = _parse_iso_date(date_from)
+    if d_from is not None:
         conditions.append(Expense.date >= d_from)
-    if date_to and str(date_to).strip():
-        d_to = date_to if isinstance(date_to, _date) else _date.fromisoformat(str(date_to).strip())
+    d_to = _parse_iso_date(date_to)
+    if d_to is not None:
         conditions.append(Expense.date <= d_to)
     if conditions:
         stmt = stmt.where(and_(*conditions))

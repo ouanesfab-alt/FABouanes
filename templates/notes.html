@@ -748,11 +748,11 @@
     if (generalNotes.length > 0) {
       sectionNotes.style.display = 'block';
       generalNotes.forEach(note => listNotes.appendChild(createNoteItemHTML(note)));
+    } else if (pinnedNotes.length === 0) {
+      sectionNotes.style.display = 'block';
+      listNotes.innerHTML = '<div class="text-center text-muted small p-4">Aucune note trouvée</div>';
     } else {
       sectionNotes.style.display = 'none';
-      if (pinnedNotes.length === 0) {
-        listNotes.innerHTML = '<div class="text-center text-muted small p-4">Aucune note trouvée</div>';
-      }
     }
   }
 

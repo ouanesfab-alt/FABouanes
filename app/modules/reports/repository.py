@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import inspect
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Numeric, String, case, cast, func, literal_column, select, union_all
@@ -36,6 +36,22 @@ from app.modules.reports.dashboard_repo import (
     list_recent_operations,
     refresh_client_balances_view,
 )
+
+
+def _parse_iso_date(val: Any) -> date | None:
+    if not val:
+        return None
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    s = str(val).strip()
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        return None
 
 
 class ReportsRepository:
@@ -108,8 +124,8 @@ class ReportsRepository:
     async def get_top_products_by_revenue(
         self, limit: int = 10, date_from: str | None = None, date_to: str | None = None
     ) -> list[dict[str, Any]]:
-        date_from_val = date.fromisoformat(date_from) if isinstance(date_from, str) else date_from
-        date_to_val = date.fromisoformat(date_to) if isinstance(date_to, str) else date_to
+        date_from_val = _parse_iso_date(date_from)
+        date_to_val = _parse_iso_date(date_to)
         # Finished products subquery
         stmt_f = (
             select(
@@ -166,8 +182,8 @@ class ReportsRepository:
     async def get_top_clients_by_revenue(
         self, limit: int = 10, date_from: str | None = None, date_to: str | None = None
     ) -> list[dict[str, Any]]:
-        date_from_val = date.fromisoformat(date_from) if isinstance(date_from, str) else date_from
-        date_to_val = date.fromisoformat(date_to) if isinstance(date_to, str) else date_to
+        date_from_val = _parse_iso_date(date_from)
+        date_to_val = _parse_iso_date(date_to)
         # Finished sales subquery
         stmt_f = (
             select(
@@ -224,8 +240,8 @@ class ReportsRepository:
         return [dict(row) for row in res.mappings().all()]
 
     async def get_period_summary(self, date_from: str | None = None, date_to: str | None = None) -> dict[str, float]:
-        date_from_val = date.fromisoformat(date_from) if isinstance(date_from, str) else date_from
-        date_to_val = date.fromisoformat(date_to) if isinstance(date_to, str) else date_to
+        date_from_val = _parse_iso_date(date_from)
+        date_to_val = _parse_iso_date(date_to)
         # 1. Sales
         stmt_s_total = select(func.coalesce(func.sum(Sale.total), 0))
         stmt_rs_total = select(func.coalesce(func.sum(RawSale.total), 0))
@@ -349,8 +365,8 @@ class ReportsRepository:
             return []
 
     async def get_expenses_total(self, date_from: str | None = None, date_to: str | None = None) -> float:
-        date_from_val = date.fromisoformat(date_from) if isinstance(date_from, str) else date_from
-        date_to_val = date.fromisoformat(date_to) if isinstance(date_to, str) else date_to
+        date_from_val = _parse_iso_date(date_from)
+        date_to_val = _parse_iso_date(date_to)
         try:
             stmt = select(func.coalesce(func.sum(Expense.amount), 0))
             if date_from_val:
@@ -375,8 +391,8 @@ class ReportsRepository:
         )
 
     async def get_cost_of_goods(self, date_from: str | None = None, date_to: str | None = None) -> float:
-        date_from_val = date.fromisoformat(date_from) if isinstance(date_from, str) else date_from
-        date_to_val = date.fromisoformat(date_to) if isinstance(date_to, str) else date_to
+        date_from_val = _parse_iso_date(date_from)
+        date_to_val = _parse_iso_date(date_to)
 
         # 1. Sales cost of goods (convert Sale.unit to kg before multiplying by cost_price_snapshot/kg)
         sale_qty_kg = self._qty_in_kg_expr(Sale.unit, Sale.quantity)
@@ -408,10 +424,12 @@ class ReportsRepository:
                 func.sum(Expense.amount).label("total"),
                 func.count().label("count"),
             )
-            if date_from:
-                stmt = stmt.where(Expense.date >= date.fromisoformat(date_from) if isinstance(date_from, str) else date_from)
-            if date_to:
-                stmt = stmt.where(Expense.date <= date.fromisoformat(date_to) if isinstance(date_to, str) else date_to)
+            date_from_val = _parse_iso_date(date_from)
+            date_to_val = _parse_iso_date(date_to)
+            if date_from_val:
+                stmt = stmt.where(Expense.date >= date_from_val)
+            if date_to_val:
+                stmt = stmt.where(Expense.date <= date_to_val)
             stmt = stmt.group_by(Expense.category).order_by(literal_column("total").desc())
 
             res = await self.session.execute(stmt)

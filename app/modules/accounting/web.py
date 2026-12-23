@@ -341,16 +341,15 @@ async def operations_page(request: Request, db: AsyncSession = Depends(get_async
 
     fmt = request.query_params.get("format", "").lower()
     if fmt in ("csv", "xlsx"):
-        large_args = dict(request.query_params)
-        large_args["page_size"] = 1000000
         context = await transactions_context(
             filter_type=str(request.query_params.get("type", "all") or "all"),
             filter_name=str(request.query_params.get("name", "") or ""),
             filter_date=str(request.query_params.get("date", "") or ""),
             filter_operation=str(request.query_params.get("operation", "") or ""),
-            args=large_args,
+            args=request.query_params,
             path=request.url.path,
             db=db,
+            export_all=True,
         )
         data = context["transactions"]
 

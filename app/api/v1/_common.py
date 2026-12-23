@@ -61,4 +61,7 @@ def add_cache_headers(request, response, response_data, max_age: int = 30) -> No
 
     if_none_match = request.headers.get("if-none-match")
     if if_none_match and if_none_match.strip() == etag:
-        raise HTTPException(status_code=304)
+        raise HTTPException(
+            status_code=304,
+            headers={"ETag": etag, "Cache-Control": response.headers["Cache-Control"]},
+        )

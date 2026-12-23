@@ -437,9 +437,9 @@ async function loadRecipe(recipeId) {
   }
   let recipe = SAVED_RECIPES.find(r => String(r.id) === String(recipeId));
   try {
-    const res = await fetch(`/api/recipe/${recipeId}`);
+    const res = await fetch(`/api/v1/recipes/${recipeId}`);
     const data = await res.json();
-    if (data.ok) recipe = data.recipe;
+    if (data.success && data.data) recipe = data.data;
   } catch (e) {}
 
   if (!recipe) {

@@ -212,16 +212,19 @@
     let salePrice = parseFloat(option.dataset.price || 0);
     let stock = parseFloat(option.dataset.stock || 0);
     let cost = parseFloat(option.dataset.cost || 0);
-    try{
-      const response = await fetch(`/api/item-info?kind=${kind}&id=${id}`);
-      const data = await response.json();
-      if(data.ok){
-        unit = data.item.unit || unit;
-        salePrice = parseFloat(data.item.sale_price || salePrice || 0);
-        stock = parseFloat(data.item.stock_qty || stock || 0);
-        cost = parseFloat(data.item.avg_cost || cost || 0);
-      }
-    }catch(error){}
+    const hasDataset = Boolean(option && (option.dataset.unit !== undefined || option.dataset.price !== undefined || option.dataset.stock !== undefined));
+    if(!hasDataset){
+      try{
+        const response = await fetch(`/api/item-info?kind=${kind}&id=${id}`);
+        const data = await response.json();
+        if(data.ok){
+          unit = data.item.unit || unit;
+          salePrice = parseFloat(data.item.sale_price || salePrice || 0);
+          stock = parseFloat(data.item.stock_qty || stock || 0);
+          cost = parseFloat(data.item.avg_cost || cost || 0);
+        }
+      }catch(error){}
+    }
     if(forcedUnit){
       unit = forcedUnit;
       unitSelect.dataset.touched = '';
@@ -245,7 +248,7 @@
     updateDocumentTotal();
   }
  
-  function attachLine(row){
+  function attachLine(row, hasPrefill){
     const itemSelect = row.querySelector('.sale-item');
     const unitSelect = row.querySelector('.sale-unit');
     const qtyInput = row.querySelector('.sale-qty');
@@ -289,7 +292,7 @@
       renumberLines();
       updateDocumentTotal();
     });
-    syncLine(row, true);
+    syncLine(row, !hasPrefill);
   }
 
   function addLine(prefill){
@@ -328,7 +331,7 @@
       unitSelect.dataset.touched = '1';
     }
 
-    attachLine(row);
+    attachLine(row, !!prefill);
     renumberLines();
     if(prefill){
       updateLineTotal(row);

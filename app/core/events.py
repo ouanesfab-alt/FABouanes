@@ -270,15 +270,17 @@ def _auto_domain_cache_invalidation(event: DomainEvent) -> None:
     domains = set()
     et = event.entity_type
     if et in ("sale", "raw_sale", "sale_document"):
-        domains.update(["sales", "dashboard", "clients"])
+        domains.update(["sales", "dashboard", "clients", "client_detail", "contacts_context"])
     elif et in ("purchase", "purchase_document"):
-        domains.update(["purchases", "dashboard", "stock"])
+        domains.update(["purchases", "dashboard", "stock", "productions_context"])
     elif et in ("payment",):
-        domains.update(["sales", "purchases", "clients", "dashboard"])
-    elif et in ("raw_material", "finished_product", "production_batch", "stock", "inventory"):
-        domains.update(["stock", "dashboard"])
+        domains.update(["sales", "purchases", "clients", "client_detail", "contacts_context", "dashboard"])
+    elif et in ("raw_material", "finished_product", "production_batch", "production", "stock", "inventory"):
+        domains.update(["stock", "dashboard", "productions_context"])
     elif et in ("client",):
-        domains.update(["clients", "dashboard"])
+        domains.update(["clients", "client_detail", "contacts_context", "dashboard"])
+    elif et in ("supplier",):
+        domains.update(["clients", "contacts_context", "supplier_detail_context", "dashboard"])
     elif et in ("expense",):
         domains.update(["dashboard"])
     else:
@@ -311,9 +313,10 @@ def _auto_invalidate_client_cache(event: DomainEvent) -> None:
                     ("client_detail_context", client_id),
                     ("client_history_context", client_id),
                 ]
-                with _BACKEND._lock:
-                    for key in keys_to_delete:
-                        _BACKEND._cache.pop(key, None)
+                if hasattr(_BACKEND, "invalidate_keys"):
+                    _BACKEND.invalidate_keys(*keys_to_delete)
+                else:
+                    _BACKEND.invalidate_domains("client_detail", "client_history", "client_account")
             except Exception as e:
                 logger.debug("Failed to handle remote client cache invalidation: %s", e)
 

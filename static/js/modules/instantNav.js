@@ -35,6 +35,7 @@ export function prefetch(url) {
   if (!url || prefetchedUrls.has(url)) return;
   if (url.startsWith('#') || url.startsWith('javascript:')) return;
   if (url.includes('/logout') || url.includes('/print/')) return;
+  if (url.includes('/export') || url.includes('/file/') || url.includes('/api/')) return;
   // Ne pas précharger de formulaires transactionnels complexes (création/édition/suppression)
   if (url.includes('/new') || url.includes('/edit') || url.includes('/create') || url.includes('/delete')) return;
 
@@ -57,6 +58,8 @@ export function prefetchPrimaryRoutes() {
 }
 
 let _prefetchHandler = null;
+let _mouseoutHandler = null;
+let _hoverTimer = null;
 let _clickHandler = null;
 
 let navAbortController = null;
@@ -127,11 +130,19 @@ export async function navigateTo(url, push = true) {
 }
 
 export function destroyInstantNavModule() {
+  if (_hoverTimer) {
+    clearTimeout(_hoverTimer);
+    _hoverTimer = null;
+  }
   if (_prefetchHandler) {
     document.removeEventListener('mouseover', _prefetchHandler);
     document.removeEventListener('touchstart', _prefetchHandler);
     document.removeEventListener('focusin', _prefetchHandler);
     _prefetchHandler = null;
+  }
+  if (_mouseoutHandler) {
+    document.removeEventListener('mouseout', _mouseoutHandler);
+    _mouseoutHandler = null;
   }
   if (_clickHandler) {
     document.removeEventListener('click', _clickHandler);
@@ -152,10 +163,10 @@ export function initInstantNavModule() {
   destroyInstantNavModule();
 
   // Prefetch ONLY on explicit user intent (debounced hover/touch/focus — zero background storm)
-  let _hoverTimer = null;
   _prefetchHandler = (e) => {
     const link = e.target.closest('a');
     if (!link || !link.href) return;
+    if (link.hasAttribute('download')) return;
     if (link.hasAttribute('data-no-instant-nav') || link.classList.contains('no-instant-nav')) return;
     if (document.querySelector('form[data-dirty="true"], form.transactional-dirty')) return;
     if (e.type === 'mouseover') {
@@ -167,7 +178,16 @@ export function initInstantNavModule() {
     }
   };
 
+  _mouseoutHandler = (e) => {
+    const link = e.target.closest('a');
+    if (!link) return;
+    if (e.relatedTarget && link.contains(e.relatedTarget)) return;
+    clearTimeout(_hoverTimer);
+    _hoverTimer = null;
+  };
+
   document.addEventListener('mouseover', _prefetchHandler, { passive: true });
+  document.addEventListener('mouseout', _mouseoutHandler, { passive: true });
   document.addEventListener('touchstart', _prefetchHandler, { passive: true });
   document.addEventListener('focusin', _prefetchHandler, { passive: true });
 
@@ -175,6 +195,8 @@ export function initInstantNavModule() {
     const link = e.target.closest('a');
     if (!link) return;
     if (link.hasAttribute('data-no-instant-nav') || link.classList.contains('no-instant-nav') || link.classList.contains('js-no-transition')) return;
+    if (link.classList.contains('js-filter-tab') || link.classList.contains('js-catalog-tab')) return;
+    if (link.matches('.pagination-container a, [role="navigation"] a')) return;
 
     const href = link.getAttribute('href');
     if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;

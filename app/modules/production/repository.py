@@ -68,7 +68,12 @@ async def _list_production_page_context_impl(args, db: AsyncSession):
     page, page_size, offset = parse_pagination(args)
     q = str(args.get("q", "") or "").strip()
     production_date = str(args.get("date", "") or "").strip()
-    production_date_obj = date.fromisoformat(production_date) if production_date else None
+    production_date_obj = None
+    if production_date:
+        try:
+            production_date_obj = date.fromisoformat(production_date)
+        except ValueError:
+            production_date_obj = None
 
     stmt = select(ProductionBatch, FinishedProduct.name.label("finished_name")).join(
         FinishedProduct, FinishedProduct.id == ProductionBatch.finished_product_id

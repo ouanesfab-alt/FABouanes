@@ -724,6 +724,7 @@ if (typeof document !== 'undefined') {
 
 		// Raccourci clavier universel '/' pour focaliser l'input de l'Agent IA
 		document.addEventListener('keydown', function (e) {
+			if (document.getElementById('searchOverlay')) return;
 			const activeEl = document.activeElement;
 			const isInput = activeEl && (
 				activeEl.tagName === 'INPUT' ||

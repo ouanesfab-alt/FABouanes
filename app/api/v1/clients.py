@@ -20,6 +20,7 @@ from app.api.v1._common import (
 from app.modules.admin.activity_service import log_activity
 from app.core.async_db import get_async_session
 from app.core.audit import audit_event
+from app.infra.perf_cache import invalidate_cache_domains
 from app.core.models import Client, ClientHistory, Payment, RawSale, Sale, Supplier
 from app.core.permissions import (
     PERMISSION_CATALOG_DELETE,
@@ -363,6 +364,7 @@ async def api_create_supplier(
     await db.commit()
     await db.refresh(supplier)
     supplier_id = supplier.id
+    invalidate_cache_domains("contacts_context", "supplier_detail_context", "supplier", "clients")
     supplier_dict = await supplier_payload(supplier_id, db=db)
     audit_event("create_supplier", "supplier", supplier_id, source="api", after=supplier_dict)
     log_activity("create_supplier", "supplier", supplier_id, supplier.name)
@@ -403,6 +405,7 @@ async def api_update_supplier(
         supplier.notes = payload.notes
     db.add(supplier)
     await db.commit()
+    invalidate_cache_domains("contacts_context", "supplier_detail_context", "supplier", "clients")
     supplier_dict = await supplier_payload(supplier_id, db=db)
     audit_event("update_supplier", "supplier", supplier_id, source="api", before=before, after=supplier_dict)
     return json_response(api_success(supplier_dict))
@@ -426,6 +429,7 @@ async def api_delete_supplier(request: Request, supplier_id: int, db: AsyncSessi
     before = dict(supplier_dict)
     await db.delete(supplier)
     await db.commit()
+    invalidate_cache_domains("contacts_context", "supplier_detail_context", "supplier", "clients")
     audit_event("delete_supplier", "supplier", supplier_id, source="api", before=before, after=None)
     return json_response(api_success({"deleted": True}))
 

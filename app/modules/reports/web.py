@@ -6,6 +6,7 @@ import asyncio
 import csv
 import io
 import logging
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -440,9 +441,12 @@ async def service_worker():
                     return f.read()
 
             content = await asyncio.to_thread(_read_sw)
-            # Remplace la version statique par la version dynamique de l'application
-            content = content.replace(
-                'const VERSION = "fabouanes-v47-offline";', f'const VERSION = "fabouanes-{APP_VERSION}-offline";'
+            # Injecte la version dynamique tout en préservant le bump du CACHE_NAME statique
+            content = re.sub(
+                r"const CACHE_NAME = '([^']+)';",
+                lambda m: f"const CACHE_NAME = 'fabouanes-v{APP_VERSION}-{m.group(1).removeprefix('fabouanes-')}';",
+                content,
+                count=1,
             )
             return Response(content, media_type="application/javascript", headers=headers)
         except Exception as e:

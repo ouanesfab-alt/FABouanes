@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.async_db import get_async_session
 from app.core.exceptions import get_friendly_error_message
-from app.modules.expenses.repository import expenses_by_category
 from app.modules.expenses.schemas import ExpenseCreateSchema
 from app.modules.expenses.service import (
     add_expense,
@@ -38,7 +37,16 @@ async def expenses_page(request: Request, db: AsyncSession = Depends(get_async_s
     }
     expenses = await list_expenses(db, filters)
     total = sum(e.amount for e in expenses)
-    by_category = await expenses_by_category(db, filters.get("date_from"), filters.get("date_to"))
+    cat_totals: dict[str, dict] = {}
+    for e in expenses:
+        cat = e.category
+        entry = cat_totals.get(cat)
+        if entry is None:
+            cat_totals[cat] = {"category": cat, "total": e.amount, "count": 1}
+        else:
+            entry["total"] += e.amount
+            entry["count"] += 1
+    by_category = sorted(cat_totals.values(), key=lambda r: r["total"], reverse=True)
     return templates.TemplateResponse(
         "expenses.html",
         template_context(

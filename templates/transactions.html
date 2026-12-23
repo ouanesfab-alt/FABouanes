@@ -2,30 +2,112 @@
 {% block content %}
 <style nonce="{{ csp_nonce }}">
   /* Page specific overrides */
-  .transactions-page{display:flex;flex-direction:column;gap:16px;}
-  .transactions-actions{display:flex;gap:10px;flex-wrap:wrap;}
-  .transactions-filter-row{align-items:stretch;}
-  .transactions-table-card{padding:18px;}
-  .transactions-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;}
-  .transactions-table{margin:0 auto;width:100%;}
-  .transactions-table th,.transactions-table td{vertical-align:top;}
-  .transactions-table .col-date{width:10%;white-space:nowrap;}
-  .transactions-table .col-type{width:12%;}
-  .transactions-table .col-partner{width:18%;min-width:170px;}
-  .transactions-table .col-designation{width:24%;min-width:210px;}
-  .transactions-table .col-qty{width:10%;white-space:nowrap;}
-  .transactions-table .col-money{width:1%;text-align:right;white-space:nowrap;}
-  .transactions-table .col-actions{width:1%;white-space:nowrap;text-align:right;}
-  .transactions-table .partner-text,.transactions-table .designation-text{display:inline-block;max-width:30ch;color:var(--text);line-height:1.35;white-space:normal;overflow-wrap:anywhere;word-break:break-word;}
-  .transactions-table .partner-text{font-weight:700;}
-  .transactions-table .designation-text{font-weight:600;}
-  @media(max-width:991px){
-    .transactions-actions{width:100%;}
-    .transactions-actions > *{flex:1 1 220px;}
+  .transactions-page {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
   }
-  @media(max-width:767px){
-    .transactions-table-card{padding:12px 10px;}
-    .transactions-actions{
+
+  .transactions-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .transactions-filter-row {
+    align-items: stretch;
+  }
+
+  .transactions-table-card {
+    padding: 18px;
+  }
+
+  .transactions-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .transactions-table {
+    margin: 0 auto;
+    width: 100%;
+  }
+
+  .transactions-table th,
+  .transactions-table td {
+    vertical-align: top;
+  }
+
+  .transactions-table .col-date {
+    width: 10%;
+    white-space: nowrap;
+  }
+
+  .transactions-table .col-type {
+    width: 12%;
+  }
+
+  .transactions-table .col-partner {
+    width: 18%;
+    min-width: 170px;
+  }
+
+  .transactions-table .col-designation {
+    width: 24%;
+    min-width: 210px;
+  }
+
+  .transactions-table .col-qty {
+    width: 10%;
+    white-space: nowrap;
+  }
+
+  .transactions-table .col-money {
+    width: 1%;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .transactions-table .col-actions {
+    width: 1%;
+    white-space: nowrap;
+    text-align: right;
+  }
+
+  .transactions-table .partner-text,
+  .transactions-table .designation-text {
+    display: inline-block;
+    max-width: 30ch;
+    color: var(--text);
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .transactions-table .partner-text {
+    font-weight: 700;
+  }
+
+  .transactions-table .designation-text {
+    font-weight: 600;
+  }
+
+  @media(max-width:991px) {
+    .transactions-actions {
+      width: 100%;
+    }
+
+    .transactions-actions>* {
+      flex: 1 1 220px;
+    }
+  }
+
+  @media(max-width:767px) {
+    .transactions-table-card {
+      padding: 12px 10px;
+    }
+
+    .transactions-actions {
       display: flex;
       flex-direction: row;
       flex-wrap: nowrap;
@@ -35,14 +117,45 @@
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
     }
-    .transactions-actions::-webkit-scrollbar { display: none; }
-    .transactions-actions > * { flex: 0 0 auto; }
-    .transactions-actions .btn { font-size: 0.82rem; padding: 6px 12px; border-radius: 20px; white-space: nowrap; }
-    .transactions-filter-row > *{width:100%;}
-    .transactions-table .col-partner { width: 55%; min-width: 140px; }
-    .transactions-table .col-total { width: 35%; text-align: right; white-space: nowrap; }
-    .transactions-table .col-actions { width: 10%; text-align: right; }
-    .transactions-table .partner-text { font-size: 0.9rem; }
+
+    .transactions-actions::-webkit-scrollbar {
+      display: none;
+    }
+
+    .transactions-actions>* {
+      flex: 0 0 auto;
+    }
+
+    .transactions-actions .btn {
+      font-size: 0.82rem;
+      padding: 6px 12px;
+      border-radius: 20px;
+      white-space: nowrap;
+    }
+
+    .transactions-filter-row>* {
+      width: 100%;
+    }
+
+    .transactions-table .col-partner {
+      width: 55%;
+      min-width: 140px;
+    }
+
+    .transactions-table .col-total {
+      width: 35%;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .transactions-table .col-actions {
+      width: 10%;
+      text-align: right;
+    }
+
+    .transactions-table .partner-text {
+      font-size: 0.9rem;
+    }
   }
 </style>
 
@@ -59,13 +172,21 @@
     </div>
     <div class="transactions-actions align-items-center">
       <div class="list-tabs" role="tablist" aria-label="Filtrer par type d'opération">
-        <a href="{{ url_for('operations', type='all') }}" class="list-tab js-filter-tab {{ 'active' if filter_type=='all' else '' }}">Toutes</a>
-        <a href="{{ url_for('operations', type='purchase') }}" class="list-tab js-filter-tab {{ 'active' if filter_type=='purchase' else '' }}"><i class="bi bi-bag"></i>Achats</a>
-        <a href="{{ url_for('operations', type='sale') }}" class="list-tab js-filter-tab {{ 'active' if filter_type=='sale' else '' }}"><i class="bi bi-cart3"></i>Ventes</a>
-        <a href="{{ url_for('operations', type='payment') }}" class="list-tab js-filter-tab {{ 'active' if filter_type=='payment' else '' }}"><i class="bi bi-cash-coin"></i>Versements</a>
+        <a href="{{ url_for('operations', type='all') }}"
+          class="list-tab js-filter-tab {{ 'active' if filter_type=='all' else '' }}">Toutes</a>
+        <a href="{{ url_for('operations', type='purchase') }}"
+          class="list-tab js-filter-tab {{ 'active' if filter_type=='purchase' else '' }}"><i
+            class="bi bi-bag"></i>Achats</a>
+        <a href="{{ url_for('operations', type='sale') }}"
+          class="list-tab js-filter-tab {{ 'active' if filter_type=='sale' else '' }}"><i
+            class="bi bi-cart3"></i>Ventes</a>
+        <a href="{{ url_for('operations', type='payment') }}"
+          class="list-tab js-filter-tab {{ 'active' if filter_type=='payment' else '' }}"><i
+            class="bi bi-cash-coin"></i>Versements</a>
       </div>
       <div class="dropdown">
-        <button type="button" class="btn btn-page-action-secondary dropdown-toggle w-100" id="exportDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+        <button type="button" class="btn btn-page-action-secondary dropdown-toggle w-100" id="exportDropdown"
+          data-bs-toggle="dropdown" aria-expanded="false">
           <i class="bi bi-download me-1 text-success"></i>Exporter
         </button>
         <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="exportDropdown">
@@ -93,7 +214,8 @@
       <div class="col-md-3">
         <div class="list-search-wrap">
           <i class="bi bi-search list-search-icon"></i>
-          <input type="text" name="name" value="{{ filter_name }}" class="form-control" placeholder="Nom ou désignation...">
+          <input type="text" name="name" value="{{ filter_name }}" class="form-control"
+            placeholder="Nom ou désignation...">
         </div>
       </div>
       <div class="col-md-2">
@@ -111,13 +233,14 @@
       <div class="col-md-2">
         <select name="page_size" class="form-select">
           {% for size in [25, 50, 100, 200] %}
-          <option value="{{ size }}" {{ 'selected' if pagination.page_size == size else '' }}>{{ size }} / page</option>
+          <option value="{{ size }}" {{ 'selected' if pagination.page_size==size else '' }}>{{ size }} / page</option>
           {% endfor %}
         </select>
       </div>
       <div class="col-md-2 d-flex gap-2">
         <button class="btn btn-indigo w-100"><i class="bi bi-funnel me-1"></i>Filtrer</button>
-        <a href="{{ url_for('operations', type=filter_type) }}" class="btn btn-page-action-secondary" aria-label="Réinitialiser les filtres" title="Réinitialiser"><i class="bi bi-x-lg"></i></a>
+        <a href="{{ url_for('operations', type=filter_type) }}" class="btn btn-page-action-secondary"
+          aria-label="Réinitialiser les filtres" title="Réinitialiser"><i class="bi bi-x-lg"></i></a>
       </div>
     </form>
 
@@ -139,71 +262,88 @@
         </thead>
         <tbody>
           {% for row in transactions %}
-            {% set print_doc_type = 'purchase_document' if row.tx_kind == 'purchase' and row.document_id else ('sale_document' if row.tx_kind in ['sale_finished', 'sale_raw'] and row.document_id else ('purchase' if row.tx_kind == 'purchase' else ('sale_finished' if row.tx_kind == 'sale_finished' else ('sale_raw' if row.tx_kind == 'sale_raw' else 'payment')))) %}
-            {% set print_item_id = row.document_id if row.document_id else row.id %}
-            {% set print_url = url_for('print_document', doc_type=print_doc_type, item_id=print_item_id) %}
-            {% set edit_url = (url_for('edit_purchase_document', document_id=row.document_id) if row.document_id else url_for('edit_purchase', purchase_id=row.id)) if row.tx_kind == 'purchase' else ((url_for('edit_sale_document', document_id=row.document_id) if row.document_id else url_for('edit_sale', kind='finished', row_id=row.id)) if row.tx_kind == 'sale_finished' else ((url_for('edit_sale_document', document_id=row.document_id) if row.document_id else url_for('edit_sale', kind='raw', row_id=row.id)) if row.tx_kind == 'sale_raw' else (url_for('edit_payment', payment_id=row.id) if row.tx_kind == 'payment' else ''))) %}
-            <tr class="context-target"
-                data-sort-sequence="{{ row.sort_sequence or row.id }}"
-                data-delete-label="{% if row.tx_kind == 'purchase' %}cet achat{% elif row.tx_kind in ['sale_finished','sale_raw'] %}cette vente{% else %}cette transaction{% endif %}"
-                data-print-url="{{ print_url }}"
-                data-edit-url="{{ edit_url }}"
-                data-delete-url="{% if row.tx_kind == 'purchase' %}{{ url_for('delete_purchase', purchase_id=row.id) }}{% elif row.tx_kind == 'sale_finished' %}{{ url_for('delete_sale', kind='finished', row_id=row.id) }}{% elif row.tx_kind == 'sale_raw' %}{{ url_for('delete_sale', kind='raw', row_id=row.id) }}{% elif row.tx_kind == 'payment' %}{{ url_for('delete_payment', payment_id=row.id) }}{% endif %}"
-                data-label="{{ row.tx_type }} - {{ row.partner_name }}">
-              <td class="cell-num col-date text-muted text-start hide-mobile">
-                <div>{{ row.tx_date }}</div>
-                {% if row.tx_time %}
-                  <small class="text-secondary d-block mt-1" style="font-size: 0.75rem; opacity: 0.85;">
-                    <i class="bi bi-clock me-1"></i>{{ row.tx_time }}
-                  </small>
-                {% endif %}
-              </td>
-              <td class="cell-text col-type hide-mobile">
-                <span class="tx-type {% if row.tx_kind == 'payment' %}payment{% elif row.tx_kind == 'purchase' %}purchase{% endif %}">{{ row.tx_type }}</span>
-              </td>
-              <td class="cell-text col-partner">
-                <div class="d-md-none d-flex align-items-center gap-1 mb-1">
-                  <span class="tx-type {% if row.tx_kind == 'payment' %}payment{% elif row.tx_kind == 'purchase' %}purchase{% endif %}" style="font-size:0.68rem;padding:2px 6px;">{{ row.tx_type }}</span>
-                  <span class="text-muted" style="font-size:0.72rem;">{{ row.tx_date }}</span>
-                </div>
-                <span class="partner-text">{{ row.partner_name }}</span>
-                <div class="d-md-none text-muted" style="font-size:0.74rem;line-height:1.2;margin-top:2px;">
-                  {% if row.designation %}{{ row.designation }}{% endif %}
-                  {% if row.quantity is not none %} · <span class="fw-semibold">{{ row.quantity|qty }} {{ row.unit }}</span>{% endif %}
-                </div>
-              </td>
-              <td class="cell-text col-designation hide-mobile"><span class="designation-text">{{ row.designation }}</span></td>
-              <td class="cell-num col-qty hide-mobile">{% if row.quantity is not none %}{{ row.quantity|qty }} {{ row.unit }}{% else %}-{% endif %}</td>
-              <td class="cell-num col-money hide-mobile">{% if row.unit_price is not none %}{{ row.unit_price|money }}{% else %}-{% endif %}</td>
-              <td class="cell-num col-money col-total">
-                <div class="fw-bold">{{ row.total|money }}</div>
-                <div class="d-md-none text-nowrap" style="font-size:0.72rem;margin-top:2px;">
-                  {% if row.get('due') is not none and row.get('due') > 0 %}
-                    <span class="text-danger fw-bold">Reste: {{ row.get('due')|money }}</span>
-                  {% elif row.get('due') is not none %}
-                    <span class="text-success fw-semibold">Réglé</span>
-                  {% endif %}
-                </div>
-              </td>
-              <td class="cell-num col-money hide-mobile list-num">{% if row.get('paid') is not none %}{{ row.get('paid')|money }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
-              <td class="cell-num col-money hide-mobile list-num">
+          {% set print_doc_type = 'purchase_document' if row.tx_kind == 'purchase' and row.document_id else
+          ('sale_document' if row.tx_kind in ['sale_finished', 'sale_raw'] and row.document_id else ('purchase' if
+          row.tx_kind == 'purchase' else ('sale_finished' if row.tx_kind == 'sale_finished' else ('sale_raw' if
+          row.tx_kind == 'sale_raw' else 'payment')))) %}
+          {% set print_item_id = row.document_id if row.document_id else row.id %}
+          {% set print_url = url_for('print_document', doc_type=print_doc_type, item_id=print_item_id) %}
+          {% set edit_url = (url_for('edit_purchase_document', document_id=row.document_id) if row.document_id else
+          url_for('edit_purchase', purchase_id=row.id)) if row.tx_kind == 'purchase' else
+          ((url_for('edit_sale_document', document_id=row.document_id) if row.document_id else url_for('edit_sale',
+          kind='finished', row_id=row.id)) if row.tx_kind == 'sale_finished' else ((url_for('edit_sale_document',
+          document_id=row.document_id) if row.document_id else url_for('edit_sale', kind='raw', row_id=row.id)) if
+          row.tx_kind == 'sale_raw' else (url_for('edit_payment', payment_id=row.id) if row.tx_kind == 'payment' else
+          ''))) %}
+          <tr class="context-target" data-sort-sequence="{{ row.sort_sequence or row.id }}" data-row-key="{{ row.tx_kind }}:{{ row.document_id or row.id }}"
+            data-delete-label="{% if row.tx_kind == 'purchase' %}cet achat{% elif row.tx_kind in ['sale_finished','sale_raw'] %}cette vente{% else %}cette transaction{% endif %}"
+            data-print-url="{{ print_url }}" data-edit-url="{{ edit_url }}"
+            data-delete-url="{% if row.tx_kind == 'purchase' %}{{ url_for('delete_purchase', purchase_id=row.id) }}{% elif row.tx_kind == 'sale_finished' %}{{ url_for('delete_sale', kind='finished', row_id=row.id) }}{% elif row.tx_kind == 'sale_raw' %}{{ url_for('delete_sale', kind='raw', row_id=row.id) }}{% elif row.tx_kind == 'payment' %}{{ url_for('delete_payment', payment_id=row.id) }}{% endif %}"
+            data-label="{{ row.tx_type }} - {{ row.partner_name }}">
+            <td class="cell-num col-date text-muted text-start hide-mobile">
+              <div>{{ row.tx_date }}</div>
+              {% if row.tx_time %}
+              <small class="text-secondary d-block mt-1" style="font-size: 0.75rem; opacity: 0.85;">
+                <i class="bi bi-clock me-1"></i>{{ row.tx_time }}
+              </small>
+              {% endif %}
+            </td>
+            <td class="cell-text col-type hide-mobile">
+              <span
+                class="tx-type {% if row.tx_kind == 'payment' %}payment{% elif row.tx_kind == 'purchase' %}purchase{% endif %}">{{
+                row.tx_type }}</span>
+            </td>
+            <td class="cell-text col-partner">
+              <div class="d-md-none d-flex align-items-center gap-1 mb-1">
+                <span
+                  class="tx-type {% if row.tx_kind == 'payment' %}payment{% elif row.tx_kind == 'purchase' %}purchase{% endif %}"
+                  style="font-size:0.68rem;padding:2px 6px;">{{ row.tx_type }}</span>
+                <span class="text-muted" style="font-size:0.72rem;">{{ row.tx_date }}</span>
+              </div>
+              <span class="partner-text">{{ row.partner_name }}</span>
+              <div class="d-md-none text-muted" style="font-size:0.74rem;line-height:1.2;margin-top:2px;">
+                {% if row.designation %}{{ row.designation }}{% endif %}
+                {% if row.quantity is not none %} · <span class="fw-semibold">{{ row.quantity|qty }} {{ row.unit
+                  }}</span>{% endif %}
+              </div>
+            </td>
+            <td class="cell-text col-designation hide-mobile"><span class="designation-text">{{ row.designation
+                }}</span></td>
+            <td class="cell-num col-qty hide-mobile">{% if row.quantity is not none %}{{ row.quantity|qty }} {{ row.unit
+              }}{% else %}-{% endif %}</td>
+            <td class="cell-num col-money hide-mobile">{% if row.unit_price is not none %}{{ row.unit_price|money }}{%
+              else %}-{% endif %}</td>
+            <td class="cell-num col-money col-total">
+              <div class="fw-bold">{{ row.total|money }}</div>
+              <div class="d-md-none text-nowrap" style="font-size:0.72rem;margin-top:2px;">
                 {% if row.get('due') is not none and row.get('due') > 0 %}
-                  <span class="list-pill red">{{ row.get('due')|money }}</span>
+                <span class="text-danger fw-bold">Reste: {{ row.get('due')|money }}</span>
                 {% elif row.get('due') is not none %}
-                  <span class="list-pill emerald">Réglé</span>
-                {% else %}
-                  <span class="text-muted">—</span>
+                <span class="text-success fw-semibold">Réglé</span>
                 {% endif %}
-              </td>
-              <td class="col-actions text-nowrap">
-                <div class="list-row-actions">
-                  {% if edit_url %}
-                  <a href="{{ edit_url }}" class="list-action-btn" title="Modifier"><i class="bi bi-pencil"></i></a>
-                  {% endif %}
-                  <a href="{{ print_url }}" target="_blank" rel="noopener noreferrer" class="list-action-btn primary js-context-invoice" title="Imprimer"><i class="bi bi-printer"></i></a>
-                </div>
-              </td>
-            </tr>
+              </div>
+            </td>
+            <td class="cell-num col-money hide-mobile list-num">{% if row.get('paid') is not none %}{{
+              row.get('paid')|money }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+            <td class="cell-num col-money hide-mobile list-num">
+              {% if row.get('due') is not none and row.get('due') > 0 %}
+              <span class="list-pill red">{{ row.get('due')|money }}</span>
+              {% elif row.get('due') is not none %}
+              <span class="list-pill emerald">Réglé</span>
+              {% else %}
+              <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+            <td class="col-actions text-nowrap">
+              <div class="list-row-actions">
+                {% if edit_url %}
+                <a href="{{ edit_url }}" class="list-action-btn" title="Modifier"><i class="bi bi-pencil"></i></a>
+                {% endif %}
+                <a href="{{ print_url }}" target="_blank" rel="noopener noreferrer"
+                  class="list-action-btn primary js-context-invoice" title="Imprimer"><i class="bi bi-printer"></i></a>
+              </div>
+            </td>
+          </tr>
           {% else %}
           <tr>
             <td colspan="10">
@@ -211,7 +351,8 @@
                 <span class="list-empty-icon"><i class="bi bi-inbox"></i></span>
                 <strong class="text-body">Aucune opération trouvée</strong>
                 <span class="small">Vos achats, ventes et versements apparaîtront ici.</span>
-                <a href="{{ url_for('new_operation') }}" class="btn btn-sm btn-primary mt-2"><i class="bi bi-plus-lg me-1"></i>Ajouter une opération</a>
+                <a href="{{ url_for('new_operation') }}" class="btn btn-sm btn-primary mt-2"><i
+                    class="bi bi-plus-lg me-1"></i>Ajouter une opération</a>
               </div>
             </td>
           </tr>
@@ -233,59 +374,65 @@
       transform: translateY(-20px) scale(0.98);
       background-color: rgba(37, 211, 102, 0.2);
     }
+
     50% {
       opacity: 1;
       transform: translateY(0) scale(1);
       background-color: rgba(37, 211, 102, 0.1);
     }
+
     100% {
       background-color: transparent;
     }
   }
+
   .whatsapp-msg-in {
     animation: slideDownFadeIn 1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
 </style>
 <script nonce="{{ csp_nonce }}">
-  window.onOperationsRefresh = async function() {
+  window.onOperationsRefresh = async function () {
     try {
       const response = await fetch(window.location.href);
       if (!response.ok) return;
       const html = await response.text();
-      
+
       const parser = new DOMParser();
       const doc = parser.parseFromString(html, 'text/html');
-      
+
       const currentTbody = document.querySelector('.transactions-table tbody');
       const newTbody = doc.querySelector('.transactions-table tbody');
-      
+
       if (currentTbody && newTbody) {
-        // Collect current row IDs/sequences
-        const currentIds = Array.from(currentTbody.querySelectorAll('tr')).map(tr => tr.getAttribute('data-sort-sequence')).filter(Boolean);
+        // Collect current row keys
+        const currentKeys = Array.from(currentTbody.querySelectorAll('tr')).map(tr => tr.getAttribute('data-row-key')).filter(Boolean);
         const newRows = Array.from(newTbody.querySelectorAll('tr'));
-        
+
         let inserted = 0;
-        
+
         // Loop backwards so we prepend in correct order
         for (let i = newRows.length - 1; i >= 0; i--) {
           const row = newRows[i];
-          const id = row.getAttribute('data-sort-sequence');
-          
-          if (id && !currentIds.includes(id)) {
+          const key = row.getAttribute('data-row-key');
+
+          if (key && !currentKeys.includes(key)) {
+            // Remove empty-state row before inserting actual rows
+            currentTbody.querySelectorAll('tr:has(td[colspan])').forEach(tr => tr.remove());
             // This is a new row! Insert it at the top like a WhatsApp message
             row.classList.add('whatsapp-msg-in');
             currentTbody.prepend(row);
+            currentKeys.push(key);
             inserted++;
-          } else if (id && currentIds.includes(id)) {
+          } else if (key && currentKeys.includes(key)) {
             // Row exists, maybe updated. Replace it silently.
-            const existingRow = currentTbody.querySelector(`tr[data-sort-sequence="${id}"]`);
+            const existingRow = Array.from(currentTbody.querySelectorAll('tr')).find(tr => tr.getAttribute('data-row-key') === key);
             if (existingRow && existingRow.innerHTML !== row.innerHTML) {
               existingRow.innerHTML = row.innerHTML;
               existingRow.className = row.className;
             }
           }
         }
-        
+
         // Update pagination silently
         const currentPagination = document.querySelector('.pagination-container');
         const newPagination = doc.querySelector('.pagination-container');
@@ -310,26 +457,26 @@
       const response = await fetch(url);
       if (!response.ok) throw new Error();
       const html = await response.text();
-      
+
       const parser = new DOMParser();
       const doc = parser.parseFromString(html, 'text/html');
-      
+
       const currentCard = document.querySelector('.transactions-table-card');
       const newCard = doc.querySelector('.transactions-table-card');
       if (currentCard && newCard) {
         currentCard.innerHTML = newCard.innerHTML;
         document.dispatchEvent(new CustomEvent('fab:panel-open', { detail: { panel: currentCard } }));
       }
-      
+
       const currentUrlObj = new URL(url, window.location.origin);
       const currentType = currentUrlObj.searchParams.get('type') || 'all';
-      
+
       document.querySelectorAll('.js-filter-tab').forEach(tab => {
         const tabUrl = new URL(tab.getAttribute('href'), window.location.origin);
         const tabType = tabUrl.searchParams.get('type') || 'all';
         tab.classList.toggle('active', tabType === currentType);
       });
-      
+
       if (pushHistory) {
         history.pushState(null, '', url);
       }
@@ -344,16 +491,20 @@
     }
   }
 
+  function isOpsPage() {
+    return /^\/(operations|transactions)/.test(window.location.pathname);
+  }
+
   // Handle browser Back/Forward navigation
-  window.addEventListener('popstate', function() {
-    if (window.location.pathname.startsWith('/operations')) {
+  window.addEventListener('popstate', function () {
+    if (isOpsPage()) {
       loadTransactions(window.location.href, false);
     }
   });
 
   // Intercept click on tabs, pagination, and reset filters
-  document.addEventListener('click', function(e) {
-    if (!window.location.pathname.startsWith('/operations')) return;
+  document.addEventListener('click', function (e) {
+    if (!isOpsPage()) return;
     const tab = e.target.closest('.js-filter-tab');
     if (tab) {
       e.preventDefault();
@@ -390,14 +541,14 @@
   });
 
   // Intercept form filter submission to load dynamically
-  document.addEventListener('submit', function(e) {
-    if (!window.location.pathname.startsWith('/operations')) return;
+  document.addEventListener('submit', function (e) {
+    if (!isOpsPage()) return;
     const form = e.target.closest('.transactions-filter-row');
     if (form) {
       e.preventDefault();
       const url = new URL(form.action || window.location.href, window.location.origin);
       const formData = new FormData(form);
-      
+
       url.search = '';
       for (const [key, value] of formData.entries()) {
         if (value) {
@@ -408,7 +559,7 @@
     }
   });
 
-  window.exportTransactions = function(format) {
+  window.exportTransactions = function (format) {
     const url = new URL(window.location.href);
     const form = document.querySelector('.transactions-filter-row');
     if (form) {
@@ -425,7 +576,7 @@
     window.open(url.toString(), '_blank');
   };
 
-  document.addEventListener('click', function(e) {
+  document.addEventListener('click', function (e) {
     const expBtn = e.target.closest('.js-export-tx');
     if (expBtn && expBtn.dataset.format) {
       window.exportTransactions(expBtn.dataset.format);

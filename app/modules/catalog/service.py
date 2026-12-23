@@ -192,7 +192,7 @@ class CatalogService:
             threshold_qty=schema.alert_threshold,  # Backwards compatibility key
         )
         created = await self.raw_repo.create(rm)
-        invalidate_cache_domains("catalog")
+        invalidate_cache_domains("catalog", "sales_sellable_items")
 
         emit(
             DomainEvent(
@@ -214,7 +214,7 @@ class CatalogService:
             avg_cost=schema.avg_cost,
         )
         created = await self.finished_repo.create(fp)
-        invalidate_cache_domains("catalog")
+        invalidate_cache_domains("catalog", "sales_sellable_items")
 
         emit(
             DomainEvent(
@@ -242,7 +242,7 @@ class CatalogService:
         rm.threshold_qty = schema.alert_threshold
 
         updated = await self.raw_repo.update(rm)
-        invalidate_cache_domains("catalog")
+        invalidate_cache_domains("catalog", "sales_sellable_items")
 
         emit(
             DomainEvent(
@@ -271,7 +271,7 @@ class CatalogService:
         fp.avg_cost = schema.avg_cost
 
         updated = await self.finished_repo.update(fp)
-        invalidate_cache_domains("catalog")
+        invalidate_cache_domains("catalog", "sales_sellable_items")
 
         emit(
             DomainEvent(
@@ -311,7 +311,7 @@ class CatalogService:
             ) from exc
 
         if success:
-            invalidate_cache_domains("catalog")
+            invalidate_cache_domains("catalog", "sales_sellable_items")
             emit(
                 DomainEvent(
                     "delete",
@@ -349,7 +349,7 @@ class CatalogService:
             ) from exc
 
         if success:
-            invalidate_cache_domains("catalog")
+            invalidate_cache_domains("catalog", "sales_sellable_items")
             emit(
                 DomainEvent(
                     "delete",
@@ -426,7 +426,7 @@ class CatalogService:
             await self.recipe_repo.add_recipe_item(recipe_item)
 
         await self.session.commit()
-        invalidate_cache_domains("catalog")
+        invalidate_cache_domains("catalog", "sales_sellable_items")
         return recipe_id
 
 

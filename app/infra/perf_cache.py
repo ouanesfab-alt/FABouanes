@@ -92,17 +92,19 @@ class InMemoryCache(CacheBackend):
             except ValueError:
                 pass
 
-        if v_param is not None and v_param != self._global_version:
-            target_fingerprint = fingerprint
-        else:
-            version = self._get_domain_version(domain)
-            target_fingerprint = f"v:{version}"
-
         if inspect.iscoroutine(value) or inspect.isawaitable(value):
             logger.warning("Refusing to store un-awaited coroutine in cache for key %s", key)
             return
 
         with self._lock:
+            current_version = self._global_version + self._domain_versions.get(domain, 0)
+            if v_param is not None and v_param < current_version:
+                # Stale snapshot computed before a concurrent invalidation; do not overwrite cache.
+                return
+            if v_param is not None and v_param != current_version:
+                target_fingerprint = fingerprint
+            else:
+                target_fingerprint = f"v:{current_version}"
             self._cache[key] = {
                 "expires_at": now + max(0.5, float(ttl or 0)),
                 "fingerprint": target_fingerprint,
@@ -139,6 +141,14 @@ class InMemoryCache(CacheBackend):
                         keys_to_remove.append(k)
                 for key in keys_to_remove:
                     self._cache.pop(key, None)
+                    removed += 1
+        return removed
+
+    def invalidate_keys(self, *keys: tuple[Hashable, ...]) -> int:
+        removed = 0
+        with self._lock:
+            for key in keys:
+                if self._cache.pop(key, None) is not None:
                     removed += 1
         return removed
 
@@ -206,25 +216,35 @@ class RedisCache(CacheBackend):
         except Exception:
             return None
 
-    def set(self, key: tuple[Hashable, ...], value: Any, ttl: float, fingerprint: str) -> None:
+    def set(
+        self,
+        key: tuple[Hashable, ...],
+        value: Any,
+        ttl: float,
+        fingerprint: str,
+        tags: tuple[str, ...] = (),
+    ) -> None:
         try:
             import json
 
             r_key = self._redis_key(key)
             domain = str(key[0]) if key else ""
-            vg = self.cache_generation()
+            current_gen = self._get_domain_version(domain)
             v_param = None
             if fingerprint and fingerprint.startswith("v:"):
                 try:
                     v_param = int(fingerprint.split(":")[1])
                 except ValueError as exc:
                     logger.debug("RedisCache invalid fingerprint %r: %s", fingerprint, exc)
-            if v_param is not None and v_param != vg:
+            if v_param is not None and v_param < current_gen:
+                return
+            if v_param is not None and v_param != current_gen:
                 target_fingerprint = fingerprint
             else:
-                gen = self._get_domain_version(domain)
-                target_fingerprint = f"v:{gen}"
-            entry = {"fingerprint": target_fingerprint, "value": value}
+                target_fingerprint = f"v:{current_gen}"
+            entry: dict[str, Any] = {"fingerprint": target_fingerprint, "value": value}
+            if tags:
+                entry["tags"] = list(tags)
             self.client.setex(r_key, max(1, int(ttl)), json.dumps(entry))
         except Exception as exc:
             logger.debug("RedisCache.set failed: %s", exc)
@@ -236,6 +256,16 @@ class RedisCache(CacheBackend):
         except Exception as exc:
             logger.debug("RedisCache.invalidate_domains failed: %s", exc)
         return len(domains)
+
+    def invalidate_keys(self, *keys: tuple[Hashable, ...]) -> int:
+        if not keys:
+            return 0
+        try:
+            r_keys = [self._redis_key(k) for k in keys]
+            return int(self.client.delete(*r_keys) or 0)
+        except Exception as exc:
+            logger.debug("RedisCache.invalidate_keys failed: %s", exc)
+            return 0
 
     def clear(self) -> None:
         try:
@@ -301,7 +331,10 @@ class HybridCache(CacheBackend):
     ) -> None:
         self.l1.set(key, value, ttl, fingerprint, tags=tags)
         try:
-            self.l2.set(key, value, ttl, fingerprint)
+            try:
+                self.l2.set(key, value, ttl, fingerprint, tags=tags)
+            except TypeError:
+                self.l2.set(key, value, ttl, fingerprint)
         except Exception as exc:
             logger.debug("HybridCache.set L2 failed: %s", exc)
 
@@ -311,6 +344,14 @@ class HybridCache(CacheBackend):
             self.l2.invalidate_domains(*domains)
         except Exception as exc:
             logger.debug("HybridCache.invalidate_domains L2 failed: %s", exc)
+        return removed
+
+    def invalidate_keys(self, *keys: tuple[Hashable, ...]) -> int:
+        removed = self.l1.invalidate_keys(*keys)
+        try:
+            self.l2.invalidate_keys(*keys)
+        except Exception as exc:
+            logger.debug("HybridCache.invalidate_keys L2 failed: %s", exc)
         return removed
 
     def entry_count(self) -> int:
@@ -373,6 +414,19 @@ def _database_fingerprint() -> str:
     return f"v:{version}"
 
 
+def _snapshot_domain_versions(domain: str, tags: tuple[str, ...] = ()) -> tuple[int, dict[str, int]]:
+    global_ver = cache_generation()
+    names = {domain, *tags}
+    get_ver = getattr(_BACKEND, "_get_domain_version", None)
+    if callable(get_ver):
+        versions = {name: int(get_ver(name)) for name in names if name}
+    elif hasattr(_BACKEND, "l2") and callable(getattr(_BACKEND.l2, "_get_domain_version", None)):
+        versions = {name: int(_BACKEND.l2._get_domain_version(name)) for name in names if name}
+    else:
+        versions = {name: global_ver for name in names if name}
+    return global_ver, versions
+
+
 def cached_result(
     key_parts: tuple[Hashable, ...],
     builder: Callable[[], Any],
@@ -385,8 +439,13 @@ def cached_result(
     if val is not None:
         return val
 
+    domain = str(cache_key[0]) if cache_key else ""
+    before_global, before_versions = _snapshot_domain_versions(domain, tags)
     value = builder()
-    fingerprint = _database_fingerprint()
+    after_global, after_versions = _snapshot_domain_versions(domain, tags)
+    if after_global != before_global or after_versions != before_versions:
+        return value
+    fingerprint = f"v:{before_versions.get(domain, before_global)}"
     try:
         _BACKEND.set(cache_key, value, ttl_seconds, fingerprint, tags=tags)
     except TypeError:
@@ -406,6 +465,8 @@ async def async_cached_result(
     if val is not None and not inspect.iscoroutine(val) and not inspect.isawaitable(val):
         return val
 
+    domain = str(cache_key[0]) if cache_key else ""
+    before_global, before_versions = _snapshot_domain_versions(domain, tags)
     if inspect.iscoroutinefunction(builder):
         value = await builder()
     else:
@@ -413,8 +474,11 @@ async def async_cached_result(
         if inspect.isawaitable(value):
             value = await value
 
-    fingerprint = _database_fingerprint()
     if not inspect.iscoroutine(value) and not inspect.isawaitable(value):
+        after_global, after_versions = _snapshot_domain_versions(domain, tags)
+        if after_global != before_global or after_versions != before_versions:
+            return value
+        fingerprint = f"v:{before_versions.get(domain, before_global)}"
         try:
             _BACKEND.set(cache_key, value, ttl_seconds, fingerprint, tags=tags)
         except TypeError:
@@ -513,25 +577,25 @@ def invalidate_client_cache(client_id: int) -> None:
         ("client_history_context", client_id),
     ]
 
-    # Safe across InMemoryCache, RedisCache, and HybridCache
-    if hasattr(_BACKEND, "l1") and hasattr(_BACKEND.l1, "_lock"):
+    # Safe across InMemoryCache, RedisCache, and HybridCache without wiping unrelated L2 domains
+    if hasattr(_BACKEND, "invalidate_keys"):
+        try:
+            _BACKEND.invalidate_keys(*keys_to_delete)
+        except Exception as exc:
+            logger.debug("Failed invalidating cache keys for client %s: %s", client_id, exc)
+    elif hasattr(_BACKEND, "l1") and hasattr(_BACKEND.l1, "_lock"):
         with _BACKEND.l1._lock:
             for key in keys_to_delete:
                 _BACKEND.l1._cache.pop(key, None)
-        try:
-            if hasattr(_BACKEND, "l2") and hasattr(_BACKEND.l2, "clear"):
-                _BACKEND.l2.clear()
-        except Exception as exc:
-            logger.debug("Failed clearing L2 cache for client %s: %s", client_id, exc)
     elif hasattr(_BACKEND, "_lock") and hasattr(_BACKEND, "_cache"):
         with _BACKEND._lock:
             for key in keys_to_delete:
                 _BACKEND._cache.pop(key, None)
     else:
         try:
-            _BACKEND.clear()
+            _BACKEND.invalidate_domains("client_detail", "client_history", "client_account")
         except Exception as exc:
-            logger.debug("Failed clearing cache backend for client %s: %s", client_id, exc)
+            logger.debug("Failed invalidating cache domains for client %s: %s", client_id, exc)
 
     try:
         from app.core.events import DomainEvent, emit

@@ -130,11 +130,6 @@
     });
 
     document.addEventListener('keydown', function (e) {
-      if (e.ctrlKey && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        const submitBtn = document.querySelector('form button[type="submit"]:not(.is-loading)');
-        if (submitBtn) submitBtn.click();
-      }
       if (e.ctrlKey && e.key.toLowerCase() === 'f') {
         const searchInput = document.querySelector('input[type="search"], input[name="q"]');
         if (searchInput) {

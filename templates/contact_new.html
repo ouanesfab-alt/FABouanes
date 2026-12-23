@@ -6,23 +6,25 @@
       <span class="list-hero-icon blue"><i class="bi bi-person-plus-fill"></i></span>
       <h2 class="section-title mb-0" id="pageTitle">Nouveau contact</h2>
     </div>
-    <a href="{{ url_for('contacts') }}" class="btn btn-page-action-secondary" id="btnBackTop"><i class="bi bi-arrow-left me-1"></i>Retour</a>
+    <a href="{{ url_for('contacts') }}" class="btn btn-page-action-secondary" id="btnBackTop"><i
+        class="bi bi-arrow-left me-1"></i>Retour</a>
   </div>
 
   <div class="entity-form-shell is-narrow">
     <div class="card entity-form-card">
       <form method="post" class="entity-form-grid" id="contactForm" action="">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        
+
         <!-- Segmented control to choose kind -->
         <div class="span-12">
           <label class="form-label mb-1">Type de contact</label>
           <div class="glass-segmented-control theme-blue control-2-options">
-            <input type="radio" name="kind" id="kindClient" value="client" {% if kind == 'client' %}checked{% endif %}>
+            <input type="radio" name="kind" id="kindClient" value="client" {% if kind=='client' %}checked{% endif %}>
             <label for="kindClient">
               <i class="bi bi-person-fill me-2"></i>Client
             </label>
-            <input type="radio" name="kind" id="kindSupplier" value="supplier" {% if kind == 'supplier' %}checked{% endif %}>
+            <input type="radio" name="kind" id="kindSupplier" value="supplier" {% if kind=='supplier' %}checked{% endif
+              %}>
             <label for="kindSupplier">
               <i class="bi bi-truck me-2"></i>Fournisseur
             </label>
@@ -36,28 +38,33 @@
         </div>
         <div class="span-6">
           <label for="inputPhone" class="form-label mb-1">Téléphone</label>
-          <input name="phone" type="tel" inputmode="tel" class="form-control" value="{{ client.phone if client else '' }}" id="inputPhone">
+          <input name="phone" type="tel" inputmode="tel" class="form-control"
+            value="{{ client.phone if client else '' }}" id="inputPhone">
         </div>
         <div class="span-12">
           <label for="inputAddress" class="form-label mb-1">Adresse</label>
           <input name="address" class="form-control" value="{{ client.address if client else '' }}" id="inputAddress">
         </div>
-        
+
         <!-- Client-only credit field -->
         <div class="span-6" id="creditFieldWrapper">
           <label for="inputCredit" class="form-label mb-1">Crédit / dette initiale (DA)</label>
-          <input name="opening_credit" type="number" inputmode="decimal" step="0.01" value="{{ client.opening_credit if client else '0' }}" class="form-control" id="inputCredit">
+          <input name="opening_credit" type="number" inputmode="decimal" step="0.01"
+            value="{{ client.opening_credit if client else '0' }}" class="form-control" id="inputCredit">
         </div>
         <div class="span-6" id="creditLimitWrapper">
           <label for="inputCreditLimit" class="form-label mb-1">Plafond de crédit autorisé (DA)</label>
-          <input name="credit_limit" type="number" inputmode="decimal" step="0.01" value="{{ client.credit_limit if client and client.credit_limit else '' }}" class="form-control" id="inputCreditLimit" placeholder="Illimité si vide">
+          <input name="credit_limit" type="number" inputmode="decimal" step="0.01"
+            value="{{ client.credit_limit if client and client.credit_limit else '' }}" class="form-control"
+            id="inputCreditLimit" placeholder="Illimité si vide">
         </div>
-        
+
         <div class="span-12">
           <label for="inputNotes" class="form-label mb-1">Notes / Observations</label>
-          <textarea name="notes" class="form-control" rows="3" id="inputNotes">{{ client.notes if client else '' }}</textarea>
+          <textarea name="notes" class="form-control" rows="3"
+            id="inputNotes">{{ client.notes if client else '' }}</textarea>
         </div>
-        
+
         <div class="span-12 entity-form-actions">
           <button class="btn btn-primary" id="btnSubmit"><i class="bi bi-check-lg me-1"></i><span id="btnSubmitLabel">Enregistrer</span></button>
           <a href="{{ url_for('contacts') }}" class="btn btn-page-action-secondary" id="btnCancel">Annuler</a>
@@ -70,20 +77,20 @@
 
 {% block scripts %}
 <script nonce="{{ csp_nonce }}">
-document.addEventListener('DOMContentLoaded', () => {
-  const kindClient = document.getElementById('kindClient');
-  const kindSupplier = document.getElementById('kindSupplier');
-  const creditFieldWrapper = document.getElementById('creditFieldWrapper');
-  const infoNoteText = document.getElementById('infoNoteText');
-  const contactForm = document.getElementById('contactForm');
-  const pageTitle = document.getElementById('pageTitle');
-  const pageSummary = document.getElementById('pageSummary');
-  const btnSubmit = document.getElementById('btnSubmit');
-  const btnCancel = document.getElementById('btnCancel');
+  document.addEventListener('DOMContentLoaded', () => {
+    const kindClient = document.getElementById('kindClient');
+    const kindSupplier = document.getElementById('kindSupplier');
+    const creditFieldWrapper = document.getElementById('creditFieldWrapper');
+    const infoNoteText = document.getElementById('infoNoteText');
+    const contactForm = document.getElementById('contactForm');
+    const pageTitle = document.getElementById('pageTitle');
+    const pageSummary = document.getElementById('pageSummary');
+    const btnSubmit = document.getElementById('btnSubmit');
+    const btnCancel = document.getElementById('btnCancel');
 
-  const CLIENT_ACTION = "{{ url_for('new_client') }}";
-  const SUPPLIER_ACTION = "{{ url_for('new_supplier') }}";
-  const CONTACTS_PAGE = "{{ url_for('contacts') }}";
+    const CLIENT_ACTION = "{{ url_for('new_client') }}";
+    const SUPPLIER_ACTION = "{{ url_for('new_supplier') }}";
+    const CONTACTS_PAGE = "{{ url_for('contacts') }}";
 
   function updateFormKind() {
     if (kindClient.checked) {
@@ -119,40 +126,40 @@ document.addEventListener('DOMContentLoaded', () => {
       else btnSubmit.textContent = "Enregistrer le fournisseur";
       btnCancel.href = CONTACTS_PAGE + "?type=supplier";
     }
-  }
+    }
 
-  kindClient.addEventListener('change', updateFormKind);
-  kindSupplier.addEventListener('change', updateFormKind);
+    kindClient.addEventListener('change', updateFormKind);
+    kindSupplier.addEventListener('change', updateFormKind);
 
-  // Initialize
-  updateFormKind();
-
-  // Prefill from URL query parameters (Agentic automation)
-  const urlParams = new URLSearchParams(window.location.search);
-  
-  const kindParam = urlParams.get('kind');
-  if (kindParam === 'supplier') {
-    kindSupplier.checked = true;
+    // Initialize
     updateFormKind();
-  } else if (kindParam === 'client') {
-    kindClient.checked = true;
-    updateFormKind();
-  }
-  
-  const nameParam = urlParams.get('name');
-  if (nameParam) document.getElementById('inputName').value = nameParam;
-  
-  const phoneParam = urlParams.get('phone');
-  if (phoneParam) document.getElementById('inputPhone').value = phoneParam;
-  
-  const addressParam = urlParams.get('address');
-  if (addressParam) document.getElementById('inputAddress').value = addressParam;
-  
-  const creditParam = urlParams.get('opening_credit') || urlParams.get('credit');
-  if (creditParam) document.getElementById('inputCredit').value = creditParam;
-  
-  const notesParam = urlParams.get('notes');
-  if (notesParam) document.getElementById('inputNotes').value = notesParam;
-});
+
+    // Prefill from URL query parameters (Agentic automation)
+    const urlParams = new URLSearchParams(window.location.search);
+
+    const kindParam = urlParams.get('kind');
+    if (kindParam === 'supplier') {
+      kindSupplier.checked = true;
+      updateFormKind();
+    } else if (kindParam === 'client') {
+      kindClient.checked = true;
+      updateFormKind();
+    }
+
+    const nameParam = urlParams.get('name');
+    if (nameParam) document.getElementById('inputName').value = nameParam;
+
+    const phoneParam = urlParams.get('phone');
+    if (phoneParam) document.getElementById('inputPhone').value = phoneParam;
+
+    const addressParam = urlParams.get('address');
+    if (addressParam) document.getElementById('inputAddress').value = addressParam;
+
+    const creditParam = urlParams.get('opening_credit') || urlParams.get('credit');
+    if (creditParam) document.getElementById('inputCredit').value = creditParam;
+
+    const notesParam = urlParams.get('notes');
+    if (notesParam) document.getElementById('inputNotes').value = notesParam;
+  });
 </script>
 {% endblock %}

@@ -4,7 +4,7 @@ import logging
 
 from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.exceptions import (
@@ -123,6 +123,9 @@ async def auth_required_handler(request: Request, exc: AuthenticationRequiredErr
 
 
 async def http_exception_handler(request: Request, exc: HTTPException | StarletteHTTPException):
+    if exc.status_code == 304:
+        return Response(status_code=304, headers=getattr(exc, "headers", None))
+
     is_api = request.url.path.startswith("/api/") or not is_html_request(request)
 
     if is_api:

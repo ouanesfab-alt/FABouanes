@@ -404,11 +404,11 @@
         </div>
         <div class="col-md-2">
           <label class="form-label small fw-bold mb-1">Date de début</label>
-          <input type="date" id="auditDateFromInput" class="form-control form-control-sm">
+          <input type="date" id="auditDateFromInput" class="form-control form-control-sm" data-no-auto-date="1">
         </div>
         <div class="col-md-2">
           <label class="form-label small fw-bold mb-1">Date de fin</label>
-          <input type="date" id="auditDateToInput" class="form-control form-control-sm">
+          <input type="date" id="auditDateToInput" class="form-control form-control-sm" data-no-auto-date="1">
         </div>
         <div class="col-md-2">
           <label class="form-label small fw-bold mb-1">Statut</label>
@@ -755,7 +755,7 @@
 
 <script nonce="{{ csp_nonce }}">
   document.addEventListener('DOMContentLoaded', function () {
-    const csrfToken = document.querySelector('input[name="csrf_token"]')?.value || "";
+    const csrfToken = document.querySelector('input[name="csrf_token"]')?.value || document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || "";
 
     function escHtml(val) {
       return String(val ?? '')
@@ -1310,6 +1310,10 @@
           auditLogsTableBody.innerHTML = '';
           if (data.audit_logs.length === 0) {
             auditLogsTableBody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-4"><i class="bi bi-inbox me-1"></i> Aucun journal d'audit correspondant.</td></tr>`;
+            ['auditStatTotal', 'auditStatWrites', 'auditStatDeletes', 'auditStatAuth'].forEach(id => {
+              const el = document.getElementById(id);
+              if (el) el.textContent = '0';
+            });
             return;
           }
 
@@ -1449,6 +1453,7 @@
     const sysStockTableBody = document.getElementById('sysStockTableBody');
     const sysPerfTableBody = document.getElementById('sysPerfTableBody');
     const sysErrorsTableBody = document.getElementById('sysErrorsTableBody');
+    const sysSecurityTableBody = document.getElementById('sysSecurityTableBody');
     
     const btnRefreshSystem = document.getElementById('btnRefreshSystem');
     const btnRunMaintenance = document.getElementById('btnRunMaintenance');
@@ -1554,6 +1559,54 @@
               sysErrorsTableBody.innerHTML = `<tr><td colspan="3" class="text-center text-muted py-3">Aucune erreur détectée.</td></tr>`;
             }
           }
+
+          // Sécurité & Journal Système
+          if (sysSecurityTableBody) {
+            sysSecurityTableBody.textContent = '';
+            const sysLogs = Array.isArray(data.system_logs) ? data.system_logs : [];
+            if (sysLogs.length > 0) {
+              sysLogs.forEach(log => {
+                const tr = document.createElement('tr');
+                const dateTd = document.createElement('td');
+                const dateStr = log.created_at ? new Date(log.created_at).toLocaleString('fr-FR', {dateStyle:'short', timeStyle:'short'}) : '-';
+                dateTd.textContent = dateStr;
+
+                const msgTd = document.createElement('td');
+                msgTd.className = 'small';
+                msgTd.style.maxWidth = '360px';
+                msgTd.textContent = log.message || '-';
+
+                const actorTd = document.createElement('td');
+                actorTd.className = 'small text-muted';
+                actorTd.textContent = log.actor_username || log.ip_address || 'Système';
+
+                const statusTd = document.createElement('td');
+                const badge = document.createElement('span');
+                const lvl = String(log.level || 'info').toLowerCase();
+                badge.className = (lvl === 'error' || lvl === 'critical')
+                  ? 'badge bg-danger'
+                  : (lvl === 'warn' || lvl === 'warning')
+                    ? 'badge bg-warning text-dark'
+                    : 'badge bg-secondary';
+                badge.textContent = log.level || 'info';
+                statusTd.appendChild(badge);
+
+                tr.appendChild(dateTd);
+                tr.appendChild(msgTd);
+                tr.appendChild(actorTd);
+                tr.appendChild(statusTd);
+                sysSecurityTableBody.appendChild(tr);
+              });
+            } else {
+              const emptyTr = document.createElement('tr');
+              const emptyTd = document.createElement('td');
+              emptyTd.colSpan = 4;
+              emptyTd.className = 'text-center text-muted py-3';
+              emptyTd.textContent = 'Aucun événement de sécurité suspect récent.';
+              emptyTr.appendChild(emptyTd);
+              sysSecurityTableBody.appendChild(emptyTr);
+            }
+          }
         }
       } catch (e) {
         console.error(e);
@@ -1564,12 +1617,15 @@
     // AUTO-FOCUS ON TAB OPEN FOR INITIAL ACTION
     // ==========================================
     const urlParams = new URLSearchParams(window.location.search);
-    const focus = urlParams.get('focus');
+    const serverFocusSection = {{ (focus_section or '')|tojson }};
+    const focus = urlParams.get('focus') || serverFocusSection;
     let initialTarget = 'adminUsersGroup';
     if (focus === 'assistant' || focus === 'sabrina') {
       initialTarget = 'adminSabrina';
     } else if (focus === 'manual') {
       initialTarget = 'adminManual';
+    } else if (focus === 'audit') {
+      initialTarget = 'adminLogs';
     } else {
       // Check if another tab was active (restored by localStorage / layout.js)
       try {

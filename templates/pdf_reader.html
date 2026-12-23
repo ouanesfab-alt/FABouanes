@@ -352,6 +352,7 @@
         <tbody id="bonsTableBody">
           {% for doc in documents %}
           <tr class="bon-row" 
+              data-key="{{ doc.key }}"
               data-category="{{ doc.kind if doc.kind else 'external' }}"
               data-href="{{ url_for('bons_space', q=filters.q, kind=filters.kind, doc=doc.key) }}"
               data-view-url="{{ doc.view_url }}"
@@ -561,7 +562,7 @@
   window.closeModalPreview = function() {
     if (!modal) return;
     modal.classList.remove('open');
-    if (modalIframe) modalIframe.src = '#';
+    if (modalIframe) modalIframe.src = 'about:blank';
     
     // Reset URL to list view
     const url = new URL(window.location.href);
@@ -578,77 +579,95 @@
     e.stopPropagation();
   });
 
-  // Client-side category filtering
+  // Server-side category filtering
   const tabs = document.querySelectorAll('.category-tab');
-  const rows = document.querySelectorAll('.bon-row');
+  const bonsTableBody = document.getElementById('bonsTableBody');
   const toolbarKindVal = document.getElementById('toolbarKindVal');
 
-  function filterByKind(kind) {
-    tabs.forEach(t => t.classList.toggle('active', t.dataset.category === kind));
-    if (toolbarKindVal) toolbarKindVal.value = (kind === 'all' ? '' : kind);
-    
-    rows.forEach(row => {
-      const rowCat = row.dataset.category;
-      const matches = (kind === 'all' || rowCat === kind);
-      row.style.display = matches ? '' : 'none';
-    });
+  async function loadBons(url, pushHistory = true) {
+    if (bonsTableBody) {
+      bonsTableBody.style.opacity = '0.6';
+      bonsTableBody.style.transition = 'opacity 0.15s ease';
+    }
+    try {
+      const response = await fetch(url, { cache: 'no-store', headers: { 'Accept': 'text/html' } });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const html = await response.text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const newTbody = doc.getElementById('bonsTableBody');
+      const newPill = doc.querySelector('.list-count-pill');
+      const currentPill = document.querySelector('.list-count-pill');
+      if (bonsTableBody && newTbody) {
+        bonsTableBody.innerHTML = newTbody.innerHTML;
+      }
+      if (currentPill && newPill) {
+        currentPill.textContent = newPill.textContent;
+      }
+      const parsedUrl = new URL(url, window.location.origin);
+      const activeKind = parsedUrl.searchParams.get('kind') || 'all';
+      tabs.forEach(t => t.classList.toggle('active', t.dataset.category === activeKind));
+      if (toolbarKindVal) toolbarKindVal.value = (activeKind === 'all' ? '' : activeKind);
+      if (pushHistory) {
+        window.history.pushState(null, '', parsedUrl.toString());
+      }
+    } catch (err) {
+      window.location.href = url;
+    } finally {
+      if (bonsTableBody) {
+        bonsTableBody.style.opacity = '';
+      }
+    }
   }
 
   tabs.forEach(tab => {
     tab.addEventListener('click', () => {
       const cat = tab.dataset.category;
-      filterByKind(cat);
-      
-      // Update browser URL query without reload
-      const url = new URL(window.location.href);
-      if (cat === 'all') {
-        url.searchParams.delete('kind');
-      } else {
+      const url = new URL('/bons', window.location.origin);
+      const searchInput = document.querySelector('.bons-search-input');
+      const qVal = searchInput ? searchInput.value.trim() : (new URLSearchParams(window.location.search).get('q') || '').trim();
+      if (cat !== 'all') {
         url.searchParams.set('kind', cat);
       }
-      window.history.pushState(null, '', url.toString());
+      if (qVal) {
+        url.searchParams.set('q', qVal);
+      }
+      loadBons(url.toString(), true);
     });
   });
 
-  // Attach click listener to table rows
-  rows.forEach(row => {
-    row.addEventListener('click', function(e) {
-      // Don't intercept clicks on interactive elements inside the row
-      if (e.target.closest('a,button,form,input,label,select')) return;
-      e.preventDefault();
-      e.stopPropagation(); // prevent any global navigation listeners from reacting
-      
-      const docData = {
-        viewUrl: row.dataset.viewUrl,
-        pdfUrl: row.dataset.pdfUrl,
-        sourceUrl: row.dataset.sourceUrl,
-        deleteFilename: row.dataset.deleteFilename,
-        title: row.dataset.title,
-        number: row.dataset.number,
-        partnerName: row.dataset.partnerName,
-        detail: row.dataset.detail,
-        docDate: row.dataset.docDate
-      };
-      
-      // Open modal (no pushState — avoids triggering the app's navigation interceptor)
-      openModalPreview(docData);
-    });
+  // Attach delegated click listener to table body
+  bonsTableBody?.addEventListener('click', function(e) {
+    const row = e.target.closest('.bon-row');
+    if (!row) return;
+    // Don't intercept clicks on interactive elements inside the row
+    if (e.target.closest('a,button,form,input,label,select')) return;
+    e.preventDefault();
+    e.stopPropagation(); // prevent any global navigation listeners from reacting
+    
+    const docData = {
+      viewUrl: row.dataset.viewUrl,
+      pdfUrl: row.dataset.pdfUrl,
+      sourceUrl: row.dataset.sourceUrl,
+      deleteFilename: row.dataset.deleteFilename,
+      title: row.dataset.title,
+      number: row.dataset.number,
+      partnerName: row.dataset.partnerName,
+      detail: row.dataset.detail,
+      docDate: row.dataset.docDate
+    };
+    
+    // Open modal (no pushState — avoids triggering the app's navigation interceptor)
+    openModalPreview(docData);
   });
 
   // Initial load checks (prefilled doc query param)
   const urlParams = new URLSearchParams(window.location.search);
   const initialDoc = urlParams.get('doc');
   if (initialDoc) {
-    const matchingRow = document.querySelector(`.bon-row[data-href*="doc=${initialDoc}"]`);
+    const matchingRow = Array.from(document.querySelectorAll('.bon-row')).find(r => r.dataset.key === initialDoc);
     if (matchingRow) {
-      matchingRow.dispatchEvent(new Event('click'));
+      matchingRow.dispatchEvent(new Event('click', { bubbles: true }));
     }
-  }
-
-  // Pre-filter on page load if active tab is not 'all'
-  const activeTab = document.querySelector('.category-tab.active');
-  if (activeTab && activeTab.dataset.category !== 'all') {
-    filterByKind(activeTab.dataset.category);
   }
   document.getElementById('modalPreviewCloseBtn')?.addEventListener('click', closeModalPreview);
 

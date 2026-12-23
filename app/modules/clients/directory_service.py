@@ -9,7 +9,7 @@ from app.modules.admin.activity_service import log_activity
 from app.core.audit import audit_event
 from app.core.exceptions import ValidationError
 from app.core.models import Purchase, PurchaseDocument, Supplier
-from app.infra.perf_cache import async_cached_result
+from app.infra.perf_cache import async_cached_result, invalidate_cache_domains
 from app.infra.storage import backup_database
 from app.core.uow import unit_of_work
 from app.utils.pagination import paginate_sequence
@@ -88,7 +88,9 @@ async def _build_contacts_context(filter_type: str, filter_name: str, raw_filter
 
 async def create_supplier_from_form(form, db: AsyncSession | None = None) -> int:
     async with unit_of_work(db, auto_commit=True) as session:
-        return await _create_supplier_from_form_impl(form, session)
+        supplier_id = await _create_supplier_from_form_impl(form, session)
+    invalidate_cache_domains("contacts_context", "supplier_detail_context", "supplier", "clients")
+    return supplier_id
 
 
 async def _create_supplier_from_form_impl(form, db: AsyncSession) -> int:
@@ -125,6 +127,7 @@ async def _get_supplier_impl(supplier_id: int, db: AsyncSession):
 async def update_supplier_from_form(supplier_id: int, form, db: AsyncSession | None = None) -> None:
     async with unit_of_work(db, auto_commit=True) as session:
         await _update_supplier_from_form_impl(supplier_id, form, session)
+    invalidate_cache_domains("contacts_context", "supplier_detail_context", "supplier", "clients")
 
 
 async def _update_supplier_from_form_impl(supplier_id: int, form, db: AsyncSession) -> None:
@@ -166,6 +169,7 @@ async def _has_supplier_operations_impl(supplier_id: int, db: AsyncSession) -> b
 async def delete_supplier_by_id(supplier_id: int, db: AsyncSession | None = None) -> None:
     async with unit_of_work(db, auto_commit=True) as session:
         await _delete_supplier_by_id_impl(supplier_id, session)
+    invalidate_cache_domains("contacts_context", "supplier_detail_context", "supplier", "clients")
 
 
 async def _delete_supplier_by_id_impl(supplier_id: int, db: AsyncSession) -> None:

@@ -5,6 +5,7 @@ function bindFormEventListeners() {
   _formsListenersBound = true;
 
   document.addEventListener('submit', function (event) {
+    if (event.defaultPrevented) return;
     const form = event.target;
     if (!form || form.dataset.noSpinner || form.hasAttribute('data-no-spinner') || form.target === '_blank') return;
     if ((form.method || '').toLowerCase() === 'get') return;
@@ -14,10 +15,11 @@ function bindFormEventListeners() {
       event.stopPropagation();
       return;
     }
-    form.dataset.submitting = 'true';
     
     const button = form.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
     if (!button || button.classList.contains('is-loading')) return;
+
+    form.dataset.submitting = 'true';
     
     button.classList.add('is-loading', 'disabled');
     const originalHTML = button.innerHTML;
