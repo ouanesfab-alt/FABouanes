@@ -36,19 +36,29 @@ BACKUP_NEEDED_SETTING = "backup_needed"
 BACKUP_SUFFIX = ".sql.gz.enc"
 
 
-def _get_encryption_key() -> bytes:
-    """Derives a 256-bit key from the app's secret key using PBKDF2-HMAC-SHA256.
+_ENCRYPTION_KEY_CACHE: dict[str, bytes] = {}
 
-    Uses a deterministic salt so the same key is derived across restarts.
-    PBKDF2 with 600k iterations provides brute-force resistance compared to raw SHA-256.
+
+def _get_encryption_key() -> bytes:
+    """Derives (and caches per secret hash) a 256-bit key using PBKDF2-HMAC-SHA256.
+
+    PBKDF2 with 600k iterations provides brute-force resistance while caching avoids
+    re-burning ~1s of CPU on every backup/restore/verify call (important on Termux/ARM).
     """
-    # Deterministic salt tied to the application identity
+    secret = settings.secret_key.encode("utf-8")
+    secret_digest = hashlib.sha256(secret).hexdigest()
+    cached = _ENCRYPTION_KEY_CACHE.get(secret_digest)
+    if cached is not None:
+        return cached
     salt = hashlib.sha256(b"FABOuanes-backup-encryption-v1").digest()[:16]
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
     kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=600_000)
-    return kdf.derive(settings.secret_key.encode("utf-8"))
+    derived = kdf.derive(secret)
+    _ENCRYPTION_KEY_CACHE.clear()
+    _ENCRYPTION_KEY_CACHE[secret_digest] = derived
+    return derived
 
 
 def _encrypt_file(input_path: Path, output_path: Path) -> None:
@@ -239,34 +249,42 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
             username,
             "-F",
             "p",  # format texte (plain SQL)
+            "--inserts",
+            "--column-inserts",
+            "--no-owner",
+            "--no-acl",
             "--no-password",
             "-f",
             str(tmp_sql),
             database,
         ]
-        sub_kwargs = {"env": env, "check": True, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+        sub_kwargs = {
+            "env": env,
+            "check": True,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "timeout": 180,
+        }
         if os.name == "nt":
             sub_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         subprocess.run(cmd, **sub_kwargs)
         # Compression
-        gz_tmp = tmp_sql.with_suffix(".sql.gz")
+        gz_tmp = tmp_sql.with_name(tmp_sql.stem + ".sql.gz")
         with open(tmp_sql, "rb") as fi, gzip.open(gz_tmp, "wb", compresslevel=6) as fo:
             shutil.copyfileobj(fi, fo)
         tmp_sql.unlink(missing_ok=True)
         # Chiffrement puis renommage atomique
-        enc_tmp = gz_tmp.with_suffix(".sql.gz.enc")
+        enc_tmp = tmp_sql.with_name(tmp_sql.stem + ".sql.gz.enc")
         _encrypt_file(gz_tmp, enc_tmp)
         gz_tmp.unlink(missing_ok=True)
-        enc_tmp.rename(final_path)
+        enc_tmp.replace(final_path)
         return final_path
 
-    except Exception:
-        # pg_dump a échoué — nettoyage
+    except Exception as pg_exc:
+        _logger.warning("pg_dump failed (%s); falling back to Python pg8000 dump.", pg_exc)
         tmp_sql.unlink(missing_ok=True)
-        try:
-            gz_tmp.unlink(missing_ok=True)
-        except Exception:
-            pass
+        for leftover in (tmp_sql.with_name(tmp_sql.stem + ".sql.gz"), tmp_sql.with_name(tmp_sql.stem + ".sql.gz.enc")):
+            leftover.unlink(missing_ok=True)
 
     # ── 2. Fallback Python ──────────────────────────────────────────────────
     # Génération via pg8000 dans une transaction READ ONLY pour cohérence.
@@ -380,6 +398,9 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
                                 vals.append("NULL")
                             elif isinstance(val, bool):
                                 vals.append("TRUE" if val else "FALSE")
+                            elif isinstance(val, (bytes, memoryview)):
+                                raw_b = bytes(val)
+                                vals.append(f"'\\x{raw_b.hex()}'::bytea")
                             elif isinstance(val, float):
                                 if math.isnan(val) or math.isinf(val):
                                     vals.append("NULL")
@@ -388,16 +409,16 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
                             elif isinstance(val, int):
                                 vals.append(str(val))
                             elif isinstance(val, (dict, list)):
-                                escaped = json.dumps(val, ensure_ascii=False).replace("'", "''")
+                                escaped = json.dumps(val, ensure_ascii=False, default=str).replace("'", "''")
                                 vals.append(f"'{escaped}'")
                             elif isinstance(val, (datetime, date)):
                                 vals.append(f"'{val.isoformat()}'")
                             else:
                                 escaped = str(val).replace("'", "''")
                                 vals.append(f"'{escaped}'")
-                        cols_str = ", ".join(cols)
+                        cols_str = ", ".join(f'"{c}"' for c in cols)
                         vals_str = ", ".join(vals)
-                        tmp_f.write(f"INSERT INTO {table} ({cols_str}) VALUES ({vals_str});\n")
+                        tmp_f.write(f'INSERT INTO "{table}" ({cols_str}) VALUES ({vals_str});\n')
                     tmp_f.write("\n")
 
                 tmp_f.write("COMMIT;\n")
@@ -406,28 +427,28 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
             conn.close()
 
         # Compression + chiffrement + renommage atomique
-        gz_tmp2 = tmp_sql2.with_suffix(".sql.gz")
+        gz_tmp2 = tmp_sql2.with_name(tmp_sql2.stem + ".sql.gz")
         with open(tmp_sql2, "rb") as fi, gzip.open(gz_tmp2, "wb", compresslevel=6) as fo:
             shutil.copyfileobj(fi, fo)
         tmp_sql2.unlink(missing_ok=True)
 
-        enc_tmp2 = gz_tmp2.with_suffix(".sql.gz.enc")
+        enc_tmp2 = tmp_sql2.with_name(tmp_sql2.stem + ".sql.gz.enc")
         _encrypt_file(gz_tmp2, enc_tmp2)
         gz_tmp2.unlink(missing_ok=True)
 
-        enc_tmp2.rename(final_path)
+        enc_tmp2.replace(final_path)
         return final_path
 
     except Exception as fe:
-        # Dernier recours : écrire un fichier d'erreur compressé et chiffré
-        error_sql = f"-- PostgreSQL backup failed.\n-- fallback error: {fe}\n"
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".gz", dir=LOCAL_BACKUP_DIR) as terr:
-            terr_path = Path(terr.name)
-        with gzip.open(terr_path, "wt", encoding="utf-8") as fz:
-            fz.write(error_sql)
-        _encrypt_file(terr_path, final_path)
-        terr_path.unlink(missing_ok=True)
-        return final_path
+        # Never write a fake error dump as a "successful" backup file
+        for leftover in (
+            locals().get("tmp_sql2"),
+            locals().get("gz_tmp2"),
+            locals().get("enc_tmp2"),
+        ):
+            if isinstance(leftover, Path):
+                leftover.unlink(missing_ok=True)
+        raise RuntimeError(f"Échec de la sauvegarde PostgreSQL (pg_dump et fallback Python) : {fe}") from fe
 
 
 def backup_database(reason: str = "manual", backup_type: str = "event") -> Path:
@@ -518,7 +539,17 @@ def restore_database_from(path_str: str) -> None:
             conn.execute(fix_sequences_sql)
         except Exception as exc:
             _logger.warning("Sequence resync after restore failed: %s", exc)
+        try:
+            conn.execute("REFRESH MATERIALIZED VIEW mv_client_balances")
+        except Exception as exc:
+            _logger.debug("mv_client_balances refresh skipped after restore: %s", exc)
         conn.execute("COMMIT")
+        try:
+            from app.infra.perf_cache import clear_cache
+
+            clear_cache()
+        except Exception as exc:
+            _logger.debug("Cache clear skipped after restore: %s", exc)
     except Exception as exc:
         try:
             conn.execute("ROLLBACK")
@@ -592,6 +623,9 @@ def verify_backup_file(path: Path, *, expected_sha256: str | None = None) -> dic
             with open(path, "r", encoding="utf-8", errors="replace") as f:
                 head = f.read(2048)
 
+        if "postgresql backup failed." in head.lower():
+            raise RuntimeError("Sauvegarde invalide : ce fichier contient un marqueur d'erreur de sauvegarde.")
+
         sql_keywords = ("--", "CREATE", "INSERT", "SET", "BEGIN", "COPY", "ALTER")
         if not any(kw in head for kw in sql_keywords):
             raise RuntimeError("Sauvegarde invalide : format SQL PostgreSQL non reconnu.")
@@ -605,6 +639,8 @@ def verify_backup_file(path: Path, *, expected_sha256: str | None = None) -> dic
         "ok": True,
         "engine": "postgres",
         "path": str(path),
+        "size_bytes": path.stat().st_size,
+        "sha256": _sha256_of_file(path),
         "sha256_verified": expected_sha256 is not None,
         "compressed": path.name.endswith(".sql.gz") or path.name.endswith(".sql.gz.enc"),
     }

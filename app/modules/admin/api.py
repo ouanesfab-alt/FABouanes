@@ -184,10 +184,38 @@ async def api_list_backups(request: Request):
 async def api_download_backup(filename: str, request: Request):
     enforce_permission(request, PERMISSION_SETTINGS_MANAGE)
     safe_filename = Path(filename).name
-    path = resolve_backup_path(f"local:{safe_filename}")
+    path = resolve_backup_path(f"local:{safe_filename}") or resolve_backup_path(f"drive:{safe_filename}")
     if not path or not path.exists():
         raise HTTPException(status_code=404, detail="Fichier de sauvegarde introuvable.")
     return FileResponse(path, filename=safe_filename, media_type="application/octet-stream")
+
+
+@router.post("/backups/verify")
+async def api_verify_backup(request: Request):
+    enforce_permission(request, PERMISSION_SETTINGS_MANAGE)
+    try:
+        data = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
+    backup_name = str(data.get("backup_name") or "").strip()
+    if not backup_name:
+        return {"ok": False, "message": "Nom du fichier de sauvegarde requis."}
+    path = resolve_backup_path(backup_name)
+    if not path or not path.exists():
+        return {"ok": False, "message": "Sauvegarde introuvable."}
+    try:
+        from app.infra.storage import _get_stored_sha256, verify_backup_file
+
+        expected = await asyncio.to_thread(_get_stored_sha256, path)
+        info = await asyncio.to_thread(verify_backup_file, path, expected_sha256=expected)
+        return {
+            "ok": True,
+            "message": "Sauvegarde intègre et lisible."
+            + (" (SHA-256 vérifié)" if info.get("sha256_verified") else ""),
+            "details": info,
+        }
+    except Exception as exc:
+        return {"ok": False, "message": f"Vérification échouée : {exc}"}
 
 
 @router.post("/backups/upload-restore")
@@ -214,8 +242,24 @@ async def api_upload_and_restore_backup(request: Request, file: UploadFile = Fil
         dest_path.unlink(missing_ok=True)
         return {"ok": False, "message": "Erreur lors de l'enregistrement du fichier de sauvegarde."}
 
-    result = await asyncio.to_thread(restore_database_from, dest_path)
-    return result
+    try:
+        from app.infra.storage import capture_local_backup_snapshot, verify_backup_file
+
+        # 1. Valider le fichier téléversé avant toute opération destructive
+        await asyncio.to_thread(verify_backup_file, dest_path)
+        # 2. Sauvegarde de sécurité automatique avant restauration
+        safety_path = await asyncio.to_thread(capture_local_backup_snapshot, "before_upload_restore")
+        # 3. Restauration transactionnelle + recalibrage des séquences + purge cache
+        await asyncio.to_thread(restore_database_from, str(dest_path))
+        return {
+            "ok": True,
+            "message": f"Restauration effectuée depuis {filename}. Sauvegarde de sécurité : {safety_path.name}",
+            "safety_backup": safety_path.name,
+        }
+    except Exception as exc:
+        dest_path.unlink(missing_ok=True)
+        logger.warning("api_upload_and_restore_backup failed: %s", exc)
+        return {"ok": False, "message": f"Restauration impossible : {exc}"}
 
 
 @router.post("/backups")

@@ -261,6 +261,7 @@
               <select id="restoreSelect" class="form-select">
                 <option value="">Sélectionner un fichier de sauvegarde...</option>
               </select>
+              <button type="button" class="btn btn-page-action-secondary" id="btnVerifyBackup" title="Vérifier l'intégrité sans restaurer"><i class="bi bi-shield-check me-1"></i>Vérifier</button>
               <button class="btn btn-danger" id="btnRestoreBackup" style="min-width: 100px;">Restaurer</button>
             </div>
             <div class="small text-muted mt-1 text-danger fw-semibold"><i class="bi bi-exclamation-triangle"></i> Attention : La restauration remplace l'intégralité des données actuelles !</div>
@@ -1044,6 +1045,35 @@
       } finally {
         btnTriggerBackupNow.disabled = false;
         if (spinner) spinner.style.display = 'none';
+      }
+    });
+
+    const btnVerifyBackup = document.getElementById('btnVerifyBackup');
+    btnVerifyBackup?.addEventListener('click', async () => {
+      const val = restoreSelect.value;
+      if (!val) {
+        showAppToast("Veuillez sélectionner un fichier à vérifier.", "warning");
+        return;
+      }
+      btnVerifyBackup.disabled = true;
+      const origHtml = btnVerifyBackup.innerHTML;
+      btnVerifyBackup.innerHTML = `<span class="spinner-border spinner-border-sm"></span>`;
+      try {
+        const res = await fetch('/api/admin/backups/verify', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': csrfToken
+          },
+          body: JSON.stringify({ backup_name: val })
+        });
+        const data = await res.json();
+        showAppToast(data.message || (data.ok ? "Sauvegarde intègre." : "Vérification échouée."), data.ok ? "success" : "danger");
+      } catch (err) {
+        showAppToast("Erreur de vérification : " + err.message, "danger");
+      } finally {
+        btnVerifyBackup.disabled = false;
+        btnVerifyBackup.innerHTML = origHtml;
       }
     });
 
