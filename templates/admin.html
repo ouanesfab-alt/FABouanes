@@ -767,11 +767,15 @@
 
     // Helper for Toast message
     function showAppToast(message, category = "success") {
+      if (typeof window.showToast === 'function') {
+        window.showToast(message, category, { autoHide: true, duration: 4000 });
+        return;
+      }
       const icon = category === 'success' ? 'check-circle-fill' : 'exclamation-triangle-fill';
       const accent = category === 'success' ? '#25D366' : '#ef4444';
 
       const toastHtml = `
-        <div class="toast border-0 mb-2 shadow-lg flash-toast" role="alert" aria-live="assertive" aria-atomic="true" data-bs-delay="4000">
+        <div class="toast border-0 mb-2 shadow-lg flash-toast" role="alert" aria-live="assertive" aria-atomic="true" data-bs-autohide="true" data-bs-delay="4000">
           <div class="toast-body p-3" style="border-left: 4px solid ${accent}; border-radius: 10px; background: var(--surface); color: var(--text);">
             <div class="d-flex align-items-center gap-2">
               <i class="bi bi-${icon}" style="color:${accent}; font-size:0.95rem;"></i>
@@ -780,13 +784,31 @@
             </div>
           </div>
         </div>`;
-      
+
       const container = document.getElementById('toastContainer');
       if (container) {
         container.insertAdjacentHTML('beforeend', toastHtml);
         const newEl = container.lastElementChild;
-        const bsToast = new bootstrap.Toast(newEl);
-        bsToast.show();
+        let bsToast = null;
+        if (window.bootstrap && window.bootstrap.Toast) {
+          bsToast = new window.bootstrap.Toast(newEl, { autohide: true, delay: 4000 });
+        }
+        if (typeof window.scheduleToastDismiss === 'function') {
+          window.scheduleToastDismiss(newEl, bsToast, 4000);
+        } else {
+          const removeNow = () => { if (newEl.isConnected) newEl.remove(); };
+          newEl.addEventListener('hidden.bs.toast', removeNow, { once: true });
+          setTimeout(() => {
+            if (!newEl.isConnected) return;
+            if (bsToast && typeof bsToast.hide === 'function') {
+              try { bsToast.hide(); } catch (_) {}
+            }
+            newEl.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
+            newEl.style.opacity = '0';
+            setTimeout(removeNow, 320);
+          }, 4250);
+        }
+        if (bsToast) bsToast.show();
       }
     }
 

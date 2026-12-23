@@ -79,7 +79,11 @@ export function showToast(message, type = 'info', options = {}) {
   if (!isDark) toastEl.style.boxShadow = '0 6px 24px rgba(0,0,0,0.12)';
 
   const autoHide = options.autoHide !== false;
-  const duration = options.duration || 4500;
+  const parsedDuration = Number(options.duration);
+  const duration = Number.isFinite(parsedDuration) && parsedDuration > 0 ? parsedDuration : 4000;
+
+  toastEl.setAttribute('data-bs-autohide', autoHide ? 'true' : 'false');
+  toastEl.setAttribute('data-bs-delay', String(duration));
 
   toastEl.innerHTML = `
     <div class="toast-body p-3">
@@ -96,24 +100,65 @@ export function showToast(message, type = 'info', options = {}) {
 
   container.appendChild(toastEl);
 
+  let bsToast = null;
   if (window.bootstrap && window.bootstrap.Toast) {
-    const bsToast = new window.bootstrap.Toast(toastEl, {
+    bsToast = new window.bootstrap.Toast(toastEl, {
       autohide: autoHide,
       delay: duration
     });
+    scheduleToastDismiss(toastEl, bsToast, autoHide ? duration : 0);
     bsToast.show();
-    toastEl.addEventListener('hidden.bs.toast', () => toastEl.remove());
   } else {
     toastEl.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
     toastEl.style.opacity = '1';
-    if (autoHide) {
-      setTimeout(() => {
-        toastEl.style.opacity = '0';
-        setTimeout(() => toastEl.remove(), 300);
-      }, duration);
+    scheduleToastDismiss(toastEl, null, autoHide ? duration : 0);
+  }
+}
+
+export function scheduleToastDismiss(toastEl, bsToast, delay = 4000) {
+  if (!toastEl) return;
+  let hideTimer = null;
+  let removeTimer = null;
+  let removed = false;
+
+  const clearTimers = () => {
+    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    if (removeTimer) { clearTimeout(removeTimer); removeTimer = null; }
+  };
+
+  const removeNow = () => {
+    if (removed) return;
+    removed = true;
+    clearTimers();
+    if (toastEl.isConnected) toastEl.remove();
+  };
+
+  const dismissSmooth = () => {
+    if (removed) return;
+    clearTimers();
+    if (bsToast && typeof bsToast.hide === 'function') {
+      try { bsToast.hide(); } catch (_) {}
     }
-    const closeBtn = toastEl.querySelector('.flash-toast-close');
-    if (closeBtn) closeBtn.onclick = () => toastEl.remove();
+    toastEl.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
+    toastEl.style.opacity = '0';
+    toastEl.style.transform = 'translateY(-6px)';
+    removeTimer = setTimeout(removeNow, 320);
+  };
+
+  toastEl.addEventListener('hidden.bs.toast', removeNow, { once: true });
+
+  const closeBtn = toastEl.querySelector('.flash-toast-close, [data-bs-dismiss="toast"]');
+  if (closeBtn) {
+    closeBtn.addEventListener('click', () => {
+      if (!bsToast) removeNow();
+      else removeTimer = setTimeout(removeNow, 400);
+    }, { once: true });
+  }
+
+  const ms = Number(delay);
+  if (Number.isFinite(ms) && ms > 0) {
+    // Guaranteed fallback so hover/focus pause in WebView2 cannot trap a toast on screen
+    hideTimer = setTimeout(dismissSmooth, ms + 250);
   }
 }
 
@@ -172,10 +217,12 @@ export function initApiModule() {
     absoluteUrl: absoluteUrl,
     headers: headers,
     fetch: fabFetch,
-    showToast: showToast
+    showToast: showToast,
+    scheduleToastDismiss: scheduleToastDismiss
   };
   window.fixUrl = window.fixUrl || absoluteUrl;
   window.fabFetch = window.fabFetch || fabFetch;
   window.showToast = showToast;
   window.fabToast = showToast;
+  window.scheduleToastDismiss = scheduleToastDismiss;
 }

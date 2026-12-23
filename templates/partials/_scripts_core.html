@@ -1,11 +1,38 @@
 <script defer src="{{ url_for('static', filename='js/bootstrap.bundle.min.js', v='20260526-v1') }}" nonce="{{ csp_nonce }}"></script>
-<script type="module" src="{{ url_for('static', filename='js/main.js', v='20261220-perf-v1') }}" nonce="{{ csp_nonce }}"></script>
+<script type="module" src="{{ url_for('static', filename='js/main.js', v='20261223-toast-v1') }}" nonce="{{ csp_nonce }}"></script>
 <script defer src="{{ url_for('static', filename='js/modules/dashboard-fonts.js', v='20261220-300-v2') }}" nonce="{{ csp_nonce }}"></script>
 
 <script nonce="{{ csp_nonce }}">
   document.addEventListener('DOMContentLoaded', () => {
     const toasts = document.querySelectorAll('.toast');
-    toasts.forEach(t => new bootstrap.Toast(t).show());
+    toasts.forEach(t => {
+      const delay = parseInt(t.dataset.bsDelay, 10) || 4000;
+      const autoHide = t.dataset.bsAutohide !== 'false';
+      let bsToast = null;
+      if (window.bootstrap && window.bootstrap.Toast) {
+        bsToast = new window.bootstrap.Toast(t, { autohide: autoHide, delay });
+      }
+      if (typeof window.scheduleToastDismiss === 'function') {
+        window.scheduleToastDismiss(t, bsToast, autoHide ? delay : 0);
+      } else {
+        const removeNow = () => { if (t.isConnected) t.remove(); };
+        t.addEventListener('hidden.bs.toast', removeNow, { once: true });
+        if (autoHide) {
+          setTimeout(() => {
+            if (!t.isConnected) return;
+            if (bsToast && typeof bsToast.hide === 'function') {
+              try { bsToast.hide(); } catch (_) {}
+            }
+            t.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
+            t.style.opacity = '0';
+            setTimeout(removeNow, 320);
+          }, delay + 250);
+        }
+        const closeBtn = t.querySelector('.flash-toast-close, [data-bs-dismiss="toast"]');
+        if (closeBtn && !bsToast) closeBtn.addEventListener('click', removeNow, { once: true });
+      }
+      if (bsToast) bsToast.show();
+    });
 
     // Delegated handlers replacing removed inline onclick attributes (strict CSP safe)
     document.addEventListener('click', function (e) {

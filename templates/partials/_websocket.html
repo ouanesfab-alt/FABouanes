@@ -56,8 +56,9 @@
       window.addEventListener('pagehide', function() { closedByPage = true; clearTimeout(reconnectTimer); try { ws && ws.close(); } catch (_) {} });
       
       function showToast(message, category = "info", autoRefresh = false) {
+          const duration = autoRefresh ? 6000 : 4500;
           if (typeof window.showToast === 'function') {
-              window.showToast(message, category, { autoHide: !autoRefresh, duration: 5000 });
+              window.showToast(message, category, { autoHide: true, duration });
               return;
           }
           const container = document.getElementById('toastContainer');
@@ -80,7 +81,8 @@
           toastEl.setAttribute('role', 'alert');
           toastEl.setAttribute('aria-live', 'assertive');
           toastEl.setAttribute('aria-atomic', 'true');
-          if (autoRefresh) toastEl.setAttribute('data-bs-autohide', 'false');
+          toastEl.setAttribute('data-bs-autohide', 'true');
+          toastEl.setAttribute('data-bs-delay', String(duration));
 
           toastEl.innerHTML = `
             <div class="toast-body p-3">
@@ -101,12 +103,26 @@
           if (refreshBtn) refreshBtn.addEventListener('click', () => location.reload());
 
           container.appendChild(toastEl);
+          let bsToast = null;
           if (window.bootstrap && window.bootstrap.Toast) {
-              const t = new window.bootstrap.Toast(toastEl);
-              toastEl.addEventListener('hidden.bs.toast', function() { toastEl.remove(); });
-              t.show();
-              if(!autoRefresh) { setTimeout(() => { t.hide(); }, 5000); }
+              bsToast = new window.bootstrap.Toast(toastEl, { autohide: true, delay: duration });
           }
+          if (typeof window.scheduleToastDismiss === 'function') {
+              window.scheduleToastDismiss(toastEl, bsToast, duration);
+          } else {
+              const removeNow = () => { if (toastEl.isConnected) toastEl.remove(); };
+              toastEl.addEventListener('hidden.bs.toast', removeNow, { once: true });
+              setTimeout(() => {
+                  if (!toastEl.isConnected) return;
+                  if (bsToast && typeof bsToast.hide === 'function') {
+                      try { bsToast.hide(); } catch (_) {}
+                  }
+                  toastEl.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
+                  toastEl.style.opacity = '0';
+                  setTimeout(removeNow, 320);
+              }, duration + 250);
+          }
+          if (bsToast) bsToast.show();
       }
       
       connect();
