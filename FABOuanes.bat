@@ -10,7 +10,26 @@ echo  FABOuanes - Installation automatique en cours...
 echo  (Python, PostgreSQL, application, raccourci Bureau et lancement)
 echo.
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = [System.IO.File]::ReadAllText($env:FAB_SELF); $parts = $raw -split '(?m)^#__PS_START__\r?$', 2; if ($parts.Count -lt 2) { throw 'Script interne introuvable.' }; $tmp = Join-Path $env:TEMP 'fabouanes_run_setup.ps1'; [System.IO.File]::WriteAllText($tmp, $parts[1], [System.Text.Encoding]::UTF8); try { & $tmp } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }"
+rem Detection fiable de PowerShell (Windows PowerShell 5.0/5.1 ou PowerShell 7+)
+set "FAB_PS="
+if exist "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" (
+    set "FAB_PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+)
+if not defined FAB_PS (
+    where pwsh.exe >nul 2>&1
+    if not errorlevel 1 set "FAB_PS=pwsh.exe"
+)
+if not defined FAB_PS (
+    where powershell.exe >nul 2>&1
+    if not errorlevel 1 set "FAB_PS=powershell.exe"
+)
+if not defined FAB_PS (
+    echo [ERREUR] PowerShell est introuvable sur cet ordinateur.
+    pause
+    exit /b 1
+)
+
+"%FAB_PS%" -NoProfile -ExecutionPolicy Bypass -Command "$utf8 = New-Object System.Text.UTF8Encoding($false); $raw = [System.IO.File]::ReadAllText($env:FAB_SELF, $utf8); $parts = $raw -split '(?m)^#__PS_START__\r?$', 2; if ($parts.Count -lt 2) { throw 'Script interne introuvable.' }; $tmp = Join-Path $env:TEMP ('fabouanes_setup_' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.ps1'); $utf8Bom = New-Object System.Text.UTF8Encoding($true); [System.IO.File]::WriteAllText($tmp, $parts[1], $utf8Bom); try { & $tmp; $ec = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }; exit $ec } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }"
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" (
     echo.
@@ -21,36 +40,40 @@ exit /b %EXIT_CODE%
 
 #__PS_START__
 # ==============================================================================
-# FABOuanes - Installateur autonome Windows 10/11 (sans prerequis)
-#
-# USAGE DIRECT (PowerShell) :
-#   irm https://raw.githubusercontent.com/ouanesfab-alt/FABouanes/main/setup_windows.ps1 | iex
-#
-# Ce script :
-#   1. Installe Python 3.11+ si absent (winget ou telechargement officiel)
-#   2. Installe et demarre PostgreSQL 18 si absent
-#   3. Telecharge / met a jour FABOuanes (Git ou archive ZIP GitHub)
-#   4. Installe les dependances Python (requirements.txt)
-#   5. Genere .env securise (SECRET_KEY + PIN admin 4 chiffres aleatoire)
-#   6. Cree la base PostgreSQL et applique les migrations Alembic
-#   7. Cree les raccourcis Bureau & Menu Demarrer avec l'icone FABOuanes
-#   8. Affiche le code PIN initial et lance l'application
+# FABOuanes - Installateur autonome Windows 10/11
+# Compatible Windows PowerShell 5.0 / 5.1 et PowerShell 7+ (pwsh)
 # ==============================================================================
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -Scope Global -ErrorAction SilentlyContinue) {
+    $PSNativeCommandUseErrorActionPreference = $false
+}
 
-$RepoOwner = "ouanesfab-alt"
-$RepoName  = "FABouanes"
-$Branch    = "main"
-$RepoUrl   = "https://github.com/$RepoOwner/$RepoName.git"
-$ZipUrl    = "https://github.com/$RepoOwner/$RepoName/archive/refs/heads/$Branch.zip"
+# Activation TLS 1.2 compatible toutes versions .NET / PowerShell
+try {
+    $tls12 = [System.Net.SecurityProtocolType]::Tls12
+    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor $tls12
+} catch {
+    try {
+        [System.Net.ServicePointManager]::SecurityProtocol = [Enum]::ToObject([System.Net.SecurityProtocolType], 3072)
+    } catch {}
+}
 
-$InstallRoot = Join-Path $env:LOCALAPPDATA "FABOuanes"
+$RepoOwner   = "ouanesfab-alt"
+$RepoName    = "FABouanes"
+$Branch      = "main"
+$RepoUrl     = "https://github.com/$RepoOwner/$RepoName.git"
+$ZipUrl      = "https://github.com/$RepoOwner/$RepoName/archive/refs/heads/$Branch.zip"
+
+$LocalApp    = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $env:USERPROFILE "AppData\Local" }
+$InstallRoot = Join-Path $LocalApp "FABOuanes"
 $AppDir      = Join-Path $InstallRoot "app"
 $TempDir     = Join-Path $env:TEMP "fabouanes_setup"
 $PgPort      = 5432
 $PgDbName    = "fabouanes"
 $PgUser      = "postgres"
+$Is64BitOs   = [Environment]::Is64BitOperatingSystem
 
 function Write-Step {
     param([string]$Message)
@@ -68,16 +91,106 @@ function Write-Warn {
     Write-Host "    [!] $Message" -ForegroundColor Yellow
 }
 
+function Invoke-Native {
+    param(
+        [string]$Exe,
+        [string[]]$ArgList = @(),
+        [switch]$Quiet
+    )
+    $oldEAP = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $global:LASTEXITCODE = 0
+    try {
+        if ($Quiet) {
+            & $Exe @ArgList *> $null
+        } else {
+            & $Exe @ArgList
+        }
+        return [int]$LASTEXITCODE
+    } catch {
+        return 1
+    } finally {
+        $ErrorActionPreference = $oldEAP
+    }
+}
+
+function Invoke-NativeCapture {
+    param(
+        [string]$Exe,
+        [string[]]$ArgList = @()
+    )
+    $oldEAP = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $global:LASTEXITCODE = 0
+    try {
+        $out = & $Exe @ArgList 2>$null
+        return @{ Code = [int]$LASTEXITCODE; Output = (($out -join "`n").Trim()) }
+    } catch {
+        return @{ Code = 1; Output = "" }
+    } finally {
+        $ErrorActionPreference = $oldEAP
+    }
+}
+
 function Refresh-Path {
-    $machinePath = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
-    $userPath    = [System.Environment]::GetEnvironmentVariable("Path", "User")
-    $env:Path    = "$machinePath;$userPath"
+    try {
+        $machinePath = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
+        $userPath    = [System.Environment]::GetEnvironmentVariable("Path", "User")
+        $combined = @()
+        if ($machinePath) { $combined += $machinePath }
+        if ($userPath) { $combined += $userPath }
+        if ($combined.Count -gt 0) {
+            $env:Path = ($combined -join ";")
+        }
+    } catch {}
 }
 
 function Test-IsAdmin {
-    $identity  = [Security.Principal.WindowsIdentity]::GetCurrent()
-    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
-    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    try {
+        $identity  = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+        return [bool]$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch {
+        return $false
+    }
+}
+
+function Ensure-Directory {
+    param([string]$Path)
+    if ($Path -and -not (Test-Path -LiteralPath $Path)) {
+        New-Item -ItemType Directory -Path $Path -Force | Out-Null
+    }
+}
+
+function Download-FileSafe {
+    param(
+        [string]$Url,
+        [string]$OutFile
+    )
+    $parent = Split-Path -Parent $OutFile
+    Ensure-Directory $parent
+
+    # 1. curl.exe natif Windows 10 (1803+) / Windows 11 : plus rapide et fiable
+    $curlCmd = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if ($curlCmd) {
+        $rc = Invoke-Native -Exe $curlCmd.Source -ArgList @("-fSL", "--retry", "2", "--connect-timeout", "20", "-o", $OutFile, $Url) -Quiet
+        if ($rc -eq 0 -and (Test-Path -LiteralPath $OutFile) -and ((Get-Item -LiteralPath $OutFile).Length -gt 0)) {
+            return
+        }
+    }
+
+    # 2. Fallback Invoke-WebRequest compatible PS 5.0 / 5.1 / 7+
+    $iwrParams = @{
+        Uri     = $Url
+        OutFile = $OutFile
+    }
+    if ($PSVersionTable.PSVersion.Major -lt 6) {
+        $iwrParams["UseBasicParsing"] = $true
+    }
+    Invoke-WebRequest @iwrParams
+    if (-not (Test-Path -LiteralPath $OutFile) -or ((Get-Item -LiteralPath $OutFile).Length -eq 0)) {
+        throw "Telechargement vide ou incomplet : $Url"
+    }
 }
 
 function New-RandomHex {
@@ -106,9 +219,10 @@ function New-SafePin {
 
 function Get-EnvValue {
     param([string]$FilePath, [string]$Key)
-    if (-not (Test-Path $FilePath)) { return "" }
-    foreach ($line in (Get-Content $FilePath -ErrorAction SilentlyContinue)) {
-        if ($line -match "^$([regex]::Escape($Key))=(.*)$") {
+    if (-not (Test-Path -LiteralPath $FilePath)) { return "" }
+    $lines = Get-Content -LiteralPath $FilePath -ErrorAction SilentlyContinue
+    foreach ($line in $lines) {
+        if ($line -match ("^" + [regex]::Escape($Key) + "=(.*)$")) {
             return $Matches[1].Trim()
         }
     }
@@ -117,68 +231,76 @@ function Get-EnvValue {
 
 function Find-Python311 {
     $candidates = @()
-    if (Get-Command py -ErrorAction SilentlyContinue) {
-        $candidates += @{ Exe = "py"; Args = @("-3.11") }
-        $candidates += @{ Exe = "py"; Args = @("-3") }
+    if (Get-Command py.exe -ErrorAction SilentlyContinue) {
+        $candidates += @{ Exe = "py.exe"; Args = @("-3.11") }
+        $candidates += @{ Exe = "py.exe"; Args = @("-3") }
     }
-    if (Get-Command python -ErrorAction SilentlyContinue) {
-        $candidates += @{ Exe = "python"; Args = @() }
+    if (Get-Command python.exe -ErrorAction SilentlyContinue) {
+        $candidates += @{ Exe = "python.exe"; Args = @() }
     }
-    foreach ($p in @(
-        "$env:LOCALAPPDATA\Programs\Python\Python311\python.exe",
-        "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe",
-        "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe",
+
+    $pyPaths = @(
+        (Join-Path $LocalApp "Programs\Python\Python311\python.exe"),
+        (Join-Path $LocalApp "Programs\Python\Python312\python.exe"),
+        (Join-Path $LocalApp "Programs\Python\Python313\python.exe"),
         "C:\Python311\python.exe",
-        "C:\Python312\python.exe"
-    )) {
-        if (Test-Path $p) {
+        "C:\Python312\python.exe",
+        "C:\Python313\python.exe"
+    )
+    if ($env:ProgramFiles) {
+        $pyPaths += (Join-Path $env:ProgramFiles "Python311\python.exe")
+        $pyPaths += (Join-Path $env:ProgramFiles "Python312\python.exe")
+        $pyPaths += (Join-Path $env:ProgramFiles "Python313\python.exe")
+    }
+    foreach ($p in $pyPaths) {
+        if ($p -and (Test-Path -LiteralPath $p)) {
             $candidates += @{ Exe = $p; Args = @() }
         }
     }
 
     foreach ($c in $candidates) {
-        try {
-            $checkArgs = @()
-            $checkArgs += $c.Args
-            $checkArgs += @("-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')")
-            $out = & $c.Exe @checkArgs 2>$null
-            if ($LASTEXITCODE -eq 0 -and $out -match '^(\d+)\.(\d+)$') {
-                $maj = [int]$Matches[1]
-                $min = [int]$Matches[2]
-                if ($maj -gt 3 -or ($maj -eq 3 -and $min -ge 11)) {
-                    return $c
-                }
+        $checkArgs = @()
+        $checkArgs += $c.Args
+        $checkArgs += @("-c", "import sys; print(str(sys.version_info[0])+'.'+str(sys.version_info[1]))")
+        $res = Invoke-NativeCapture -Exe $c.Exe -ArgList $checkArgs
+        if ($res.Code -eq 0 -and $res.Output -match '^(\d+)\.(\d+)$') {
+            $maj = [int]$Matches[1]
+            $min = [int]$Matches[2]
+            if ($maj -gt 3 -or ($maj -eq 3 -and $min -ge 11)) {
+                return $c
             }
-        } catch {}
+        }
     }
     return $null
 }
 
 function Find-PgBinDir {
-    $psqlCmd = Get-Command psql -ErrorAction SilentlyContinue
+    $psqlCmd = Get-Command psql.exe -ErrorAction SilentlyContinue
     if ($psqlCmd) {
         return Split-Path -Parent $psqlCmd.Source
     }
-    $roots = @("C:\Program Files\PostgreSQL", "C:\Program Files (x86)\PostgreSQL")
+    $roots = @()
+    if ($env:ProgramW6432) { $roots += (Join-Path $env:ProgramW6432 "PostgreSQL") }
+    if ($env:ProgramFiles) { $roots += (Join-Path $env:ProgramFiles "PostgreSQL") }
+    $pf86 = [Environment]::GetEnvironmentVariable("ProgramFiles(x86)")
+    if ($pf86) { $roots += (Join-Path $pf86 "PostgreSQL") }
+    $roots += "C:\Program Files\PostgreSQL"
+
+    $seen = @{}
     foreach ($root in $roots) {
-        if (Test-Path $root) {
-            $dirs = Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending
+        if (-not $root -or $seen.ContainsKey($root)) { continue }
+        $seen[$root] = $true
+        if (Test-Path -LiteralPath $root) {
+            $dirs = Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending
             foreach ($d in $dirs) {
                 $bin = Join-Path $d.FullName "bin"
-                if (Test-Path (Join-Path $bin "psql.exe")) {
+                if (Test-Path -LiteralPath (Join-Path $bin "psql.exe")) {
                     return $bin
                 }
             }
         }
     }
     return $null
-}
-
-function Ensure-Directory {
-    param([string]$Path)
-    if (-not (Test-Path $Path)) {
-        New-Item -ItemType Directory -Path $Path -Force | Out-Null
-    }
 }
 
 function Ensure-PythonInstalled {
@@ -190,35 +312,35 @@ function Ensure-PythonInstalled {
     }
 
     Write-Warn "Python 3.11+ absent : installation automatique..."
-    $hasWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
-    if ($hasWinget) {
-        try {
-            winget install -e --id Python.Python.3.11 --scope user --silent --accept-package-agreements --accept-source-agreements
-            Refresh-Path
-            $py = Find-Python311
-            if ($null -ne $py) {
-                Write-Ok "Python 3.11 installe via winget."
-                return $py
-            }
-        } catch {
-            Write-Warn "Echec winget pour Python, tentative via telechargement officiel..."
+    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+    if ($winget) {
+        $rc = Invoke-Native -Exe $winget.Source -ArgList @(
+            "install", "-e", "--id", "Python.Python.3.11", "--scope", "user",
+            "--silent", "--accept-package-agreements", "--accept-source-agreements"
+        )
+        Refresh-Path
+        $py = Find-Python311
+        if ($rc -eq 0 -and $null -ne $py) {
+            Write-Ok "Python 3.11 installe via winget."
+            return $py
         }
+        Write-Warn "Echec winget pour Python, tentative via telechargement officiel..."
     }
 
     Ensure-Directory $TempDir
-    $pyInstaller = Join-Path $TempDir "python-3.11.9-amd64.exe"
-    $pyUrl = "https://www.python.org/ftp/python/3.11.9/python-3.11.9-amd64.exe"
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    Write-Host "    Telechargement de Python 3.11.9..."
-    Invoke-WebRequest -Uri $pyUrl -OutFile $pyInstaller -UseBasicParsing
+    $arch = if ($Is64BitOs) { "amd64" } else { "win32" }
+    $pyInstaller = Join-Path $TempDir ("python-3.11.9-" + $arch + ".exe")
+    $pyUrl = "https://www.python.org/ftp/python/3.11.9/python-3.11.9-" + $arch + ".exe"
+    Write-Host "    Telechargement de Python 3.11.9 ($arch)..."
+    Download-FileSafe -Url $pyUrl -OutFile $pyInstaller
     $proc = Start-Process -FilePath $pyInstaller -ArgumentList "/quiet InstallAllUsers=0 PrependPath=1 Include_test=0 Include_pip=1" -Wait -PassThru
     if ($proc.ExitCode -ne 0) {
-        throw "Installation de Python echouee (code $($proc.ExitCode)). Installez Python 3.11 depuis https://www.python.org/downloads/."
+        throw ("Installation de Python echouee (code " + $proc.ExitCode + "). Installez Python 3.11 depuis https://www.python.org/downloads/.")
     }
     Refresh-Path
     $py = Find-Python311
     if ($null -eq $py) {
-        throw "Python a ete installe mais n'est pas encore accessible. Fermez et relancez ce script."
+        throw "Python a ete installe mais n'est pas encore visible. Fermez et relancez FABOuanes.bat."
     }
     Write-Ok "Python 3.11 installe."
     return $py
@@ -229,29 +351,33 @@ function Ensure-PostgresInstalled {
     Write-Step "2/7 Verification de PostgreSQL"
     $pgBin = Find-PgBinDir
     if ($null -ne $pgBin) {
-        Write-Ok "PostgreSQL detecte ($pgBin)."
+        Write-Ok ("PostgreSQL detecte (" + $pgBin + ").")
     } else {
         Write-Warn "PostgreSQL absent : installation automatique..."
         if (-not (Test-IsAdmin)) {
-            Write-Warn "L'installation de PostgreSQL peut demander les droits administrateur (fenetre UAC)."
+            Write-Warn "Windows va demander l'autorisation administrateur (UAC) pour installer PostgreSQL."
         }
-        $localSetup = Get-ChildItem -Path ($env:FAB_SETUP_DIR) -Filter "postgresql-*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+        $setupDir = if ($env:FAB_SETUP_DIR) { $env:FAB_SETUP_DIR } else { (Get-Location).Path }
+        $localSetup = Get-ChildItem -LiteralPath $setupDir -Filter "postgresql-*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
         $pgInstaller = $null
         if ($localSetup) {
             $pgInstaller = $localSetup.FullName
-            Write-Host "    Utilisation de l'installateur local : $($localSetup.Name)"
+            Write-Host ("    Utilisation de l'installateur local : " + $localSetup.Name)
         } else {
             Ensure-Directory $TempDir
             $pgInstaller = Join-Path $TempDir "postgresql-18-windows-x64.exe"
             $pgUrl = "https://get.enterprisedb.com/postgresql/postgresql-18.3-3-windows-x64.exe"
-            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             Write-Host "    Telechargement de PostgreSQL 18 (~370 Mo)..."
             try {
-                Invoke-WebRequest -Uri $pgUrl -OutFile $pgInstaller -UseBasicParsing
+                Download-FileSafe -Url $pgUrl -OutFile $pgInstaller
             } catch {
-                if (Get-Command winget -ErrorAction SilentlyContinue) {
+                $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+                if ($winget) {
                     Write-Warn "Telechargement direct impossible, tentative via winget..."
-                    winget install -e --id PostgreSQL.PostgreSQL.18 --accept-package-agreements --accept-source-agreements
+                    [void](Invoke-Native -Exe $winget.Source -ArgList @(
+                        "install", "-e", "--id", "PostgreSQL.PostgreSQL.18",
+                        "--accept-package-agreements", "--accept-source-agreements"
+                    ))
                     Refresh-Path
                     $pgBin = Find-PgBinDir
                 } else {
@@ -260,30 +386,36 @@ function Ensure-PostgresInstalled {
             }
         }
 
-        if ($null -eq $pgBin -and $pgInstaller -and (Test-Path $pgInstaller)) {
+        if ($null -eq $pgBin -and $pgInstaller -and (Test-Path -LiteralPath $pgInstaller)) {
             $pgArgs = "--mode unattended --unattendedmodeui none --superpassword `"$PgPassword`" --servicename `"postgresql-x64-18`" --servicepassword `"$PgPassword`" --serverport $PgPort"
-            $proc = Start-Process -FilePath $pgInstaller -ArgumentList $pgArgs -Verb RunAs -Wait -PassThru
+            if (Test-IsAdmin) {
+                $proc = Start-Process -FilePath $pgInstaller -ArgumentList $pgArgs -Wait -PassThru
+            } else {
+                $proc = Start-Process -FilePath $pgInstaller -ArgumentList $pgArgs -Verb RunAs -Wait -PassThru
+            }
             if ($proc.ExitCode -ne 0) {
-                throw "Installation de PostgreSQL echouee (code $($proc.ExitCode))."
+                throw ("Installation de PostgreSQL echouee (code " + $proc.ExitCode + ").")
             }
             Refresh-Path
             $pgBin = Find-PgBinDir
         }
 
         if ($null -eq $pgBin) {
-            throw "PostgreSQL introuvable apres installation. Verifiez l'installation puis relancez."
+            throw "PostgreSQL introuvable apres installation. Verifiez l'installation puis relancez FABOuanes.bat."
         }
-        Write-Ok "PostgreSQL installe ($pgBin)."
+        Write-Ok ("PostgreSQL installe (" + $pgBin + ").")
     }
 
-    # Demarrer le service PostgreSQL Windows
+    # Demarrer le service PostgreSQL Windows s'il est arrete
     $pgSvc = Get-Service -Name "postgresql*" -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
     if ($pgSvc -and $pgSvc.Status -ne "Running") {
-        Write-Host "    Demarrage du service $($pgSvc.Name)..."
+        Write-Host ("    Demarrage du service " + $pgSvc.Name + "...")
         try {
             Start-Service -Name $pgSvc.Name -ErrorAction Stop
         } catch {
-            Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -Command `"Start-Service -Name '$($pgSvc.Name)'`"" -Verb RunAs -Wait | Out-Null
+            $selfPs = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+            if (-not (Test-Path -LiteralPath $selfPs)) { $selfPs = "powershell.exe" }
+            Start-Process -FilePath $selfPs -ArgumentList ("-NoProfile -Command `"Start-Service -Name '" + $pgSvc.Name + "'`"") -Verb RunAs -Wait | Out-Null
         }
         Start-Sleep -Seconds 2
     }
@@ -296,49 +428,59 @@ function Download-Or-UpdateApp {
 
     $envBackup = $null
     $existingEnv = Join-Path $AppDir ".env"
-    if (Test-Path $existingEnv) {
-        $envBackup = Get-Content $existingEnv -Raw
+    if (Test-Path -LiteralPath $existingEnv) {
+        $envBackup = [System.IO.File]::ReadAllText($existingEnv, (New-Object System.Text.UTF8Encoding($false)))
     }
 
-    $hasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
-    if ($hasGit -and (Test-Path (Join-Path $AppDir ".git"))) {
-        Push-Location $AppDir
+    $gitCmd = Get-Command git.exe -ErrorAction SilentlyContinue
+    if ($gitCmd -and (Test-Path -LiteralPath (Join-Path $AppDir ".git"))) {
+        Push-Location -LiteralPath $AppDir
         try {
-            git pull --ff-only | Out-Host
-            Write-Ok "Code mis a jour via Git dans $AppDir"
-        } catch {
-            Write-Warn "git pull ignore (modifications locales conservees)."
+            $rc = Invoke-Native -Exe $gitCmd.Source -ArgList @("pull", "--ff-only")
+            if ($rc -eq 0) {
+                Write-Ok ("Code mis a jour via Git dans " + $AppDir)
+            } else {
+                Write-Warn "git pull ignore (modifications locales conservees)."
+            }
         } finally {
             Pop-Location
         }
-    } elseif ($hasGit -and -not (Test-Path (Join-Path $AppDir "launcher.py"))) {
-        if (Test-Path $AppDir) { Remove-Item -Path $AppDir -Recurse -Force }
-        git clone --depth 1 --branch $Branch $RepoUrl $AppDir | Out-Host
-        Write-Ok "Depot clone dans $AppDir"
+    } elseif ($gitCmd -and -not (Test-Path -LiteralPath (Join-Path $AppDir "launcher.py"))) {
+        if (Test-Path -LiteralPath $AppDir) { Remove-Item -LiteralPath $AppDir -Recurse -Force }
+        $rc = Invoke-Native -Exe $gitCmd.Source -ArgList @("clone", "--depth", "1", "--branch", $Branch, $RepoUrl, $AppDir)
+        if ($rc -ne 0) {
+            throw "Echec du clonage GitHub. Verifiez votre connexion internet."
+        }
+        Write-Ok ("Depot clone dans " + $AppDir)
     } else {
         Ensure-Directory $TempDir
         $zipFile = Join-Path $TempDir "fabouanes.zip"
         $extractDir = Join-Path $TempDir "extract"
-        if (Test-Path $extractDir) { Remove-Item -Path $extractDir -Recurse -Force }
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        if (Test-Path -LiteralPath $extractDir) { Remove-Item -LiteralPath $extractDir -Recurse -Force }
         Write-Host "    Telechargement de l'archive GitHub..."
-        Invoke-WebRequest -Uri $ZipUrl -OutFile $zipFile -UseBasicParsing
-        Expand-Archive -Path $zipFile -DestinationPath $extractDir -Force
-        $inner = Get-ChildItem -Path $extractDir -Directory | Select-Object -First 1
+        Download-FileSafe -Url $ZipUrl -OutFile $zipFile
+
+        # Expand-Archive compatible PS 5.0+ (fallback .NET ZipFile si necessaire)
+        try {
+            Expand-Archive -LiteralPath $zipFile -DestinationPath $extractDir -Force
+        } catch {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($zipFile, $extractDir)
+        }
+        $inner = Get-ChildItem -LiteralPath $extractDir -Directory | Select-Object -First 1
         if (-not $inner) {
             throw "Archive GitHub invalide."
         }
         Ensure-Directory $AppDir
-        # Copie sans ecraser .env
-        Get-ChildItem -Path $inner.FullName -Force | Where-Object { $_.Name -ne ".env" } | ForEach-Object {
-            Copy-Item -Path $_.FullName -Destination $AppDir -Recurse -Force
+        Get-ChildItem -LiteralPath $inner.FullName -Force | Where-Object { $_.Name -ne ".env" } | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $AppDir -Recurse -Force
         }
-        Remove-Item -Path $extractDir -Recurse -Force -ErrorAction SilentlyContinue
-        Write-Ok "Application installee dans $AppDir"
+        Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Ok ("Application installee dans " + $AppDir)
     }
 
-    if ($null -ne $envBackup -and -not (Test-Path $existingEnv)) {
-        Set-Content -Path $existingEnv -Value $envBackup -Encoding UTF8 -NoNewline
+    if ($null -ne $envBackup -and -not (Test-Path -LiteralPath $existingEnv)) {
+        [System.IO.File]::WriteAllText($existingEnv, $envBackup, (New-Object System.Text.UTF8Encoding($false)))
     }
 }
 
@@ -346,15 +488,10 @@ function Test-PgLogin {
     param([string]$PgBin, [string]$Password)
     $psql = Join-Path $PgBin "psql.exe"
     $env:PGPASSWORD = $Password
-    $oldEAP = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
     try {
-        & $psql -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -tAc "SELECT 1" *> $null
-        return ($LASTEXITCODE -eq 0)
-    } catch {
-        return $false
+        $rc = Invoke-Native -Exe $psql -ArgList @("-h", "127.0.0.1", "-p", "$PgPort", "-U", $PgUser, "-d", "postgres", "-tAc", "SELECT 1") -Quiet
+        return ($rc -eq 0)
     } finally {
-        $ErrorActionPreference = $oldEAP
         Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
     }
 }
@@ -364,12 +501,17 @@ function Prompt-PgPassword {
     for ($try = 1; $try -le 3; $try++) {
         Write-Host ""
         Write-Warn "PostgreSQL existe deja sur ce PC avec un mot de passe personnalise."
-        $sec = Read-Host -Prompt "    Mot de passe PostgreSQL pour '$PgUser' (essai $try/3)" -AsSecureString
-        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+        $plain = ""
         try {
-            $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
-        } finally {
-            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+            $sec = Read-Host -Prompt ("    Mot de passe PostgreSQL pour '" + $PgUser + "' (essai " + $try + "/3)") -AsSecureString
+            $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+            try {
+                $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+            } finally {
+                [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+            }
+        } catch {
+            $plain = Read-Host -Prompt ("    Mot de passe PostgreSQL pour '" + $PgUser + "' (essai " + $try + "/3)")
         }
         if (Test-PgLogin -PgBin $PgBin -Password $plain) {
             Write-Ok "Connexion PostgreSQL validee."
@@ -389,7 +531,7 @@ function Ensure-EnvAndDatabase {
     $adminPin = ""
     $dbPassword = $PgPassword
 
-    if (Test-Path $envFile) {
+    if (Test-Path -LiteralPath $envFile) {
         Write-Ok "Fichier .env existant conserve."
         $existingUrl = Get-EnvValue -FilePath $envFile -Key "DATABASE_URL"
         if ($existingUrl -match '^postgres(?:ql)?://[^:]+:([^@]+)@') {
@@ -402,7 +544,7 @@ function Ensure-EnvAndDatabase {
                 $dbPassword = $chosen
                 $encPwd = [Uri]::EscapeDataString($dbPassword)
                 $newUrl = "DATABASE_URL=postgresql://${PgUser}:${encPwd}@127.0.0.1:${PgPort}/${PgDbName}"
-                $updated = (Get-Content $envFile) | ForEach-Object {
+                $updated = @(Get-Content -LiteralPath $envFile) | ForEach-Object {
                     if ($_ -match '^DATABASE_URL=') { $newUrl } else { $_ }
                 }
                 [System.IO.File]::WriteAllLines($envFile, $updated, (New-Object System.Text.UTF8Encoding($false)))
@@ -410,7 +552,6 @@ function Ensure-EnvAndDatabase {
             }
         }
     } else {
-        # Si PostgreSQL existait deja avec 'postgres' ou un mot de passe personnalise
         if (-not (Test-PgLogin -PgBin $PgBin -Password $dbPassword)) {
             if (Test-PgLogin -PgBin $PgBin -Password "postgres") {
                 $dbPassword = "postgres"
@@ -420,7 +561,7 @@ function Ensure-EnvAndDatabase {
                 if ($null -ne $chosen) {
                     $dbPassword = $chosen
                 } else {
-                    Write-Warn "Mot de passe PostgreSQL non valide : vous pourrez le modifier dans $envFile."
+                    Write-Warn ("Mot de passe PostgreSQL non valide : modifiez DATABASE_URL dans " + $envFile)
                 }
             }
         }
@@ -443,26 +584,21 @@ function Ensure-EnvAndDatabase {
         Write-Ok "Fichier .env cree."
     }
 
-    # Creation de la base si absente (sans erreur NativeCommandError sur stderr)
+    # Creation de la base si absente
     $psql = Join-Path $PgBin "psql.exe"
     $createdb = Join-Path $PgBin "createdb.exe"
     $env:PGPASSWORD = $dbPassword
-    $oldEAP = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
     try {
-        $exists = & $psql -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$PgDbName'" 2>$null
-        if ($LASTEXITCODE -eq 0 -and ($exists -join "").Trim() -ne "1") {
-            & $createdb -h 127.0.0.1 -p $PgPort -U $PgUser $PgDbName 2>$null
-            Write-Ok "Base PostgreSQL '$PgDbName' creee."
-        } elseif ($LASTEXITCODE -eq 0) {
-            Write-Ok "Base PostgreSQL '$PgDbName' prete."
+        $check = Invoke-NativeCapture -Exe $psql -ArgList @("-h", "127.0.0.1", "-p", "$PgPort", "-U", $PgUser, "-d", "postgres", "-tAc", "SELECT 1 FROM pg_database WHERE datname='$PgDbName'")
+        if ($check.Code -eq 0 -and $check.Output -ne "1") {
+            [void](Invoke-Native -Exe $createdb -ArgList @("-h", "127.0.0.1", "-p", "$PgPort", "-U", $PgUser, $PgDbName) -Quiet)
+            Write-Ok ("Base PostgreSQL '" + $PgDbName + "' creee.")
+        } elseif ($check.Code -eq 0) {
+            Write-Ok ("Base PostgreSQL '" + $PgDbName + "' prete.")
         } else {
-            Write-Warn "Connexion PostgreSQL impossible. Verifiez DATABASE_URL dans $envFile."
+            Write-Warn ("Connexion PostgreSQL impossible. Verifiez DATABASE_URL dans " + $envFile)
         }
-    } catch {
-        Write-Warn "Verification de la base PostgreSQL ignoree : $($_.Exception.Message)"
     } finally {
-        $ErrorActionPreference = $oldEAP
         Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
     }
 
@@ -472,18 +608,18 @@ function Ensure-EnvAndDatabase {
 function Install-PythonDependencies {
     param([hashtable]$Py)
     Write-Step "5/7 Installation des dependances Python"
-    Push-Location $AppDir
+    Push-Location -LiteralPath $AppDir
     try {
         $pipArgs = @()
         $pipArgs += $Py.Args
         $pipArgs += @("-m", "pip", "install", "--upgrade", "pip", "--quiet")
-        & $Py.Exe @pipArgs | Out-Null
+        [void](Invoke-Native -Exe $Py.Exe -ArgList $pipArgs -Quiet)
 
         $reqArgs = @()
         $reqArgs += $Py.Args
         $reqArgs += @("-m", "pip", "install", "--prefer-binary", "-r", "requirements.txt")
-        & $Py.Exe @reqArgs
-        if ($LASTEXITCODE -ne 0) {
+        $rc = Invoke-Native -Exe $Py.Exe -ArgList $reqArgs
+        if ($rc -ne 0) {
             throw "Echec de l'installation des dependances Python (requirements.txt)."
         }
         Write-Ok "Dependances Python installees."
@@ -495,14 +631,14 @@ function Install-PythonDependencies {
 function Initialize-Database {
     param([hashtable]$Py)
     Write-Step "6/7 Initialisation de la base et migrations Alembic"
-    Push-Location $AppDir
+    Push-Location -LiteralPath $AppDir
     try {
         $env:PYTHONIOENCODING = "utf-8"
         $bootArgs = @()
         $bootArgs += $Py.Args
         $bootArgs += @("launcher.py", "--bootstrap-only")
-        & $Py.Exe @bootArgs
-        if ($LASTEXITCODE -ne 0) {
+        $rc = Invoke-Native -Exe $Py.Exe -ArgList $bootArgs
+        if ($rc -ne 0) {
             Write-Warn "Bootstrap incomplet (verifiez PostgreSQL avec DIAGNOSTIC.bat)."
         } else {
             Write-Ok "Base initialisee."
@@ -511,8 +647,8 @@ function Initialize-Database {
         $alembicArgs = @()
         $alembicArgs += $Py.Args
         $alembicArgs += @("-m", "alembic", "upgrade", "head")
-        & $Py.Exe @alembicArgs | Out-Null
-        if ($LASTEXITCODE -eq 0) {
+        $rc2 = Invoke-Native -Exe $Py.Exe -ArgList $alembicArgs -Quiet
+        if ($rc2 -eq 0) {
             Write-Ok "Migrations Alembic a jour."
         }
     } finally {
@@ -527,21 +663,25 @@ function New-AppShortcuts {
     $desktop   = [Environment]::GetFolderPath("Desktop")
     $programs  = [Environment]::GetFolderPath("Programs")
 
-    $shell = New-Object -ComObject WScript.Shell
-    foreach ($folder in @($desktop, $programs)) {
-        if (-not (Test-Path $folder)) { continue }
-        $lnkPath = Join-Path $folder "FABOuanes.lnk"
-        $shortcut = $shell.CreateShortcut($lnkPath)
-        $shortcut.TargetPath = $targetBat
-        $shortcut.WorkingDirectory = $AppDir
-        if (Test-Path $iconPath) {
-            $shortcut.IconLocation = $iconPath
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        foreach ($folder in @($desktop, $programs)) {
+            if (-not $folder -or -not (Test-Path -LiteralPath $folder)) { continue }
+            $lnkPath = Join-Path $folder "FABOuanes.lnk"
+            $shortcut = $shell.CreateShortcut($lnkPath)
+            $shortcut.TargetPath = $targetBat
+            $shortcut.WorkingDirectory = $AppDir
+            if (Test-Path -LiteralPath $iconPath) {
+                $shortcut.IconLocation = $iconPath
+            }
+            $shortcut.WindowStyle = 7
+            $shortcut.Description = "FABOuanes"
+            $shortcut.Save()
         }
-        $shortcut.WindowStyle = 7
-        $shortcut.Description = "FABOuanes"
-        $shortcut.Save()
+        Write-Ok "Raccourci 'FABOuanes' cree sur le Bureau et dans le Menu Demarrer."
+    } catch {
+        Write-Warn ("Creation automatique du raccourci bloquee : " + $_.Exception.Message)
     }
-    Write-Ok "Raccourci 'FABOuanes' cree sur le Bureau et dans le Menu Demarrer."
 }
 
 # ==============================================================================
@@ -551,18 +691,16 @@ Write-Host ""
 Write-Host "=============================================================" -ForegroundColor Cyan
 Write-Host "   FABOUANES - INSTALLATION AUTOMATIQUE WINDOWS 10/11" -ForegroundColor White
 Write-Host "=============================================================" -ForegroundColor Cyan
-Write-Host "   Dossier d'installation : $AppDir" -ForegroundColor Gray
+Write-Host ("   PowerShell : " + $PSVersionTable.PSVersion.ToString() + " | OS 64-bit : " + $Is64BitOs) -ForegroundColor Gray
+Write-Host ("   Dossier    : " + $AppDir) -ForegroundColor Gray
 
-# Si .env existe deja, reutiliser son mot de passe PG par defaut
-$pgDefaultPwd = "postgres"
+$pgDefaultPwd = New-RandomHex -Bytes 12
 $existingEnvPath = Join-Path $AppDir ".env"
-if (Test-Path $existingEnvPath) {
+if (Test-Path -LiteralPath $existingEnvPath) {
     $url = Get-EnvValue -FilePath $existingEnvPath -Key "DATABASE_URL"
     if ($url -match '^postgres(?:ql)?://[^:]+:([^@]+)@') {
         $pgDefaultPwd = [Uri]::UnescapeDataString($Matches[1])
     }
-} else {
-    $pgDefaultPwd = New-RandomHex -Bytes 12
 }
 
 $pyInfo   = Ensure-PythonInstalled
@@ -577,18 +715,19 @@ Write-Host ""
 Write-Host "=============================================================" -ForegroundColor Green
 Write-Host "   INSTALLATION TERMINEE !" -ForegroundColor Green
 Write-Host "=============================================================" -ForegroundColor Green
-Write-Host "   Dossier   : $AppDir"
+Write-Host ("   Dossier   : " + $AppDir)
 Write-Host "   Raccourci : Bureau -> 'FABOuanes'"
 if ($envInfo.Pin) {
     Write-Host ""
     Write-Host "   IDENTIFIANTS INITIAUX :" -ForegroundColor Yellow
     Write-Host "   Utilisateur : admin" -ForegroundColor White
-    Write-Host "   Code PIN    : $($envInfo.Pin)" -ForegroundColor Yellow
+    Write-Host ("   Code PIN    : " + $envInfo.Pin) -ForegroundColor Yellow
 }
 Write-Host "=============================================================" -ForegroundColor Green
 Write-Host ""
 
 $launchBat = Join-Path $AppDir "LANCER.bat"
-if (Test-Path $launchBat) {
+if (Test-Path -LiteralPath $launchBat) {
     Start-Process -FilePath $launchBat -WorkingDirectory $AppDir
 }
+exit 0
