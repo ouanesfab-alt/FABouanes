@@ -7,7 +7,7 @@ set "FAB_SELF=%~f0"
 
 echo.
 echo  FABOuanes - Installation automatique en cours...
-echo  (Python, PostgreSQL, Git, application, raccourci Bureau et lancement)
+echo  (Runtimes, Python, PostgreSQL, Git, application, raccourci Bureau et lancement)
 echo.
 
 rem Detection fiable de PowerShell (Windows PowerShell 5.0/5.1 ou PowerShell 7+)
@@ -304,8 +304,134 @@ function Find-PgBinDir {
     return $null
 }
 
+function Test-VcRedistInstalled {
+    $arch = if ($Is64BitOs) { "x64" } else { "x86" }
+    $keys = @(
+        ("HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\" + $arch),
+        ("HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\" + $arch)
+    )
+    foreach ($k in $keys) {
+        if (Test-Path -LiteralPath $k) {
+            $props = Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue
+            if ($null -ne $props -and $props.Installed -eq 1 -and ([int]$props.Major -ge 14)) {
+                return $true
+            }
+        }
+    }
+    return $false
+}
+
+function Test-WebView2Installed {
+    $guid = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    $keys = @(
+        ("HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\" + $guid),
+        ("HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\" + $guid),
+        ("HKCU:\Software\Microsoft\EdgeUpdate\Clients\" + $guid)
+    )
+    foreach ($k in $keys) {
+        if (Test-Path -LiteralPath $k) {
+            $props = Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue
+            if ($null -ne $props -and $props.pv -and ($props.pv.ToString().Trim() -ne "") -and ($props.pv.ToString().Trim() -ne "0.0.0.0")) {
+                return $true
+            }
+        }
+    }
+    return $false
+}
+
+function Ensure-WindowsRuntimes {
+    Write-Step "1/9 Verification des runtimes Windows (VC++ 2015-2022 et WebView2)"
+    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+
+    # 1. Visual C++ Redistributable 2015-2022
+    if (Test-VcRedistInstalled) {
+        Write-Ok "Visual C++ Redistributable 2015-2022 detecte."
+    } else {
+        Write-Warn "Visual C++ Redistributable absent : installation automatique..."
+        $vcInstalled = $false
+        $arch = if ($Is64BitOs) { "x64" } else { "x86" }
+        $vcWingetId = "Microsoft.VCRedist.2015+." + $arch
+
+        if ($winget) {
+            try {
+                [void](Invoke-Native -Exe $winget.Source -ArgList @(
+                    "install", "-e", "--id", $vcWingetId,
+                    "--silent", "--accept-package-agreements", "--accept-source-agreements"
+                ))
+                $vcInstalled = Test-VcRedistInstalled
+                if ($vcInstalled) {
+                    Write-Ok ("Visual C++ Redistributable (" + $arch + ") installe via winget.")
+                }
+            } catch {}
+        }
+
+        if (-not $vcInstalled) {
+            try {
+                Ensure-Directory $TempDir
+                $vcSetup = Join-Path $TempDir ("vc_redist." + $arch + ".exe")
+                $vcUrl = "https://aka.ms/vs/17/release/vc_redist." + $arch + ".exe"
+                Write-Host ("    Telechargement de vc_redist." + $arch + ".exe...")
+                Download-FileSafe -Url $vcUrl -OutFile $vcSetup
+                if (Test-IsAdmin) {
+                    $proc = Start-Process -FilePath $vcSetup -ArgumentList "/install /quiet /norestart" -Wait -PassThru
+                } else {
+                    $proc = Start-Process -FilePath $vcSetup -ArgumentList "/install /quiet /norestart" -Verb RunAs -Wait -PassThru
+                }
+                if ($proc.ExitCode -eq 0 -or $proc.ExitCode -eq 3010 -or $proc.ExitCode -eq 1638) {
+                    $vcInstalled = $true
+                    Write-Ok ("Visual C++ Redistributable (" + $arch + ") installe.")
+                } else {
+                    Write-Warn ("Installation Visual C++ code " + $proc.ExitCode + " (etape non bloquante).")
+                }
+            } catch {
+                Write-Warn ("Installation Visual C++ ignoree : " + $_.Exception.Message)
+            }
+        }
+    }
+
+    # 2. Microsoft Edge WebView2 Runtime
+    if (Test-WebView2Installed) {
+        Write-Ok "Microsoft Edge WebView2 Runtime detecte."
+    } else {
+        Write-Warn "Edge WebView2 Runtime absent : installation automatique..."
+        $wvInstalled = $false
+
+        if ($winget) {
+            try {
+                [void](Invoke-Native -Exe $winget.Source -ArgList @(
+                    "install", "-e", "--id", "Microsoft.EdgeWebView2Runtime",
+                    "--silent", "--accept-package-agreements", "--accept-source-agreements"
+                ))
+                $wvInstalled = Test-WebView2Installed
+                if ($wvInstalled) {
+                    Write-Ok "Microsoft Edge WebView2 Runtime installe via winget."
+                }
+            } catch {}
+        }
+
+        if (-not $wvInstalled) {
+            try {
+                Ensure-Directory $TempDir
+                $wvSetup = Join-Path $TempDir "MicrosoftEdgeWebview2Setup.exe"
+                $wvUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+                Write-Host "    Telechargement de Edge WebView2 Runtime..."
+                Download-FileSafe -Url $wvUrl -OutFile $wvSetup
+                $proc = Start-Process -FilePath $wvSetup -ArgumentList "/silent /install" -Wait -PassThru
+                if ($proc.ExitCode -eq 0 -or (Test-WebView2Installed)) {
+                    $wvInstalled = $true
+                    Write-Ok "Microsoft Edge WebView2 Runtime installe."
+                } else {
+                    Write-Warn ("Installation WebView2 code " + $proc.ExitCode + " (etape non bloquante).")
+                }
+            } catch {
+                Write-Warn ("Installation WebView2 ignoree : " + $_.Exception.Message)
+            }
+        }
+    }
+}
+
 function Ensure-PythonInstalled {
-    Write-Step "1/8 Verification de Python 3.11+"
+    Write-Step "2/9 Verification de Python 3.11+"
     $py = Find-Python311
     if ($null -ne $py) {
         Write-Ok "Python detecte."
@@ -349,7 +475,7 @@ function Ensure-PythonInstalled {
 
 function Ensure-PostgresInstalled {
     param([string]$PgPassword)
-    Write-Step "2/8 Verification de PostgreSQL"
+    Write-Step "3/9 Verification de PostgreSQL"
     $pgBin = Find-PgBinDir
     if ($null -ne $pgBin) {
         Write-Ok ("PostgreSQL detecte (" + $pgBin + ").")
@@ -440,7 +566,7 @@ function Find-GitExe {
 }
 
 function Ensure-GitInstalled {
-    Write-Step "3/8 Verification de Git"
+    Write-Step "4/9 Verification de Git"
     $gitExe = Find-GitExe
     if ($gitExe) {
         Write-Ok ("Git detecte (" + $gitExe + ").")
@@ -500,7 +626,7 @@ function Ensure-GitInstalled {
 
 function Download-Or-UpdateApp {
     param([string]$GitExe = "")
-    Write-Step "4/8 Telechargement / mise a jour de FABOuanes"
+    Write-Step "5/9 Telechargement / mise a jour de FABOuanes"
     Ensure-Directory $InstallRoot
 
     $envBackup = $null
@@ -509,6 +635,7 @@ function Download-Or-UpdateApp {
         $envBackup = [System.IO.File]::ReadAllText($existingEnv, (New-Object System.Text.UTF8Encoding($false)))
     }
 
+    $useZipFallback = $false
     if (-not $GitExe) { $GitExe = Find-GitExe }
     if ($GitExe -and (Test-Path -LiteralPath (Join-Path $AppDir ".git"))) {
         Push-Location -LiteralPath $AppDir
@@ -522,6 +649,40 @@ function Download-Or-UpdateApp {
         } finally {
             Pop-Location
         }
+    } elseif ($GitExe -and (Test-Path -LiteralPath (Join-Path $AppDir "launcher.py"))) {
+        Write-Host "    Conversion de l'installation ZIP en depot Git..."
+        $converted = $false
+        $remoteRef = "refs/remotes/origin/" + $Branch
+        $fetchSpec = "+refs/heads/" + $Branch + ":" + $remoteRef
+        Push-Location -LiteralPath $AppDir
+        try {
+            $rc1 = Invoke-Native -Exe $GitExe -ArgList @("init") -Quiet
+            if ($rc1 -eq 0) {
+                $rcRem = Invoke-Native -Exe $GitExe -ArgList @("remote", "add", "origin", $RepoUrl) -Quiet
+                if ($rcRem -ne 0) {
+                    [void](Invoke-Native -Exe $GitExe -ArgList @("remote", "set-url", "origin", $RepoUrl) -Quiet)
+                }
+                $rc2 = Invoke-Native -Exe $GitExe -ArgList @("fetch", "--depth", "1", "origin", $fetchSpec)
+                if ($rc2 -eq 0) {
+                    $rc3 = Invoke-Native -Exe $GitExe -ArgList @("checkout", "-B", $Branch, "-f", $remoteRef) -Quiet
+                    if ($rc3 -eq 0) {
+                        [void](Invoke-Native -Exe $GitExe -ArgList @("branch", ("--set-upstream-to=origin/" + $Branch), $Branch) -Quiet)
+                        $converted = $true
+                        Write-Ok "Installation ZIP convertie en depot Git (mises a jour rapides activees)."
+                    }
+                }
+            }
+        } finally {
+            Pop-Location
+        }
+        if (-not $converted) {
+            $partialGit = Join-Path $AppDir ".git"
+            if (Test-Path -LiteralPath $partialGit) {
+                Remove-Item -LiteralPath $partialGit -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            Write-Warn "Conversion Git impossible, repli sur l'archive ZIP..."
+            $useZipFallback = $true
+        }
     } elseif ($GitExe -and -not (Test-Path -LiteralPath (Join-Path $AppDir "launcher.py"))) {
         if (Test-Path -LiteralPath $AppDir) { Remove-Item -LiteralPath $AppDir -Recurse -Force }
         $rc = Invoke-Native -Exe $GitExe -ArgList @("clone", "--depth", "1", "--branch", $Branch, $RepoUrl, $AppDir)
@@ -530,6 +691,10 @@ function Download-Or-UpdateApp {
         }
         Write-Ok ("Depot clone dans " + $AppDir)
     } else {
+        $useZipFallback = $true
+    }
+
+    if ($useZipFallback) {
         Ensure-Directory $TempDir
         $zipFile = Join-Path $TempDir "fabouanes.zip"
         $extractDir = Join-Path $TempDir "extract"
@@ -601,7 +766,7 @@ function Prompt-PgPassword {
 
 function Ensure-EnvAndDatabase {
     param([hashtable]$Py, [string]$PgBin, [string]$PgPassword)
-    Write-Step "5/8 Configuration securisee (.env) et base PostgreSQL"
+    Write-Step "6/9 Configuration securisee (.env) et base PostgreSQL"
 
     $envFile = Join-Path $AppDir ".env"
     $isNewEnv = $false
@@ -684,7 +849,7 @@ function Ensure-EnvAndDatabase {
 
 function Install-PythonDependencies {
     param([hashtable]$Py)
-    Write-Step "6/8 Installation des dependances Python"
+    Write-Step "7/9 Installation des dependances Python"
     Push-Location -LiteralPath $AppDir
     try {
         $pipArgs = @()
@@ -707,7 +872,7 @@ function Install-PythonDependencies {
 
 function Initialize-Database {
     param([hashtable]$Py)
-    Write-Step "7/8 Initialisation de la base et migrations Alembic"
+    Write-Step "8/9 Initialisation de la base et migrations Alembic"
     Push-Location -LiteralPath $AppDir
     try {
         $env:PYTHONIOENCODING = "utf-8"
@@ -734,7 +899,7 @@ function Initialize-Database {
 }
 
 function New-AppShortcuts {
-    Write-Step "8/8 Creation des raccourcis Bureau et Menu Demarrer"
+    Write-Step "9/9 Creation des raccourcis Bureau et Menu Demarrer"
     $targetBat = Join-Path $AppDir "LANCER.bat"
     $iconPath  = Join-Path $AppDir "static\FABOuanes.ico"
     $desktop   = [Environment]::GetFolderPath("Desktop")
@@ -780,6 +945,7 @@ if (Test-Path -LiteralPath $existingEnvPath) {
     }
 }
 
+Ensure-WindowsRuntimes
 $pyInfo   = Ensure-PythonInstalled
 $pgBinDir = Ensure-PostgresInstalled -PgPassword $pgDefaultPwd
 $gitPath  = Ensure-GitInstalled
