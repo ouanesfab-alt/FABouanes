@@ -1,5 +1,5 @@
-// FABOuanes ERP — Robust PWA Service Worker v2.22
-const CACHE_NAME = 'fabouanes-v2.22';
+// FABOuanes ERP — Robust PWA Service Worker v2.23
+const CACHE_NAME = 'fabouanes-v2.23';
 
 const STATIC_ASSETS = [
   '/static/offline.html',

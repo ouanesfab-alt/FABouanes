@@ -6129,8 +6129,45 @@ body:not(.print-route) .pagination .page-link {
   color: #fca5a5;
 }
 
+.dashboard-switch-stack {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .dash-panel {
   padding: 20px 22px;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Remove double border when tables.js wraps .dash-table-wrap inside .table-shell */
+.dash-panel .table-shell {
+  margin-bottom: 0;
+  border-radius: 14px;
+}
+
+.dash-panel .table-shell .dash-table-wrap {
+  border: none !important;
+  border-radius: 0 !important;
+}
+
+.dash-panel .dash-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.dash-panel .dash-table {
+  width: 100%;
+}
+
+/* Keep sticky header readable & sleek inside dashboard tables */
+.dash-panel .dash-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
 
 .dash-panel-head {

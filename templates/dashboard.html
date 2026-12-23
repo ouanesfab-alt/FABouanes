@@ -1235,8 +1235,9 @@
 			<strong>Choisissez un bloc</strong>
 		</div>
 
-		<section id="dashboardOperations" class="card dash-panel fab-switch-panel" hidden>
-			<div class="dash-panel-head">
+		<section id="dashboardOperations" class="fab-switch-panel" hidden>
+			<div class="card dash-panel">
+				<div class="dash-panel-head">
 				<div class="d-flex align-items-center gap-3">
 					<span class="dash-panel-icon blue"><i class="bi bi-graph-up-arrow"></i></span>
 					<div>
@@ -1264,9 +1265,11 @@
 					<span class="dash-ops-val text-danger">{{ total_receivables|money }}</span>
 				</div>
 			</div>
+			</div>
 		</section>
 
-		<section id="dashboardTopDebtors" class="card dash-panel fab-switch-panel" hidden>
+		<section id="dashboardTopDebtors" class="fab-switch-panel" hidden>
+			<div class="card dash-panel">
 			<div class="dash-panel-head">
 				<div class="d-flex align-items-center gap-3">
 					<span class="dash-panel-icon red"><i class="bi bi-people-fill"></i></span>
@@ -1280,7 +1283,7 @@
 			{% if debt_by_client %}
 			{% set max_debt = (debt_by_client[0].balance|float) if (debt_by_client[0].balance|float) > 0 else 1 %}
 			<div class="table-responsive dash-table-wrap">
-				<table class="table table-hover align-middle no-grid mb-0 dash-table">
+				<table class="table table-hover align-middle mb-0 dash-table">
 					<thead>
 						<tr>
 							<th style="width:44px;">#</th>
@@ -1319,9 +1322,11 @@
 				<div class="empty-state-sub">Tous les clients sont à jour dans leurs paiements.</div>
 			</div>
 			{% endif %}
+			</div>
 		</section>
 
-		<section id="dashboardLowStock" class="card dash-panel fab-switch-panel" hidden>
+		<section id="dashboardLowStock" class="fab-switch-panel" hidden>
+			<div class="card dash-panel">
 			<div class="dash-panel-head">
 				<div class="d-flex align-items-center gap-3">
 					<span class="dash-panel-icon amber"><i class="bi bi-exclamation-triangle-fill"></i></span>
@@ -1334,7 +1339,7 @@
 			</div>
 			{% if low_stock %}
 			<div class="table-responsive dash-table-wrap">
-				<table class="table table-hover align-middle no-grid mb-0 dash-table">
+				<table class="table table-hover align-middle mb-0 dash-table">
 					<thead>
 						<tr>
 							<th>Article</th>
@@ -1374,9 +1379,11 @@
 				<div class="empty-state-sub">Aucune matière première en dessous du seuil critique.</div>
 			</div>
 			{% endif %}
+			</div>
 		</section>
 
-		<section id="dashboardRecentSales" class="card dash-panel fab-switch-panel" hidden>
+		<section id="dashboardRecentSales" class="fab-switch-panel" hidden>
+			<div class="card dash-panel">
 			<div class="dash-panel-head">
 				<div class="d-flex align-items-center gap-3">
 					<span class="dash-panel-icon blue"><i class="bi bi-receipt-cutoff"></i></span>
@@ -1430,9 +1437,11 @@
 				</a>
 			</div>
 			{% endif %}
+			</div>
 		</section>
 
-		<section id="dashboardDailySummary" class="card dash-panel fab-switch-panel" hidden>
+		<section id="dashboardDailySummary" class="fab-switch-panel" hidden>
+			<div class="card dash-panel">
 			<div class="dash-panel-head">
 				<div class="d-flex align-items-center gap-3">
 					<span class="dash-panel-icon green"><i class="bi bi-calendar-check-fill"></i></span>
@@ -1483,6 +1492,7 @@
 				<div class="empty-state-sub">Il n'y a pas encore de données de ventes à résumer.</div>
 			</div>
 			{% endif %}
+			</div>
 		</section>
 
 		<section id="dashboardStock" class="fab-switch-panel" hidden>
@@ -1545,7 +1555,7 @@
 						</div>
 						{% if stock_products %}
 						<div class="table-responsive dash-table-wrap">
-							<table class="table table-hover align-middle no-grid mb-0 dash-table">
+							<table class="table table-hover align-middle mb-0 dash-table">
 								<thead>
 									<tr>
 										<th>Nom</th>
