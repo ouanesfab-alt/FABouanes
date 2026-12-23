@@ -17,7 +17,7 @@
         <!-- Segmented control to choose kind -->
         <div class="span-12">
           <label class="form-label mb-1">Type de contact</label>
-          <div class="glass-segmented-control theme-amber control-2-options">
+          <div class="glass-segmented-control theme-blue control-2-options">
             <input type="radio" name="kind" id="kindClient" value="client" {% if kind == 'client' %}checked{% endif %}>
             <label for="kindClient">
               <i class="bi bi-person-fill me-2"></i>Client
@@ -59,7 +59,7 @@
         </div>
         
         <div class="span-12 entity-form-actions">
-          <button class="btn btn-primary" id="btnSubmit"><i class="bi bi-check-lg me-1"></i>Enregistrer</button>
+          <button class="btn btn-primary" id="btnSubmit"><i class="bi bi-check-lg me-1"></i><span id="btnSubmitLabel">Enregistrer</span></button>
           <a href="{{ url_for('contacts') }}" class="btn btn-page-action-secondary" id="btnCancel">Annuler</a>
         </div>
       </form>
@@ -98,7 +98,9 @@ document.addEventListener('DOMContentLoaded', () => {
       pageTitle.textContent = "Ajouter un client";
       if (pageSummary) pageSummary.textContent = "";
       if (infoNoteText) infoNoteText.textContent = "";
-      btnSubmit.textContent = "Enregistrer le client";
+      const btnSubmitLabel = document.getElementById('btnSubmitLabel');
+      if (btnSubmitLabel) btnSubmitLabel.textContent = "Enregistrer le client";
+      else btnSubmit.textContent = "Enregistrer le client";
       btnCancel.href = CONTACTS_PAGE + "?type=client";
     } else {
       // Set to Supplier view
@@ -112,7 +114,9 @@ document.addEventListener('DOMContentLoaded', () => {
       pageTitle.textContent = "Ajouter un fournisseur";
       if (pageSummary) pageSummary.textContent = "";
       if (infoNoteText) infoNoteText.textContent = "";
-      btnSubmit.textContent = "Enregistrer le fournisseur";
+      const btnSubmitLabel = document.getElementById('btnSubmitLabel');
+      if (btnSubmitLabel) btnSubmitLabel.textContent = "Enregistrer le fournisseur";
+      else btnSubmit.textContent = "Enregistrer le fournisseur";
       btnCancel.href = CONTACTS_PAGE + "?type=supplier";
     }
   }

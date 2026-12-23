@@ -30,7 +30,7 @@
 <div class="entity-form-page">
   <div class="page-hero mb-0">
     <div class="list-hero-title-wrap">
-      <span class="list-hero-icon emerald"><i class="bi bi-cart3"></i></span>
+      <span class="list-hero-icon indigo"><i class="bi bi-cart3"></i></span>
       <h2 class="section-title mb-0">Modifier une vente</h2>
     </div>
     <a href="{{ url_for('transactions', type='sale') }}" class="btn btn-page-action-secondary"><i class="bi bi-arrow-left me-1"></i>Retour</a>
@@ -87,7 +87,7 @@
           <div class="doc-lines-list" id="saleLines"></div>
         </div>
         <div class="span-12 entity-form-actions">
-          <button type="submit" class="btn btn-success" {% if edit_locked %}disabled{% endif %}>
+          <button type="submit" class="btn btn-indigo" {% if edit_locked %}disabled{% endif %}>
             <i class="bi bi-check2-circle me-1"></i>Enregistrer les modifications
           </button>
           <a href="{{ url_for('transactions', type='sale') }}" class="btn btn-page-action-secondary">Annuler</a>
