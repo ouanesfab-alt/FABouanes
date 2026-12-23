@@ -7,15 +7,15 @@
   .doc-lines-header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;}
   .doc-lines-actions{display:flex;gap:10px;flex-wrap:wrap;}
   .doc-lines-list{display:flex;flex-direction:column;gap:12px;}
-  .doc-line-card{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--surface);}
+  .doc-line-card{border:1px solid var(--vf-border-outer, var(--line));border-radius:14px;padding:16px;background:var(--vf-bg-subtle, var(--surface));}
   .doc-line-top{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap;}
   .doc-line-grid{display:grid;grid-template-columns:minmax(0,2.4fr) repeat(3,minmax(120px,1fr)) auto;gap:12px;align-items:end;}
   .doc-line-meta{font-size:.9rem;color:var(--muted);}
   .doc-line-remove{white-space:nowrap;}
   .doc-summary-box{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:12px;align-items:start;}
   .doc-summary-box.is-single{grid-template-columns:minmax(0,320px);justify-content:end;}
-  .doc-total-card{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--surface);}
-  .doc-total-value{font-size:1.6rem;font-weight:800;line-height:1;color:var(--text);}
+  .doc-total-card{border:1px solid var(--vf-border-outer, var(--line));border-radius:14px;padding:16px;background:var(--vf-bg-subtle, var(--surface));}
+  .doc-total-value{font-size:1.6rem;font-weight:800;line-height:1;color:var(--text);font-variant-numeric:tabular-nums;}
   .doc-lock-note{border:1px solid rgba(185, 28, 28, .18);background:rgba(254, 242, 242, .9);color:#991b1b;}
   @media(max-width:991px){
     .doc-line-grid{grid-template-columns:1fr 1fr;}
@@ -29,9 +29,11 @@
 
 <div class="entity-form-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1">Modifier une vente</h2>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon emerald"><i class="bi bi-cart3"></i></span>
+      <h2 class="section-title mb-0">Modifier une vente</h2>
     </div>
+    <a href="{{ url_for('transactions', type='sale') }}" class="btn btn-page-action-secondary"><i class="bi bi-arrow-left me-1"></i>Retour</a>
   </div>
 
   <div class="entity-form-shell is-wide">
@@ -77,7 +79,7 @@
               <label class="form-label mb-1">Lignes de vente</label>
             </div>
             <div class="doc-lines-actions">
-              <button type="button" class="btn btn-outline-secondary" id="addSaleLine" {% if edit_locked %}disabled{% endif %}>
+              <button type="button" class="btn btn-page-action-secondary" id="addSaleLine" {% if edit_locked %}disabled{% endif %}>
                 <i class="bi bi-plus-lg me-1"></i>Ajouter une ligne
               </button>
             </div>
@@ -88,7 +90,7 @@
           <button type="submit" class="btn btn-success" {% if edit_locked %}disabled{% endif %}>
             <i class="bi bi-check2-circle me-1"></i>Enregistrer les modifications
           </button>
-          <a href="{{ url_for('transactions', type='sale') }}" class="btn btn-outline-secondary">Retour</a>
+          <a href="{{ url_for('transactions', type='sale') }}" class="btn btn-page-action-secondary">Annuler</a>
         </div>
         <span id="saleStock" hidden></span>
       </form>

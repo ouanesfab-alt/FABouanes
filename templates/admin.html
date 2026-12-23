@@ -1,8 +1,13 @@
 {% extends 'base.html' %}
 {% block content %}
 <div class="page-hero mb-3">
-  <h2 class="section-title mb-1">Paramètres et supervision</h2>
-  <p class="text-muted mb-0">Rôles, sauvegardes, journal d'audit et état des traitements.</p>
+  <div class="list-hero-title-wrap">
+    <span class="list-hero-icon indigo"><i class="bi bi-gear-fill"></i></span>
+    <h2 class="section-title mb-0">Paramètres et supervision</h2>
+  </div>
+  <a href="{{ url_for('admin_system_status') }}" class="btn btn-page-action-secondary">
+    <i class="bi bi-cpu me-1"></i>Diagnostic
+  </a>
 </div>
 
 <div class="d-flex flex-column gap-3">

@@ -20,10 +20,11 @@
 
 <div class="product-edit-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1">Modifier le produit final</h2>
-      <p class="product-edit-summary mb-0">Mettez à jour le stock, les prix et les références de {{ product.name }}.</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon emerald"><i class="bi bi-box-seam-fill"></i></span>
+      <h2 class="section-title mb-0">{{ product.name }}</h2>
     </div>
+    <a href="{{ url_for('catalog') }}" class="btn btn-page-action-secondary"><i class="bi bi-arrow-left me-1"></i>Retour</a>
   </div>
 
   <div class="product-edit-shell">
@@ -64,16 +65,15 @@
           <input id="avgCostKg" name="avg_cost" type="text" inputmode="decimal" class="form-control" value="{{ product.avg_cost|round|int if product.avg_cost is not none else '0' }}">
         </div>
         <div class="span-12">
-          <div class="product-edit-note">
-            Cette fiche reste la source de référence pour les prix et le calcul du bénéfice.
-            Aperçu : 1 kg = <strong><span id="kgPrev">0</span> DA</strong>,
-            <span id="sacLabelSpan">1 sac</span> = <strong><span id="sacPrev">0</span> DA</strong>,
-            1 Qt = <strong><span id="qtPrev">0</span> DA</strong>.
+          <div class="product-edit-note list-num">
+            1 kg = <strong><span id="kgPrev">0</span> DA</strong> ·
+            <span id="sacLabelSpan">1 sac</span> = <strong><span id="sacPrev">0</span> DA</strong> ·
+            1 Qt = <strong><span id="qtPrev">0</span> DA</strong>
           </div>
         </div>
         <div class="span-12 entity-form-actions">
-          <button class="btn btn-primary">Enregistrer</button>
-          <a href="{{ url_for('catalog') }}" class="btn btn-outline-secondary">Retour</a>
+          <button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Enregistrer</button>
+          <a href="{{ url_for('catalog') }}" class="btn btn-page-action-secondary">Annuler</a>
         </div>
       </form>
     </div>

@@ -2,10 +2,11 @@
 {% block content %}
 <div class="entity-form-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1">Modifier le client</h2>
-      <p class="entity-form-summary mb-0">Mettez à jour les coordonnées, le crédit initial et les notes de {{ client.name }}.</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon blue"><i class="bi bi-person-gear"></i></span>
+      <h2 class="section-title mb-0">{{ client.name }}</h2>
     </div>
+    <a href="{{ url_for('client_detail', client_id=client.id) }}" class="btn btn-page-action-secondary"><i class="bi bi-arrow-left me-1"></i>Retour</a>
   </div>
 
   <div class="entity-form-shell is-narrow">
@@ -36,14 +37,9 @@
           <label for="inputNotes" class="form-label mb-1">Notes</label>
           <textarea name="notes" id="inputNotes" class="form-control" rows="3">{{ client.notes }}</textarea>
         </div>
-        <div class="span-12">
-          <div class="entity-form-note client-edit-note">
-            La modification du crédit initial ajuste seulement la base de calcul historique du client.
-          </div>
-        </div>
         <div class="span-12 entity-form-actions">
-          <button class="btn btn-warning">Enregistrer</button>
-          <a href="{{ url_for('client_detail', client_id=client.id) }}" class="btn btn-outline-secondary">Annuler</a>
+          <button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Enregistrer</button>
+          <a href="{{ url_for('client_detail', client_id=client.id) }}" class="btn btn-page-action-secondary">Annuler</a>
         </div>
       </form>
     </div>

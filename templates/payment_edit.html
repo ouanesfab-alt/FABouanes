@@ -19,10 +19,11 @@
 
 <div class="payment-edit-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1">Modifier une transaction client</h2>
-      <p class="payment-edit-summary mb-0">Mettez à jour le type, le client, le montant et l'affectation du paiement.</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon indigo"><i class="bi bi-cash-coin"></i></span>
+      <h2 class="section-title mb-0">Modifier une transaction</h2>
     </div>
+    <a href="{{ url_for('operations', type='payment') }}" class="btn btn-page-action-secondary"><i class="bi bi-arrow-left me-1"></i>Retour</a>
   </div>
 
   <div class="payment-edit-shell">
@@ -60,20 +61,15 @@
           <label class="form-label">Notes</label>
           <textarea name="notes" class="form-control" rows="3">{{ payment.notes or "" }}</textarea>
         </div>
-        <div class="span-12">
-          <div class="payment-edit-note">
-            Si aucune créance précise n'est choisie, l'affectation suit l'ordre automatique des dettes ouvertes du client.
-          </div>
-        </div>
         <div class="span-12 entity-form-actions">
-          <button class="btn btn-success">Enregistrer les modifications</button>
-          <a href="{{ url_for('operations', type='payment') }}" class="btn btn-outline-secondary">Retour</a>
-          <form method="post" action="{{ url_for('delete_payment', payment_id=payment.id) }}" class="d-inline m-0 js-confirm-submit"
-                data-confirm="Supprimer ce versement/avance ?">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit" class="btn btn-outline-danger"><i class="bi bi-trash3 me-1"></i>Supprimer</button>
-          </form>
+          <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Enregistrer</button>
+          <a href="{{ url_for('operations', type='payment') }}" class="btn btn-page-action-secondary">Annuler</a>
+          <button type="submit" form="deletePaymentForm" class="btn btn-outline-danger"><i class="bi bi-trash3 me-1"></i>Supprimer</button>
         </div>
+      </form>
+      <form id="deletePaymentForm" method="post" action="{{ url_for('delete_payment', payment_id=payment.id) }}" class="d-none js-confirm-submit"
+            data-confirm="Supprimer ce versement/avance ?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       </form>
     </div>
   </div>

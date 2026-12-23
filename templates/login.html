@@ -37,29 +37,25 @@
   .login-bg-glow {
     position: absolute;
     border-radius: 50%;
-    filter: blur(120px);
-    opacity: 0.35;
+    opacity: 0.48;
     z-index: 1;
     pointer-events: none;
-    transition: background 0.5s ease, opacity 0.5s ease;
   }
-  
+
   .login-bg-glow-1 {
     top: -15%;
     left: -15%;
     width: 65%;
     aspect-ratio: 1;
-    background: radial-gradient(circle, #6366f1 0%, rgba(99, 102, 241, 0) 70%);
-    animation: floatGlow1 22s infinite alternate ease-in-out;
+    background: radial-gradient(circle, rgba(99, 102, 241, 0.55) 0%, rgba(99, 102, 241, 0) 68%);
   }
-  
+
   .login-bg-glow-2 {
     bottom: -15%;
     right: -15%;
     width: 65%;
     aspect-ratio: 1;
-    background: radial-gradient(circle, #0284c7 0%, rgba(2, 132, 199, 0) 70%);
-    animation: floatGlow2 18s infinite alternate ease-in-out;
+    background: radial-gradient(circle, rgba(2, 132, 199, 0.55) 0%, rgba(2, 132, 199, 0) 68%);
   }
 
   html[data-theme="light"] .login-bg-glow-1 {
@@ -86,8 +82,8 @@
     z-index: 10;
     width: min(100%, 420px);
     background: rgba(25, 33, 50, 0.45);
-    backdrop-filter: blur(30px) saturate(210%);
-    -webkit-backdrop-filter: blur(30px) saturate(210%);
+    backdrop-filter: var(--vf-blur-strong);
+    -webkit-backdrop-filter: var(--vf-blur-strong);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 20px;
     padding: 44px 36px 36px;
