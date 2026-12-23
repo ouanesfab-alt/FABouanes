@@ -26,7 +26,10 @@ async def get_user_by_username(username: str, db: AsyncSession | None = None):
 
 
 async def _get_user_by_username_impl(username: str, db: AsyncSession):
-    stmt = select(User).where(User.username == username)
+    normalized = (username or "").strip().lower()
+    if not normalized:
+        return None
+    stmt = select(User).where(func.lower(User.username) == normalized)
     res = await db.execute(stmt)
     user = res.scalars().first()
     return user.model_dump() if user else None

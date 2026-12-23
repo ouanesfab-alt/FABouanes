@@ -218,7 +218,7 @@ ensure_env_file() {
     local termux_user secret_token admin_pin
     termux_user=$(whoami 2>/dev/null || echo "postgres")
     secret_token=$(python -c "import secrets; print(secrets.token_hex(32))")
-    admin_pin=$(python -c "import secrets; print(f'{secrets.randbelow(9000)+1000:04d}')")
+    admin_pin=$(python -c "import secrets; bad={'0000','1111','2222','3333','4444','5555','6666','7777','8888','9999','1234','4321','1230','0123','9876','7508'}; print(next(p for p in (f'{secrets.randbelow(9000)+1000:04d}' for _ in range(100)) if p not in bad))")
     cat << ENVEOF > "$env_file"
 FASTAPI_ENV=production
 DATABASE_URL=postgresql://${termux_user}@127.0.0.1:5432/fabouanes
@@ -410,6 +410,8 @@ run_start() {
     sync_backups_to_sdcard
     ensure_env_file
 
+    export FAB_BASE_DIR="$APP_DIR"
+    export FAB_DATA_DIR="$HOME/FABOuanes"
     export FAB_DESKTOP=0
     export FAB_HOST=0.0.0.0
     export FAB_PORT="$PORT"
@@ -597,12 +599,75 @@ case "${1:-start}" in
         ;;
     pin)
         if [ -f "$APP_DIR/.env" ]; then
-            echo -e "  • Utilisateur : ${BOLD}$(get_env_value DEFAULT_ADMIN_USERNAME)${RESET}"
-            echo -e "  • PIN initial : ${BOLD}$(get_env_value DEFAULT_ADMIN_PASSWORD)${RESET}"
+            echo -e "  • Utilisateur (.env) : ${BOLD}$(get_env_value DEFAULT_ADMIN_USERNAME)${RESET}"
+            echo -e "  • PIN (.env)         : ${BOLD}$(get_env_value DEFAULT_ADMIN_PASSWORD)${RESET}"
         else
+            echo -e "${RED}❌ Fichier .env introuvable dans $APP_DIR${RESET}"
+        fi
+        for pin_file in "$HOME/FABOuanes/first_admin_password.txt" "$APP_DIR/FABOuanes/first_admin_password.txt"; do
+            if [ -f "$pin_file" ]; then
+                echo -e "  • Fichier PIN trouvé : ${CYAN}${pin_file}${RESET}"
+                sed 's/^/      /' "$pin_file"
+            fi
+        done
+        if [ -d "$APP_DIR" ] && [ -f "$APP_DIR/.env" ]; then
+            (
+                cd "$APP_DIR" || exit 0
+                python -c "
+import os
+from dotenv import load_dotenv
+from werkzeug.security import check_password_hash
+from sqlalchemy import text
+load_dotenv('.env')
+pin = os.getenv('DEFAULT_ADMIN_PASSWORD', '').strip()
+user_name = os.getenv('DEFAULT_ADMIN_USERNAME', 'admin').strip() or 'admin'
+from app.core.database import get_database_engine
+eng = get_database_engine(os.environ['DATABASE_URL'])
+with eng.connect() as c:
+    row = c.execute(text('SELECT password_hash, locked_until FROM users WHERE lower(username)=lower(:u) LIMIT 1'), {'u': user_name}).mappings().first()
+    if not row:
+        print('  • Base PostgreSQL    : compte introuvable (lancez fab une fois).')
+    elif check_password_hash(row['password_hash'], pin):
+        print('  • Base PostgreSQL    : OK (le PIN .env correspond)')
+    else:
+        print('  • Base PostgreSQL    : DÉSYNCHRONISÉ — lancez: fab reset-pin')
+    if row and row['locked_until']:
+        print('  • Compte verrouillé  : ' + str(row['locked_until']) + ' (lancez: fab reset-pin)')
+" 2>/dev/null || true
+            )
+        fi
+        ;;
+    reset-pin)
+        if [ ! -f "$APP_DIR/.env" ]; then
             echo -e "${RED}❌ Fichier .env introuvable dans $APP_DIR${RESET}"
             exit 1
         fi
+        start_postgres || exit 1
+        (
+            cd "$APP_DIR" || exit 1
+            python -c "
+import os
+from dotenv import load_dotenv
+from werkzeug.security import generate_password_hash
+from sqlalchemy import text
+load_dotenv('.env')
+pin = os.getenv('DEFAULT_ADMIN_PASSWORD', '').strip()
+user_name = os.getenv('DEFAULT_ADMIN_USERNAME', 'admin').strip() or 'admin'
+if not pin:
+    raise SystemExit('DEFAULT_ADMIN_PASSWORD vide dans .env')
+from app.core.database import get_database_engine
+eng = get_database_engine(os.environ['DATABASE_URL'])
+with eng.begin() as c:
+    res = c.execute(
+        text('UPDATE users SET password_hash=:h, failed_login_count=0, locked_until=NULL WHERE lower(username)=lower(:u)'),
+        {'h': generate_password_hash(pin), 'u': user_name},
+    )
+    if res.rowcount:
+        print(f'✅ PIN synchronisé et compte déverrouillé : {user_name} / {pin}')
+    else:
+        print(f'❌ Utilisateur {user_name!r} introuvable dans la base.')
+"
+        )
         ;;
     logs)
         if [ "${2:-}" = "pg" ]; then
@@ -801,7 +866,7 @@ echo "🔒 6. Configuration sécurisée de l'environnement (.env)..."
 if [ ! -f .env ]; then
     TERMUX_USER=$(whoami 2>/dev/null || echo "postgres")
     SECRET_TOKEN=$(python -c "import secrets; print(secrets.token_hex(32))")
-    ADMIN_PIN=$(python -c "import secrets; print(f'{secrets.randbelow(9000)+1000:04d}')")
+    ADMIN_PIN=$(python -c "import secrets; bad={'0000','1111','2222','3333','4444','5555','6666','7777','8888','9999','1234','4321','1230','0123','9876','7508'}; print(next(p for p in (f'{secrets.randbelow(9000)+1000:04d}' for _ in range(100)) if p not in bad))")
 
     cat << EOF > .env
 FASTAPI_ENV=production

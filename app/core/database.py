@@ -1067,6 +1067,12 @@ def initial_admin_password() -> str:
     allow_insecure = os.environ.get("FAB_ALLOW_INSECURE_DEFAULT_ADMIN", "0").strip() == "1"
     if configured and (configured not in ("1234", "7508", "0000") or allow_insecure):
         return configured
+    if configured and configured in ("1234", "7508", "0000") and not allow_insecure:
+        logger.warning(
+            "DEFAULT_ADMIN_PASSWORD=%r ignoré (PIN par défaut interdit) ; génération d'un PIN sécurisé dans %s",
+            configured,
+            FIRST_ADMIN_PASSWORD_FILE,
+        )
     if FIRST_ADMIN_PASSWORD_FILE.exists():
         try:
             for line in FIRST_ADMIN_PASSWORD_FILE.read_text(encoding="utf-8").splitlines():
