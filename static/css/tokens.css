@@ -46,11 +46,11 @@
   --glass-shadow: var(--shadow-glass);
   --card: var(--glass-thick);
   --surface: var(--glass-regular);
-  --blur-xs: blur(10px);
-  --blur-sm: blur(16px);
-  --blur-md: blur(28px);
-  --blur-lg: blur(44px);
-  --blur-xl: blur(80px);
+  --blur-xs: blur(6px);
+  --blur-sm: blur(10px);
+  --blur-md: blur(14px);
+  --blur-lg: blur(20px);
+  --blur-xl: blur(32px);
   --backdrop-blur: var(--blur-md);
   --shadow-sm: 0 0.5px 1px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06);
   --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.04);
@@ -102,10 +102,10 @@
   --vf-highlight: inset 0 1px 1px rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(255, 255, 255, 0.30);
   --vf-shadow: 0 12px 34px rgba(31, 45, 78, 0.11), 0 2px 6px rgba(31, 45, 78, 0.05);
   --vf-shadow-lg: 0 20px 50px rgba(31, 45, 78, 0.16), 0 4px 12px rgba(31, 45, 78, 0.07);
-  --vf-blur: blur(22px) saturate(195%);
-  --vf-blur-strong: blur(28px) saturate(210%);
-  --vf-blur-input: blur(14px) saturate(165%);
-  --vf-blur-mobile: blur(16px) saturate(180%);
+  --vf-blur: blur(12px) saturate(160%);
+  --vf-blur-strong: blur(16px) saturate(175%);
+  --vf-blur-input: blur(8px) saturate(150%);
+  --vf-blur-mobile: blur(8px) saturate(150%);
   --focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.28);
   --table-row-hover: rgba(0, 122, 255, 0.045);
   --table-row-border: rgba(15, 23, 42, 0.065);
@@ -265,7 +265,8 @@ html[data-font="system"] {
 }
 
 @keyframes pulseGreenDot {
-  0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7); } 70% { transform: scale(1); box-shadow: 0 0 0 6px rgba(34, 197, 94, 0); } 100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.92); }
 }
 
 @keyframes spinPillSync {

@@ -46,10 +46,7 @@ html.font-changing *::after {
   position: absolute;
   border-radius: 50%;
   pointer-events: none;
-  filter: blur(80px);
-  -webkit-filter: blur(80px);
-  opacity: 0.75;
-  animation: ambientMeshFloat 22s ease-in-out infinite alternate;
+  opacity: 0.82;
 }
 
 :root .sequoia-backdrop::before,
@@ -6411,8 +6408,6 @@ body:not(.print-route) .pagination .page-link {
   text-decoration: none;
   background: var(--vf-bg-subtle);
   border: 1px solid var(--vf-border-outer);
-  backdrop-filter: var(--vf-blur-input);
-  -webkit-backdrop-filter: var(--vf-blur-input);
   color: var(--muted);
   transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
 }
@@ -6490,8 +6485,6 @@ body:not(.print-route) .fab-chat-bubble.user {
 body:not(.print-route) .fab-chat-bubble.model {
   background: var(--vf-bg-strong);
   border: 1px solid var(--vf-border-outer);
-  backdrop-filter: var(--vf-blur-input);
-  -webkit-backdrop-filter: var(--vf-blur-input);
   border-bottom-left-radius: 5px;
   max-width: 86%;
 }
@@ -6524,8 +6517,6 @@ body:not(.print-route) .fab-chat-bubble.model {
   color: var(--text);
   background: var(--vf-bg-subtle);
   border: 1px solid var(--vf-border-outer);
-  backdrop-filter: var(--vf-blur-input);
-  -webkit-backdrop-filter: var(--vf-blur-input);
   box-shadow: var(--vf-highlight);
   transition: transform 0.16s var(--ease-spring), background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
@@ -6837,8 +6828,6 @@ body:not(.print-route) .fab-bubble-btn:hover {
 body:not(.print-route) .fab-typing {
   background: var(--vf-bg-strong) !important;
   border: 1px solid var(--vf-border-outer) !important;
-  backdrop-filter: var(--vf-blur-input);
-  -webkit-backdrop-filter: var(--vf-blur-input);
   border-radius: 16px !important;
   padding: 10px 14px !important;
   box-shadow: var(--vf-shadow);
@@ -6861,8 +6850,6 @@ body:not(.print-route) .fab-chip-btn {
   font-weight: 600 !important;
   background: var(--vf-bg-subtle) !important;
   border: 1px solid var(--vf-border-outer) !important;
-  backdrop-filter: var(--vf-blur-input) !important;
-  -webkit-backdrop-filter: var(--vf-blur-input) !important;
   box-shadow: var(--vf-highlight), 0 2px 8px rgba(0, 0, 0, 0.08) !important;
   color: var(--text-primary) !important;
 }

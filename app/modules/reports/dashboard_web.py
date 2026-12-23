@@ -4,6 +4,7 @@ Routes web du Tableau de Bord (Dashboard).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import date, timedelta
 from decimal import Decimal
@@ -18,6 +19,7 @@ from app.core.database import db_manager
 from app.core.models import FinishedProduct, RawSale, Sale
 from app.modules.assistant.schema_context import get_gemini_api_key
 from app.modules.catalog.stock_service import _unit_kg_factor_expr
+from app.infra.perf_cache import async_cached_result
 from app.modules.reports.repository import (
     get_dashboard_snapshot,
     get_kpi_history_last_30_days,
@@ -51,13 +53,23 @@ def _assistant_context():
     return {"has_key": has_key, "selected_model": selected_model}
 
 
+async def _assistant_context_cached() -> dict:
+    """Charge la config de l'assistant IA hors event-loop avec cache court (15s)."""
+    return await async_cached_result(
+        ("dashboard", "assistant_context"),
+        lambda: asyncio.to_thread(_assistant_context),
+        ttl_seconds=15.0,
+        tags=("dashboard", "settings"),
+    )
+
+
 @router.get("/", name="index")
 async def index(request: Request, db: AsyncSession = Depends(get_async_session)):
     if not get_current_user(request):
         return RedirectResponse("/login", status_code=303)
     context = await get_dashboard_snapshot(db=db)
     context.update(build_mobile_connect_context(request))
-    context.update(_assistant_context())
+    context.update(await _assistant_context_cached())
     return templates.TemplateResponse("dashboard.html", template_context(request, **context))
 
 
@@ -67,7 +79,7 @@ async def dashboard(request: Request, db: AsyncSession = Depends(get_async_sessi
         return RedirectResponse("/login", status_code=303)
     context = await get_dashboard_snapshot(db=db)
     context.update(build_mobile_connect_context(request))
-    context.update(_assistant_context())
+    context.update(await _assistant_context_cached())
     return templates.TemplateResponse("dashboard.html", template_context(request, **context))
 
 
