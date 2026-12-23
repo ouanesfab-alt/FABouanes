@@ -18,13 +18,9 @@
 
   /* Glass card */
   .mac-card {
-    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-    padding: 22px; box-shadow: 0 4px 16px rgba(0,0,0,.04);
-    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  }
-  [data-theme="dark"] .mac-card {
-    background: rgba(13,20,38,.55); border-color: rgba(255,255,255,.08);
-    box-shadow: 0 8px 32px rgba(0,0,0,.3);
+    background: var(--vf-bg); border: 1px solid var(--vf-border-outer); border-radius: 18px;
+    padding: 22px; box-shadow: var(--vf-highlight), var(--vf-shadow);
+    backdrop-filter: var(--vf-blur); -webkit-backdrop-filter: var(--vf-blur);
   }
   .mac-card-title {
     font-size: .86rem; font-weight: 800; color: var(--text);
@@ -145,16 +141,13 @@
 </style>
 
 <div class="import-shell">
-  <div class="import-hero">
-    <div>
-      <h1 class="import-hero-title">
-        <span class="icon-circle"><i class="bi bi-file-earmark-excel"></i></span>
-        Import clients Excel
-      </h1>
-      <p class="import-hero-sub">Prévisualisation, détection des doublons et rollback si le fichier est invalide.</p>
+  <div class="page-hero mb-3">
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon emerald"><i class="bi bi-file-earmark-excel-fill"></i></span>
+      <h1 class="section-title mb-0">Import clients Excel</h1>
     </div>
-    <a href="{{ url_for('contacts', type='client') }}" class="btn btn-outline-secondary btn-sm">
-      <i class="bi bi-arrow-left me-1"></i>Retour contacts
+    <a href="{{ url_for('contacts', type='client') }}" class="btn btn-page-action-secondary">
+      <i class="bi bi-arrow-left me-1"></i>Retour
     </a>
   </div>
 
@@ -173,10 +166,10 @@
           </div>
           <div id="fileLabel" class="small text-muted mb-3" style="display:none;"></div>
           <div class="d-grid gap-2">
-            <button type="submit" name="action" value="preview" id="btnPreviewImport" class="btn btn-outline-dark">
+            <button type="submit" name="action" value="preview" id="btnPreviewImport" class="btn btn-page-action-secondary">
               <i class="bi bi-eye me-1"></i>Prévisualiser
             </button>
-            <button type="submit" name="action" value="import" id="btnDirectImport" class="btn btn-dark">
+            <button type="submit" name="action" value="import" id="btnDirectImport" class="btn btn-primary">
               <i class="bi bi-database-up me-1"></i>Importer directement
             </button>
           </div>

@@ -68,6 +68,7 @@
     .stat-value {
       font-size: 1.1rem;
       font-weight: 800;
+      font-variant-numeric: tabular-nums;
     }
     .text-primary { color: var(--primary) !important; }
     .text-success { color: var(--green) !important; }
@@ -105,7 +106,8 @@
       vertical-align: middle;
     }
     .excel-sheet-table tbody td.num-cell {
-      font-family: monospace, monospace !important;
+      font-family: var(--font-mono, monospace) !important;
+      font-variant-numeric: tabular-nums;
       font-weight: 600 !important;
     }
     .badge-status {

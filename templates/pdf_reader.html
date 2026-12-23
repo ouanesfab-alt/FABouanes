@@ -100,9 +100,7 @@
   /* Table styling */
   .bons-table-card {
     padding: 20px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 18px;
     display: flex;
     flex-direction: column;
     gap: 16px;
@@ -160,8 +158,8 @@
     position: fixed;
     inset: 0;
     background: rgba(2, 6, 23, 0.45);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: var(--vf-blur-input);
+    -webkit-backdrop-filter: var(--vf-blur-input);
     z-index: 5000;
     align-items: center;
     justify-content: center;
@@ -305,11 +303,16 @@
 
 <div class="bons-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1">Espace bons</h2>
-      <div class="text-muted small">Achat, vente, versement, avance, production, historique client et PDF importés.</div>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon indigo"><i class="bi bi-file-earmark-pdf-fill"></i></span>
+      <div class="d-flex align-items-center gap-2">
+        <h2 class="section-title mb-0">Espace bons</h2>
+        <span class="list-count-pill">{{ documents|length }}</span>
+      </div>
     </div>
-    <span class="text-muted small">{{ documents|length }} document(s)</span>
+    <a class="btn btn-page-action-secondary" href="{{ url_for('bons_space') }}" title="Réinitialiser les filtres">
+      <i class="bi bi-arrow-counterclockwise me-1"></i>Réinitialiser
+    </a>
   </div>
 
   <div class="category-tabs">
@@ -332,7 +335,6 @@
           <input class="bons-search-input" type="search" name="q" value="{{ filters.q or '' }}" placeholder="Rechercher client, numéro, date..." autocomplete="off">
         </div>
       </form>
-      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('bons_space') }}" title="Réinitialiser tous les filtres"><i class="bi bi-arrow-counterclockwise me-1"></i>Réinitialiser</a>
     </div>
 
     <div class="table-responsive">
