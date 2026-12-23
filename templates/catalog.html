@@ -50,7 +50,7 @@
         <a href="{{ url_for('catalog', kind='raw') }}" class="list-tab js-catalog-tab {{ 'active' if catalog_filters.kind == 'raw' else '' }}"><i class="bi bi-layers"></i>Matières 1ʳᵉˢ</a>
         <a href="{{ url_for('catalog', kind='finished') }}" class="list-tab js-catalog-tab {{ 'active' if catalog_filters.kind == 'finished' else '' }}"><i class="bi bi-box-seam"></i>Produits finaux</a>
       </div>
-      <a href="{{ url_for('new_catalog_item') }}" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>Ajouter</a>
+      <a href="{{ url_for('new_catalog_item') }}" class="btn btn-success"><i class="bi bi-plus-lg me-1"></i>Ajouter</a>
     </div>
   </div>
 
@@ -77,7 +77,7 @@
         </select>
       </div>
       <div class="col-md-2 d-flex gap-2">
-        <button class="btn btn-primary w-100"><i class="bi bi-funnel me-1"></i>Filtrer</button>
+        <button class="btn btn-success w-100"><i class="bi bi-funnel me-1"></i>Filtrer</button>
         <a href="{{ url_for('catalog') }}" class="btn btn-page-action-secondary" aria-label="Réinitialiser les filtres" title="Réinitialiser"><i class="bi bi-x-lg"></i></a>
       </div>
     </form>
@@ -156,7 +156,7 @@
                 <span class="list-empty-icon"><i class="bi bi-box-seam"></i></span>
                 <strong class="text-body">Aucun produit enregistré</strong>
                 <span class="small">Modifiez votre filtre ou ajoutez un nouveau produit au catalogue.</span>
-                <a href="{{ url_for('new_catalog_item') }}" class="btn btn-sm btn-primary mt-2"><i class="bi bi-plus-lg me-1"></i>Ajouter un produit</a>
+                <a href="{{ url_for('new_catalog_item') }}" class="btn btn-sm btn-success mt-2"><i class="bi bi-plus-lg me-1"></i>Ajouter un produit</a>
               </div>
             </td>
           </tr>

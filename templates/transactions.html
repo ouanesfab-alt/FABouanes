@@ -81,7 +81,7 @@
           </li>
         </ul>
       </div>
-      <a href="{{ url_for('new_operation') }}" class="btn btn-primary">
+      <a href="{{ url_for('new_operation') }}" class="btn btn-indigo">
         <i class="bi bi-plus-lg me-1"></i>Ajouter
       </a>
     </div>
@@ -116,7 +116,7 @@
         </select>
       </div>
       <div class="col-md-2 d-flex gap-2">
-        <button class="btn btn-primary w-100"><i class="bi bi-funnel me-1"></i>Filtrer</button>
+        <button class="btn btn-indigo w-100"><i class="bi bi-funnel me-1"></i>Filtrer</button>
         <a href="{{ url_for('operations', type=filter_type) }}" class="btn btn-page-action-secondary" aria-label="Réinitialiser les filtres" title="Réinitialiser"><i class="bi bi-x-lg"></i></a>
       </div>
     </form>
@@ -211,7 +211,7 @@
                 <span class="list-empty-icon"><i class="bi bi-inbox"></i></span>
                 <strong class="text-body">Aucune opération trouvée</strong>
                 <span class="small">Vos achats, ventes et versements apparaîtront ici.</span>
-                <a href="{{ url_for('new_operation') }}" class="btn btn-sm btn-primary mt-2"><i class="bi bi-plus-lg me-1"></i>Ajouter une opération</a>
+                <a href="{{ url_for('new_operation') }}" class="btn btn-sm btn-indigo mt-2"><i class="bi bi-plus-lg me-1"></i>Ajouter une opération</a>
               </div>
             </td>
           </tr>

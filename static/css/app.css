@@ -3536,6 +3536,23 @@ input[type="number"] {
   color: #1e293b !important;
 }
 
+.btn-indigo {
+  border: none !important;
+  font-weight: 600 !important;
+  background: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 3px 8px rgba(79, 70, 229, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
+}
+
+.btn-indigo:hover,
+.btn-indigo:active,
+.btn-indigo:focus-visible {
+  background: linear-gradient(180deg, #818cf8 0%, #6366f1 100%) !important;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+  color: #ffffff !important;
+}
+
 .btn-dark:hover {
   background: #1e293b !important;
   color: #ffffff !important;
