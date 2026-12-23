@@ -6469,7 +6469,6 @@ body:not(.print-route) .pagination .page-link {
 .dash-ai-status.ready .dash-ai-dot {
   background: #22c55e;
   box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
-  animation: pulseGreenDot 2.4s infinite;
 }
 
 .dash-ai-status.setup .dash-ai-dot {
