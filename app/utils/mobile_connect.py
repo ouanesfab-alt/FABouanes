@@ -4,6 +4,7 @@ import base64
 import io
 import os
 import socket
+import time
 from functools import lru_cache
 from typing import Any
 from urllib.parse import urlparse
@@ -17,6 +18,8 @@ except Exception:  # pragma: no cover - optional desktop dependency
 
 
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
+_IP_CACHE: tuple[float, list[str]] | None = None
+_IP_CACHE_TTL = 60.0
 
 
 def _is_local_host(host: str) -> bool:
@@ -25,25 +28,14 @@ def _is_local_host(host: str) -> bool:
 
 
 def _get_tailscale_ips() -> list[str]:
-    """Détecte les adresses IPv4 Tailscale (gamme 100.64.0.0/10)."""
+    """Détecte les adresses IPv4 Tailscale (gamme 100.64.0.0/10) sans bloquer."""
     ts_ips = []
     for k in ("TAILSCALE_IP", "FAB_TAILSCALE_IP"):
         val = str(os.environ.get(k, "")).strip()
         if val and val.startswith("100.") and val not in ts_ips:
             ts_ips.append(val)
 
-    try:
-        import subprocess
-
-        proc = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=1.2)
-        if proc.returncode == 0:
-            for line in proc.stdout.splitlines():
-                ip = line.strip()
-                if ip and ip.startswith("100.") and ip not in ts_ips:
-                    ts_ips.append(ip)
-    except Exception:
-        pass
-
+    # Lecture rapide en mémoire via psutil avant tout subprocess
     try:
         import psutil
 
@@ -55,10 +47,28 @@ def _get_tailscale_ips() -> list[str]:
     except Exception:
         pass
 
+    if not ts_ips:
+        try:
+            import subprocess
+
+            proc = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=0.5)
+            if proc.returncode == 0:
+                for line in proc.stdout.splitlines():
+                    ip = line.strip()
+                    if ip and ip.startswith("100.") and ip not in ts_ips:
+                        ts_ips.append(ip)
+        except Exception:
+            pass
+
     return ts_ips
 
 
 def _get_all_ips() -> list[str]:
+    global _IP_CACHE
+    now = time.monotonic()
+    if _IP_CACHE is not None and (now - _IP_CACHE[0]) < _IP_CACHE_TTL:
+        return list(_IP_CACHE[1])
+
     ips = []
     env_ip = str(os.environ.get("FAB_LAN_IP", "")).strip()
     if env_ip and not _is_local_host(env_ip):
@@ -90,6 +100,7 @@ def _get_all_ips() -> list[str]:
     except OSError:
         pass
 
+    _IP_CACHE = (now, list(ips))
     return ips
 
 

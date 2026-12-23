@@ -68,7 +68,6 @@ async def index(request: Request, db: AsyncSession = Depends(get_async_session))
     if not get_current_user(request):
         return RedirectResponse("/login", status_code=303)
     context = await get_dashboard_snapshot(db=db)
-    context.update(build_mobile_connect_context(request))
     context.update(await _assistant_context_cached())
     return templates.TemplateResponse("dashboard.html", template_context(request, **context))
 
@@ -78,7 +77,6 @@ async def dashboard(request: Request, db: AsyncSession = Depends(get_async_sessi
     if not get_current_user(request):
         return RedirectResponse("/login", status_code=303)
     context = await get_dashboard_snapshot(db=db)
-    context.update(build_mobile_connect_context(request))
     context.update(await _assistant_context_cached())
     return templates.TemplateResponse("dashboard.html", template_context(request, **context))
 
@@ -87,7 +85,7 @@ async def dashboard(request: Request, db: AsyncSession = Depends(get_async_sessi
 async def mobile_connect(request: Request):
     if not get_current_user(request):
         return RedirectResponse("/login", status_code=303)
-    context = build_mobile_connect_context(request)
+    context = await asyncio.to_thread(build_mobile_connect_context, request)
     context["server_status"] = "En ligne"
     return templates.TemplateResponse("mobile_connect.html", template_context(request, **context))
 
