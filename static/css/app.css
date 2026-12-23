@@ -6599,6 +6599,271 @@ body:not(.print-route) .fab-chat-bubble.model {
   }
 }
 
+/* ── AI Assistant & Chatbox — Seamless Apple Intelligence Glass Redesign ── */
+
+@keyframes fabMsgIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+body:not(.print-route) .fab-hero {
+  padding: 28px 16px 14px;
+  gap: 18px;
+}
+
+body:not(.print-route) .fab-hero.chat-active {
+  padding: 10px 16px 8px;
+  gap: 12px;
+}
+
+body:not(.print-route) .fab-logo-text-main {
+  font-size: clamp(2.6rem, 5.5vw, 4.1rem);
+  letter-spacing: -0.045em;
+  line-height: 1.02;
+}
+
+body:not(.print-route) .fab-hero.chat-active .fab-logo-text-main {
+  font-size: clamp(1.75rem, 3vw, 2.3rem);
+}
+
+body:not(.print-route) .fab-logo-text-sub {
+  font-size: 0.78rem;
+  letter-spacing: 0.16em;
+  opacity: 0.78;
+}
+
+/* Kill the boxy dark-mode textarea override INSIDE the glass search capsule */
+html body:not(.print-route) .fab-search-bar textarea,
+html[data-theme="dark"] body:not(.print-route) .fab-search-bar textarea,
+html[data-theme="windows-dark"] body:not(.print-route) .fab-search-bar textarea,
+html body:not(.print-route) .fab-search-bar textarea:focus,
+html[data-theme="dark"] body:not(.print-route) .fab-search-bar textarea:focus,
+html[data-theme="windows-dark"] body:not(.print-route) .fab-search-bar textarea:focus {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+  padding: 9px 6px !important;
+  font-size: 0.94rem !important;
+  line-height: 1.45 !important;
+  color: var(--text-primary) !important;
+}
+
+body:not(.print-route) .fab-search-bar textarea::placeholder {
+  color: var(--text-secondary) !important;
+  opacity: 0.85;
+}
+
+body:not(.print-route) .fab-search-row {
+  max-width: 780px !important;
+}
+
+body:not(.print-route) .fab-search-bar {
+  border-radius: 28px !important;
+  padding: 6px 8px 6px 10px !important;
+  gap: 4px !important;
+  background: var(--vf-bg-strong) !important;
+  border: 1px solid var(--vf-border) !important;
+  box-shadow: var(--vf-highlight), 0 12px 34px rgba(15, 23, 42, 0.14) !important;
+  transition: box-shadow 0.25s ease, border-color 0.25s ease, background-color 0.25s ease !important;
+}
+
+[data-theme="dark"] body:not(.print-route) .fab-search-bar,
+[data-theme="windows-dark"] body:not(.print-route) .fab-search-bar {
+  background: rgba(18, 22, 34, 0.72) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 16px 40px rgba(0, 0, 0, 0.45) !important;
+}
+
+body:not(.print-route) .fab-search-bar:focus-within {
+  animation: none !important;
+  border-color: rgba(10, 132, 255, 0.55) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 0 0 3px rgba(10, 132, 255, 0.18),
+    0 18px 46px rgba(10, 132, 255, 0.18) !important;
+}
+
+body:not(.print-route) .fab-bar-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-size: 1rem;
+  color: var(--text-secondary);
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.16s var(--ease-spring), box-shadow 0.16s ease;
+}
+
+body:not(.print-route) .fab-bar-btn:hover {
+  background: rgba(100, 116, 139, 0.14);
+  color: var(--text-primary);
+}
+
+body:not(.print-route) .fab-bar-btn.btn-send {
+  width: 38px;
+  height: 38px;
+  margin-left: 2px;
+  background: linear-gradient(135deg, #0a84ff 0%, #2563eb 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(10, 132, 255, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+body:not(.print-route) .fab-bar-btn.btn-send:hover {
+  transform: translateY(-1px) scale(1.04);
+  box-shadow: 0 8px 20px rgba(10, 132, 255, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+body:not(.print-route) .fab-bar-btn.btn-send:active {
+  transform: scale(0.95);
+}
+
+/* Glass card container around active conversation */
+body:not(.print-route) .fab-chat-area {
+  max-width: 780px !important;
+  max-height: 460px !important;
+  padding: 16px 18px !important;
+  gap: 14px !important;
+  border-radius: 22px;
+  background: var(--vf-bg);
+  border: 1px solid var(--vf-border-outer);
+  backdrop-filter: var(--vf-blur);
+  -webkit-backdrop-filter: var(--vf-blur);
+  box-shadow: var(--vf-highlight), var(--vf-shadow);
+}
+
+[data-theme="dark"] body:not(.print-route) .fab-chat-area,
+[data-theme="windows-dark"] body:not(.print-route) .fab-chat-area {
+  background: rgba(14, 18, 30, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 46px rgba(0, 0, 0, 0.42);
+}
+
+body:not(.print-route) .fab-chat-bubble {
+  animation: fabMsgIn 0.24s var(--ease-out) both;
+  border-radius: 18px !important;
+  padding: 12px 16px !important;
+  font-size: 0.92rem !important;
+  line-height: 1.58 !important;
+  max-width: 86%;
+}
+
+body:not(.print-route) .fab-chat-bubble.user {
+  background: linear-gradient(135deg, #0a84ff 0%, #0066dc 100%) !important;
+  color: #ffffff !important;
+  border-bottom-right-radius: 5px !important;
+  box-shadow: 0 6px 18px rgba(10, 132, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+}
+
+body:not(.print-route) .fab-chat-bubble.model {
+  background: rgba(255, 255, 255, 0.72) !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  border-left: 3px solid rgba(10, 132, 255, 0.55) !important;
+  color: var(--text-primary) !important;
+  border-bottom-left-radius: 5px !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08) !important;
+}
+
+[data-theme="dark"] body:not(.print-route) .fab-chat-bubble.model,
+[data-theme="windows-dark"] body:not(.print-route) .fab-chat-bubble.model {
+  background: rgba(30, 36, 54, 0.78) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-left: 3px solid rgba(56, 189, 248, 0.7) !important;
+  color: #f1f5f9 !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35) !important;
+}
+
+body:not(.print-route) .fab-chat-bubble pre {
+  background: rgba(15, 23, 42, 0.07) !important;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  padding: 10px 12px !important;
+  border-radius: 10px !important;
+  font-size: 0.82rem;
+}
+
+[data-theme="dark"] body:not(.print-route) .fab-chat-bubble pre,
+[data-theme="windows-dark"] body:not(.print-route) .fab-chat-bubble pre {
+  background: rgba(2, 6, 23, 0.58) !important;
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+}
+
+body:not(.print-route) .fab-chat-bubble code {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(100, 116, 139, 0.12);
+}
+
+body:not(.print-route) .fab-chat-bubble pre code {
+  padding: 0;
+  background: transparent;
+}
+
+body:not(.print-route) .fab-bubble-actions {
+  margin-top: 8px !important;
+  gap: 6px !important;
+  opacity: 0.65;
+}
+
+body:not(.print-route) .fab-bubble-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px !important;
+  border-radius: 999px !important;
+  background: rgba(100, 116, 139, 0.12) !important;
+  border: 1px solid rgba(100, 116, 139, 0.16) !important;
+  font-size: 0.72rem !important;
+  font-weight: 600;
+}
+
+body:not(.print-route) .fab-bubble-btn:hover {
+  background: rgba(10, 132, 255, 0.16) !important;
+  border-color: rgba(10, 132, 255, 0.35) !important;
+  color: var(--text-primary) !important;
+}
+
+/* Frosted typing indicator */
+body:not(.print-route) .fab-typing {
+  background: var(--vf-bg-strong) !important;
+  border: 1px solid var(--vf-border-outer) !important;
+  backdrop-filter: var(--vf-blur-input);
+  -webkit-backdrop-filter: var(--vf-blur-input);
+  border-radius: 16px !important;
+  padding: 10px 14px !important;
+  box-shadow: var(--vf-shadow);
+}
+
+body:not(.print-route) .fab-dot {
+  background: var(--accent) !important;
+}
+
+/* Polished Quick Suggestion Chips */
+body:not(.print-route) .fab-quick-chips {
+  margin-top: 2px !important;
+  gap: 8px !important;
+}
+
+body:not(.print-route) .fab-chip-btn {
+  padding: 7px 14px !important;
+  border-radius: 999px !important;
+  font-size: 0.8rem !important;
+  font-weight: 600 !important;
+  background: var(--vf-bg-subtle) !important;
+  border: 1px solid var(--vf-border-outer) !important;
+  backdrop-filter: var(--vf-blur-input) !important;
+  -webkit-backdrop-filter: var(--vf-blur-input) !important;
+  box-shadow: var(--vf-highlight), 0 2px 8px rgba(0, 0, 0, 0.08) !important;
+  color: var(--text-primary) !important;
+}
+
+body:not(.print-route) .fab-chip-btn:hover {
+  background: var(--vf-bg-strong) !important;
+  border-color: rgba(10, 132, 255, 0.45) !important;
+  transform: translateY(-2px) !important;
+  box-shadow: var(--vf-highlight), 0 8px 20px rgba(10, 132, 255, 0.18) !important;
+}
+
 @media (prefers-reduced-transparency: reduce) {
 
   body:not(.print-route) .card,
