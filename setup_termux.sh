@@ -110,6 +110,9 @@ PG_CONF="$PG_DATA/postgresql.conf"
 PG_LOG="$HOME/postgres_server.log"
 LOG_FILE="$HOME/fab_server.log"
 PID_FILE="$HOME/.fab_uvicorn.pid"
+WATCHDOG_PID_FILE="$HOME/.fab_watchdog.pid"
+STOP_FLAG="$HOME/.fab_stop_flag"
+RESTART_COUNT_FILE="$HOME/.fab_restart_count"
 PORT="${FAB_PORT:-5000}"
 
 # ─── Couleurs ANSI ───────────────────────────────────────────────────────────
@@ -343,6 +346,157 @@ get_uvicorn_pid() {
     pgrep -f "uvicorn app.main:app" 2>/dev/null | head -n 1 || true
 }
 
+get_watchdog_pid() {
+    if [ -f "$WATCHDOG_PID_FILE" ]; then
+        local wpid
+        wpid=$(cat "$WATCHDOG_PID_FILE" 2>/dev/null || echo "")
+        if [ -n "$wpid" ] && kill -0 "$wpid" 2>/dev/null; then
+            printf '%s' "$wpid"
+            return 0
+        fi
+        rm -f "$WATCHDOG_PID_FILE"
+    fi
+    return 0
+}
+
+stop_watchdog_only() {
+    touch "$STOP_FLAG"
+    local wpid
+    wpid=$(get_watchdog_pid)
+    if [ -n "$wpid" ] && [ "$wpid" != "$$" ]; then
+        kill -TERM "$wpid" >/dev/null 2>&1 || true
+        local i
+        for i in $(seq 1 6); do
+            if ! kill -0 "$wpid" 2>/dev/null; then
+                break
+            fi
+            sleep 0.5
+        done
+        if kill -0 "$wpid" 2>/dev/null; then
+            kill -KILL "$wpid" >/dev/null 2>&1 || true
+        fi
+    fi
+    rm -f "$WATCHDOG_PID_FILE"
+}
+
+spawn_uvicorn_once() {
+    cd "$APP_DIR" || return 1
+    export FAB_BASE_DIR="$APP_DIR"
+    export FAB_DATA_DIR="$HOME/FABOuanes"
+    export FAB_DESKTOP=0
+    export FAB_HOST=0.0.0.0
+    export FAB_PORT="$PORT"
+    export FAB_HTTPS=0
+    export SESSION_COOKIE_SECURE=0
+    export FASTAPI_ENV=production
+
+    local cmd=(
+        python -m uvicorn app.main:app
+        --host 0.0.0.0
+        --port "$PORT"
+        --workers 1
+        --timeout-keep-alive 15
+        --ws-ping-interval 25
+        --ws-ping-timeout 25
+        --limit-concurrency 100
+        --no-access-log
+        --log-level info
+    )
+    if command -v setsid >/dev/null 2>&1; then
+        setsid nohup "${cmd[@]}" >> "$LOG_FILE" 2>&1 < /dev/null &
+    else
+        nohup "${cmd[@]}" >> "$LOG_FILE" 2>&1 < /dev/null &
+    fi
+    local spid=$!
+    echo "$spid" > "$PID_FILE"
+    printf '%s' "$spid"
+}
+
+watchdog_loop() {
+    echo "$$" > "$WATCHDOG_PID_FILE"
+    rm -f "$STOP_FLAG"
+    local restarts=0
+    local backoff=2
+    local fail_health=0
+    local tick=0
+    local healthy_since=0
+    local server_pid
+
+    trap 'rm -f "$WATCHDOG_PID_FILE"; exit 0' INT TERM
+
+    while [ ! -f "$STOP_FLAG" ]; do
+        sleep 5
+        [ -f "$STOP_FLAG" ] && break
+        tick=$((tick + 1))
+
+        server_pid=$(get_uvicorn_pid)
+        if [ -z "$server_pid" ] || ! kill -0 "$server_pid" 2>/dev/null; then
+            restarts=$((restarts + 1))
+            echo "$restarts" > "$RESTART_COUNT_FILE"
+            printf '[%s] [WATCHDOG] Uvicorn arrete (redemarrage #%s dans %ss)...\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$restarts" "$backoff" >> "$LOG_FILE"
+            update_android_notification "Redémarrage #$restarts" "${PRIMARY_URL:-http://127.0.0.1:${PORT}}"
+            rotate_logs
+            enable_wakelock
+            if ! pg_isready -h 127.0.0.1 -p 5432 -d postgres >/dev/null 2>&1; then
+                printf '[%s] [WATCHDOG] PostgreSQL inactif, relance...\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG_FILE"
+                start_postgres >> "$LOG_FILE" 2>&1 || true
+            fi
+            sleep "$backoff"
+            [ -f "$STOP_FLAG" ] && break
+            server_pid=$(spawn_uvicorn_once || echo "")
+            if [ -n "$server_pid" ]; then
+                printf '[%s] [WATCHDOG] Uvicorn relance (PID %s).\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$server_pid" >> "$LOG_FILE"
+                local w
+                for w in $(seq 1 30); do
+                    [ -f "$STOP_FLAG" ] && break
+                    local hc
+                    hc=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:${PORT}/health" 2>/dev/null || echo "000")
+                    if [ "$hc" = "200" ] || [ "$hc" = "503" ]; then
+                        update_android_notification "En ligne" "${PRIMARY_URL:-http://127.0.0.1:${PORT}}"
+                        break
+                    fi
+                    sleep 1
+                done
+            fi
+            fail_health=0
+            healthy_since=0
+            if [ "$backoff" -lt 30 ]; then
+                backoff=$((backoff * 2))
+                [ "$backoff" -gt 30 ] && backoff=30
+            fi
+            continue
+        fi
+
+        # Controle HTTP /health toutes les ~60s (12 x 5s)
+        if [ $((tick % 12)) -eq 0 ]; then
+            local hc
+            hc=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:${PORT}/health" 2>/dev/null || echo "000")
+            if [ "$hc" = "200" ] || [ "$hc" = "503" ]; then
+                fail_health=0
+                healthy_since=$((healthy_since + 60))
+                if [ "$healthy_since" -ge 120 ]; then
+                    backoff=2
+                fi
+                # Securite : si PostgreSQL est tombe entre-temps, le relancer
+                if ! pg_isready -h 127.0.0.1 -p 5432 -d postgres >/dev/null 2>&1; then
+                    printf '[%s] [WATCHDOG] PostgreSQL arrete, relance...\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG_FILE"
+                    start_postgres >> "$LOG_FILE" 2>&1 || true
+                fi
+            else
+                fail_health=$((fail_health + 1))
+                printf '[%s] [WATCHDOG] Echec /health (%s/3, HTTP=%s)\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$fail_health" "$hc" >> "$LOG_FILE"
+                if [ "$fail_health" -ge 3 ]; then
+                    printf '[%s] [WATCHDOG] Serveur HTTP fige -> redemarrage force.\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG_FILE"
+                    stop_uvicorn_only
+                    fail_health=0
+                    healthy_since=0
+                fi
+            fi
+        fi
+    done
+    rm -f "$WATCHDOG_PID_FILE"
+}
+
 stop_uvicorn_only() {
     local pid
     pid=$(get_uvicorn_pid)
@@ -397,7 +551,10 @@ run_start() {
         exit 1
     fi
 
+    stop_watchdog_only
     stop_uvicorn_only
+    rm -f "$STOP_FLAG"
+    echo "0" > "$RESTART_COUNT_FILE"
     sleep 1
 
     enable_wakelock
@@ -410,29 +567,15 @@ run_start() {
     sync_backups_to_sdcard
     ensure_env_file
 
-    export FAB_BASE_DIR="$APP_DIR"
-    export FAB_DATA_DIR="$HOME/FABOuanes"
-    export FAB_DESKTOP=0
-    export FAB_HOST=0.0.0.0
-    export FAB_PORT="$PORT"
-    export FAB_HTTPS=0
-    export SESSION_COOKIE_SECURE=0
-    export FASTAPI_ENV=production
+    echo -e "${CYAN}Démarrage de FABOuanes (avec supervision auto-relance)...${RESET}"
 
-    echo -e "${CYAN}Démarrage de FABOuanes...${RESET}"
-
-    # Lancement direct (sans pipe tee) afin que $! soit le vrai PID d'uvicorn
-    nohup python -m uvicorn app.main:app \
-        --host 0.0.0.0 \
-        --port "$PORT" \
-        --workers 1 \
-        --timeout-keep-alive 30 \
-        --limit-concurrency 100 \
-        --no-access-log \
-        --log-level warning \
-        >> "$LOG_FILE" 2>&1 < /dev/null &
-    local server_pid=$!
-    echo "$server_pid" > "$PID_FILE"
+    local server_pid
+    server_pid=$(spawn_uvicorn_once)
+    if [ -z "$server_pid" ]; then
+        echo -e "${RED}❌ ERREUR : impossible de lancer uvicorn.${RESET}"
+        disable_wakelock
+        exit 1
+    fi
 
     local i ready=0 http_code="000"
     for i in $(seq 1 60); do
@@ -498,15 +641,22 @@ with eng.connect() as c:
     fi
 
     if [ "$detach" = "1" ]; then
-        echo -e "${GREEN}📡 Mode arrière-plan actif — vous pouvez fermer cette fenêtre.${RESET}"
+        if command -v setsid >/dev/null 2>&1; then
+            setsid nohup "$HOME/start_fab.sh" _watchdog </dev/null >> "$LOG_FILE" 2>&1 &
+        else
+            nohup "$HOME/start_fab.sh" _watchdog </dev/null >> "$LOG_FILE" 2>&1 &
+        fi
+        local wpid=$!
+        echo "$wpid" > "$WATCHDOG_PID_FILE"
+        echo -e "${GREEN}📡 Mode arrière-plan actif avec auto-relance (Watchdog PID: $wpid).${RESET}"
         echo -e "   Utilisez ${BOLD}fab logs${RESET} pour suivre les journaux ou ${BOLD}fab stop${RESET} pour arrêter."
         exit 0
     fi
 
-    # Premier plan : arrêt propre sur Ctrl+C ou SIGTERM
-    trap 'echo -e "\n${YELLOW}🛑 Arrêt demandé...${RESET}"; stop_uvicorn_only; clear_android_notification; disable_wakelock; exit 0' INT TERM
-    wait "$server_pid" 2>/dev/null || true
-    rm -f "$PID_FILE"
+    # Premier plan : arrêt propre sur Ctrl+C ou SIGTERM + auto-relance en cas de crash HTTP
+    trap 'echo -e "\n${YELLOW}🛑 Arrêt demandé...${RESET}"; touch "$STOP_FLAG"; stop_uvicorn_only; rm -f "$WATCHDOG_PID_FILE"; clear_android_notification; disable_wakelock; exit 0' INT TERM
+    echo -e "${GREEN}🛡️ Supervision active : redémarrage automatique si HTTP s'arrête.${RESET}"
+    watchdog_loop
     clear_android_notification
 }
 
@@ -515,12 +665,19 @@ run_status() {
     echo -e "${BOLD}${CYAN}📊 STATUT DU SERVEUR FABOUANES${RESET}"
     echo -e "${BOLD}${CYAN}==================================================${RESET}"
 
-    local uvi_pid
+    local uvi_pid w_pid r_count
     uvi_pid=$(get_uvicorn_pid)
+    w_pid=$(get_watchdog_pid)
+    r_count=$(cat "$RESTART_COUNT_FILE" 2>/dev/null || echo "0")
     if [ -n "$uvi_pid" ]; then
         echo -e "  • Processus Uvicorn : ${GREEN}🟢 ACTIF (PID: $uvi_pid)${RESET}"
     else
         echo -e "  • Processus Uvicorn : ${RED}🔴 ARRÊTÉ${RESET}"
+    fi
+    if [ -n "$w_pid" ]; then
+        echo -e "  • Watchdog auto-up  : ${GREEN}🟢 ACTIF (PID: $w_pid, relances: $r_count)${RESET}"
+    else
+        echo -e "  • Watchdog auto-up  : ${YELLOW}⚪ ARRÊTÉ${RESET}"
     fi
 
     if pg_isready -h 127.0.0.1 -p 5432 -d postgres >/dev/null 2>&1; then
@@ -579,8 +736,12 @@ run_doctor() {
 }
 
 case "${1:-start}" in
+    _watchdog)
+        watchdog_loop
+        ;;
     stop)
         echo -e "${YELLOW}🛑 Arrêt des services FABOuanes...${RESET}"
+        stop_watchdog_only
         stop_uvicorn_only
         pg_ctl -D "$PG_DATA" stop -m fast >/dev/null 2>&1 || true
         disable_wakelock
@@ -590,6 +751,7 @@ case "${1:-start}" in
         ;;
     restart)
         echo -e "${CYAN}🔄 Redémarrage de FABOuanes...${RESET}"
+        stop_watchdog_only
         stop_uvicorn_only
         sleep 1
         run_start 1
@@ -702,7 +864,11 @@ with eng.begin() as c:
         echo -e "3. Xiaomi (MIUI/HyperOS) : activer 'Démarrage automatique'"
         echo -e "4. Samsung (OneUI)       : ajouter à 'Applis jamais en veille'"
         echo -e "5. Oppo / Realme         : autoriser l'exécution en arrière-plan"
-        echo -e "6. Guide par marque      : https://dontkillmyapp.com"
+        echo -e "6. Android 12/13/14+ (Phantom Process Killer) :"
+        echo -e "   -> Options développeur > 'Désactiver les restrictions des processus enfants'"
+        echo -e "   -> ou via ADB depuis PC :"
+        echo -e "      adb shell \"/system/bin/device_config put activity_manager max_phantom_processes 2147483647\""
+        echo -e "7. Guide par marque      : https://dontkillmyapp.com"
         echo -e "${BOLD}${CYAN}==================================================${RESET}"
         ;;
     backup-sync)
