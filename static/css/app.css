@@ -2043,6 +2043,9 @@ body.kpi-modal-open {
 }
 
 .rpt-chart-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 22px;
   border-radius: var(--radius-lg);
   border: 1px solid var(--glass-border);
@@ -2080,6 +2083,9 @@ body.kpi-modal-open {
 }
 
 .rpt-top-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 20px;
   border-radius: var(--radius-lg);
   border: 1px solid var(--glass-border);
