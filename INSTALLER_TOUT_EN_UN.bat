@@ -1,12 +1,12 @@
 @echo off
 setlocal EnableExtensions
-title FABOuanes ERP - Installation Automatique
+title FABOuanes - Installation Automatique
 color 0B
 set "FAB_SETUP_DIR=%~dp0"
 set "FAB_SELF=%~f0"
 
 echo.
-echo  FABOuanes ERP - Installation automatique en cours...
+echo  FABOuanes - Installation automatique en cours...
 echo  (Python, PostgreSQL, application, raccourci Bureau et lancement)
 echo.
 
@@ -21,7 +21,7 @@ exit /b %EXIT_CODE%
 
 #__PS_START__
 # ==============================================================================
-# FABOuanes ERP - Installateur autonome Windows 10/11 (sans prerequis)
+# FABOuanes - Installateur autonome Windows 10/11 (sans prerequis)
 #
 # USAGE DIRECT (PowerShell) :
 #   irm https://raw.githubusercontent.com/ouanesfab-alt/FABouanes/main/setup_windows.ps1 | iex
@@ -479,7 +479,7 @@ function New-AppShortcuts {
     $shell = New-Object -ComObject WScript.Shell
     foreach ($folder in @($desktop, $programs)) {
         if (-not (Test-Path $folder)) { continue }
-        $lnkPath = Join-Path $folder "FABOuanes ERP.lnk"
+        $lnkPath = Join-Path $folder "FABOuanes.lnk"
         $shortcut = $shell.CreateShortcut($lnkPath)
         $shortcut.TargetPath = $targetBat
         $shortcut.WorkingDirectory = $AppDir
@@ -487,10 +487,10 @@ function New-AppShortcuts {
             $shortcut.IconLocation = $iconPath
         }
         $shortcut.WindowStyle = 7
-        $shortcut.Description = "FABOuanes ERP"
+        $shortcut.Description = "FABOuanes"
         $shortcut.Save()
     }
-    Write-Ok "Raccourci 'FABOuanes ERP' cree sur le Bureau et dans le Menu Demarrer."
+    Write-Ok "Raccourci 'FABOuanes' cree sur le Bureau et dans le Menu Demarrer."
 }
 
 # ==============================================================================
@@ -498,7 +498,7 @@ function New-AppShortcuts {
 # ==============================================================================
 Write-Host ""
 Write-Host "=============================================================" -ForegroundColor Cyan
-Write-Host "   FABOUANES ERP - INSTALLATION AUTOMATIQUE WINDOWS 10/11" -ForegroundColor White
+Write-Host "   FABOUANES - INSTALLATION AUTOMATIQUE WINDOWS 10/11" -ForegroundColor White
 Write-Host "=============================================================" -ForegroundColor Cyan
 Write-Host "   Dossier d'installation : $AppDir" -ForegroundColor Gray
 
@@ -527,7 +527,7 @@ Write-Host "=============================================================" -Fore
 Write-Host "   INSTALLATION TERMINEE !" -ForegroundColor Green
 Write-Host "=============================================================" -ForegroundColor Green
 Write-Host "   Dossier   : $AppDir"
-Write-Host "   Raccourci : Bureau -> 'FABOuanes ERP'"
+Write-Host "   Raccourci : Bureau -> 'FABOuanes'"
 if ($envInfo.Pin) {
     Write-Host ""
     Write-Host "   IDENTIFIANTS INITIAUX :" -ForegroundColor Yellow
