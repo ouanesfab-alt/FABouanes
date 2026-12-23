@@ -72,16 +72,6 @@ def generate_invoice_pdf(doc: dict[str, Any], printed_by: str) -> BytesIO | None
         spaceAfter=0,
         alignment=TA_LEFT,
     )
-    subtitle_style = ParagraphStyle(
-        "print_subtitle",
-        parent=styles["Normal"],
-        fontName=pdf_font_regular,
-        fontSize=8.5,
-        leading=10.0,
-        textColor=text_muted,
-        spaceAfter=0,
-        alignment=TA_LEFT,
-    )
 
     # Key/Value for Invoice Box
     invoice_label_style = ParagraphStyle(
@@ -268,8 +258,6 @@ def generate_invoice_pdf(doc: dict[str, Any], printed_by: str) -> BytesIO | None
 
     # Inner title banner with left accent border
     title_sub_rows = [[Paragraph(_xml_esc(str(doc.get("title", "")).upper()), invoice_title_style)]]
-    if doc.get("subtitle"):
-        title_sub_rows.append([Paragraph(_xml_esc(str(doc.get("subtitle", ""))), subtitle_style)])
 
     title_wrap_table = Table(title_sub_rows, colWidths=[6.0 * cm])
     title_wrap_table.setStyle(
@@ -740,8 +728,7 @@ def _generate_invoice_pdf_model(doc: dict[str, Any], printed_by: str) -> BytesIO
     story.append(items_table)
     story.append(Spacer(1, 0.55 * cm))
 
-    obs_lines = [str(doc.get("subtitle") or "").strip(), str(doc.get("notes") or "Merci pour votre confiance.").strip()]
-    obs_text = "<br/>".join(line for line in obs_lines if line)
+    obs_text = str(doc.get("notes") or "Merci pour votre confiance.").strip()
     observations = Table(
         [
             [Paragraph("Observations", label_style)],
