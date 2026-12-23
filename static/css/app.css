@@ -3308,7 +3308,7 @@ textarea {
 .excel-table-wrap {
   position: relative;
   width: 100%;
-  max-height: max(680px, calc(100vh - 180px));
+  max-height: clamp(260px, calc(100dvh - 230px), 78vh);
   overflow-x: auto;
   overflow-y: auto;
   overscroll-behavior-y: auto;
@@ -4684,14 +4684,15 @@ body.print-route .alert {
 }
 
 body.desktop-app {
-  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 
 body.desktop-app .app-content {
-  height: calc(100vh - var(--nav-h));
+  height: calc(100dvh - var(--nav-h));
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding-bottom: 48px;
 }
 
 html[data-nav="vertical"] body.desktop-app .app-content {
@@ -5150,7 +5151,7 @@ body:not(.print-route) .dash-panel:hover {
   .transactions-table-wrap,
   .catalog-table-wrap,
   .production-table-wrap {
-    max-height: max(680px, calc(100vh - 170px));
+    max-height: clamp(260px, calc(100dvh - 230px), 78vh);
   }
 
   html[data-nav="vertical"] body:not(.auth-page):not(.print-route) {
