@@ -2,28 +2,26 @@
 {% block content %}
 <style nonce="{{ csp_nonce }}">
   .contacts-page{display:flex;flex-direction:column;gap:16px;}
-  .contacts-actions{display:flex;gap:10px;flex-wrap:wrap;}
-  .contacts-summary{color:var(--muted);font-size:.92rem;}
+  .contacts-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+  .contacts-summary{color:var(--muted);font-size:.88rem;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
   .contacts-table-card{padding:18px;}
   .contacts-filter-row{align-items:stretch;}
   .contacts-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;}
   .contacts-table{margin:0 auto;width:100%;}
-  .contacts-table .col-name{width:34%;min-width:210px;}
+  .contacts-table .col-name{width:34%;min-width:220px;}
   .contacts-table .col-phone{width:16%;white-space:nowrap;}
-  .contacts-table .col-type{width:12%;white-space:nowrap;}
+  .contacts-table .col-type{width:11%;white-space:nowrap;}
   .contacts-table .col-money{width:1%;white-space:nowrap;text-align:right;}
   .contacts-table .col-balance{width:1%;white-space:nowrap;text-align:right;}
   .contacts-table .col-actions{width:1%;white-space:nowrap;text-align:right;}
-  .contacts-link{display:inline-block;max-width:32ch;color:var(--text);font-weight:700;line-height:1.35;text-decoration:none;white-space:normal;overflow-wrap:anywhere;word-break:break-word;}
-  .contacts-link:hover{color:var(--text);text-decoration:underline;}
+  .contacts-link{display:inline-block;max-width:30ch;color:var(--text);font-weight:700;line-height:1.3;text-decoration:none;white-space:normal;overflow-wrap:anywhere;word-break:break-word;}
+  .contacts-link:hover{color:var(--accent);text-decoration:underline;}
   @media(max-width:991px){
     .contacts-actions{width:100%;}
-    .contacts-actions > *{flex:1 1 220px;}
   }
   @media(max-width:767px){
     .contacts-table-card{padding:14px;}
-    .contacts-actions{flex-direction:column;}
-    .contacts-actions > *{width:100%;flex:1 1 auto;}
+    .contacts-actions{flex-direction:column;align-items:stretch;}
     .contacts-filter-row > *{width:100%;}
     .contacts-table .col-name{min-width:170px;}
   }
@@ -31,18 +29,26 @@
 
 <div class="contacts-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1">Contacts</h2>
-      <p class="contacts-summary mb-0">{{ pagination.total }} contact(s) visibles.</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon blue"><i class="bi bi-people-fill"></i></span>
+      <div>
+        <h2 class="section-title mb-1">Contacts</h2>
+        <p class="contacts-summary mb-0">
+          <span class="list-count-pill">{{ pagination.total }} contact(s)</span>
+          <span>Clients & fournisseurs enregistrés</span>
+        </p>
+      </div>
     </div>
     <div class="contacts-actions">
-      <a href="{{ url_for('new_contact') }}" class="btn btn-warning">
-        <i class="bi bi-plus-lg me-1"></i>Ajouter un contact
+      <div class="list-tabs" role="tablist" aria-label="Filtrer par type">
+        <a href="{{ url_for('contacts', type='all') }}" class="list-tab js-filter-tab {{ 'active' if filter_type=='all' else '' }}">Tous</a>
+        <a href="{{ url_for('contacts', type='client') }}" class="list-tab js-filter-tab {{ 'active' if filter_type=='client' else '' }}"><i class="bi bi-person"></i>Clients</a>
+        <a href="{{ url_for('contacts', type='supplier') }}" class="list-tab js-filter-tab {{ 'active' if filter_type=='supplier' else '' }}"><i class="bi bi-truck"></i>Fournis.</a>
+      </div>
+      <a href="{{ url_for('import_clients_excel') }}" class="btn btn-page-action-secondary"><i class="bi bi-file-earmark-excel me-1 text-success"></i>Import Excel</a>
+      <a href="{{ url_for('new_contact') }}" class="btn btn-primary">
+        <i class="bi bi-plus-lg me-1"></i>Ajouter
       </a>
-      <a href="{{ url_for('contacts', type='all') }}" class="btn js-filter-tab {{ 'btn-dark' if filter_type=='all' else 'btn-outline-secondary' }}">Tous</a>
-      <a href="{{ url_for('contacts', type='client') }}" class="btn js-filter-tab {{ 'btn-dark' if filter_type=='client' else 'btn-outline-secondary' }}">Clients</a>
-      <a href="{{ url_for('contacts', type='supplier') }}" class="btn js-filter-tab {{ 'btn-dark' if filter_type=='supplier' else 'btn-outline-secondary' }}">Fournis.</a>
-      <a href="{{ url_for('import_clients_excel') }}" class="btn btn-outline-secondary"><i class="bi bi-file-earmark-excel me-1"></i>Import Excel</a>
     </div>
   </div>
 
@@ -50,7 +56,10 @@
     <form method="get" class="row g-2 mb-3 contacts-filter-row">
       <input type="hidden" name="type" value="{{ filter_type }}">
       <div class="col-md-6">
-        <input type="text" name="name" value="{{ filter_name }}" class="form-control" placeholder="Nom, téléphone...">
+        <div class="list-search-wrap">
+          <i class="bi bi-search list-search-icon"></i>
+          <input type="text" name="name" value="{{ filter_name }}" class="form-control" placeholder="Rechercher par nom ou téléphone...">
+        </div>
       </div>
       <div class="col-md-3">
         <select name="page_size" class="form-select">
@@ -72,7 +81,7 @@
             <th class="col-name">Nom</th>
             <th class="col-phone hide-mobile">Téléphone</th>
             <th class="col-type hide-mobile">Type</th>
-            <th class="col-money hide-mobile">Total ventes / achats</th>
+            <th class="col-money hide-mobile">Ventes / Achats</th>
             <th class="col-money hide-mobile">Versements</th>
             <th class="col-balance">Solde</th>
             <th class="col-actions">Actions</th>
@@ -80,49 +89,74 @@
         </thead>
         <tbody>
           {% for row in contacts %}
+          {% set is_client = row.contact_type == 'Client' %}
+          {% set detail_url = url_for('client_detail', client_id=row.id) if is_client else url_for('supplier_detail', supplier_id=row.id) %}
           <tr class="context-target"
-              data-edit-url="{{ url_for('edit_client', client_id=row.id) if row.contact_type == 'Client' else url_for('edit_supplier', supplier_id=row.id) }}"
-              data-delete-url="{{ url_for('delete_client', client_id=row.id) if row.contact_type == 'Client' else url_for('delete_supplier', supplier_id=row.id) }}"
-              data-print-url="{{ url_for('print_client_history', client_id=row.id) if row.contact_type == 'Client' else '' }}"
+              data-edit-url="{{ url_for('edit_client', client_id=row.id) if is_client else url_for('edit_supplier', supplier_id=row.id) }}"
+              data-delete-url="{{ url_for('delete_client', client_id=row.id) if is_client else url_for('delete_supplier', supplier_id=row.id) }}"
+              data-print-url="{{ url_for('print_client_history', client_id=row.id) if is_client else '' }}"
               data-delete-label="{{ row.name }}"
               data-label="{{ row.name }}">
             <td class="col-name">
-              <a class="contacts-link" href="{{ url_for('client_detail', client_id=row.id) if row.contact_type == 'Client' else url_for('supplier_detail', supplier_id=row.id) }}">
-                {{ row.name }}
-              </a>
-              <div class="d-md-none text-muted" style="font-size:.78rem;">{{ row.phone or '' }}</div>
+              <div class="list-entity-cell">
+                <span class="list-avatar {{ 'client' if is_client else 'supplier' }}" aria-hidden="true">{{ (row.name or '?')[:2] }}</span>
+                <div class="min-w-0">
+                  <a class="contacts-link" href="{{ detail_url }}">{{ row.name }}</a>
+                  <div class="d-md-none text-muted" style="font-size:.76rem;">
+                    {{ row.contact_type }}{% if row.phone %} · {{ row.phone }}{% endif %}
+                  </div>
+                </div>
+              </div>
             </td>
-            <td class="col-phone hide-mobile text-muted">{{ row.phone or '-' }}</td>
-            <td class="col-type hide-mobile text-muted">{{ row.contact_type }}</td>
-            <td class="col-money hide-mobile fw-semibold">{{ row.total_amount|money }}</td>
-            <td class="col-money hide-mobile">
-              {% if row.contact_type == 'Client' %}
-                {{ row.total_paid|money }}
+            <td class="col-phone hide-mobile">
+              {% if row.phone %}
+                <a class="list-phone-link" href="tel:{{ row.phone }}"><i class="bi bi-telephone me-1"></i>{{ row.phone }}</a>
               {% else %}
-                <span class="text-muted">-</span>
+                <span class="text-muted">—</span>
               {% endif %}
             </td>
-            <td class="col-balance fw-semibold">
-              {% if row.contact_type == 'Client' and row.current_balance > 0 %}
-                <span class="text-danger fw-bold">{{ row.current_balance|money }}</span>
-              {% elif row.contact_type == 'Fournisseur' %}
-                <span class="text-muted">-</span>
+            <td class="col-type hide-mobile">
+              <span class="list-pill {{ 'blue' if is_client else 'amber' }}">{{ row.contact_type }}</span>
+            </td>
+            <td class="col-money hide-mobile fw-semibold list-num">{{ row.total_amount|money }}</td>
+            <td class="col-money hide-mobile list-num">
+              {% if is_client %}
+                {{ row.total_paid|money }}
               {% else %}
-                <span class="text-success fw-bold">OK</span>
+                <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+            <td class="col-balance list-num">
+              {% if is_client and row.current_balance > 0 %}
+                <span class="list-pill red">{{ row.current_balance|money }}</span>
+              {% elif not is_client %}
+                <span class="text-muted">—</span>
+              {% else %}
+                <span class="list-pill emerald">Soldé</span>
               {% endif %}
             </td>
             <td class="col-actions text-nowrap">
-              {% if row.contact_type == 'Client' %}
-              <a href="{{ url_for('print_client_history', client_id=row.id) }}" class="btn btn-sm btn-outline-primary js-context-invoice" title="Imprimer l'historique client" target="_blank" rel="noopener noreferrer">
-                <i class="bi bi-printer"></i>
-              </a>
-              {% else %}
-              <span class="text-muted">-</span>
-              {% endif %}
+              <div class="list-row-actions">
+                <a href="{{ detail_url }}" class="list-action-btn" title="Consulter la fiche"><i class="bi bi-eye"></i></a>
+                {% if is_client %}
+                <a href="{{ url_for('print_client_history', client_id=row.id) }}" class="list-action-btn primary js-context-invoice" title="Imprimer l'historique client" target="_blank" rel="noopener noreferrer">
+                  <i class="bi bi-printer"></i>
+                </a>
+                {% endif %}
+              </div>
             </td>
           </tr>
           {% else %}
-          <tr><td colspan="7" class="text-muted text-center py-4">Aucun contact.</td></tr>
+          <tr>
+            <td colspan="7">
+              <div class="list-empty">
+                <span class="list-empty-icon"><i class="bi bi-people"></i></span>
+                <strong class="text-body">Aucun contact trouvé</strong>
+                <span class="small">Essayez un autre filtre ou ajoutez un nouveau contact.</span>
+                <a href="{{ url_for('new_contact') }}" class="btn btn-sm btn-primary mt-2"><i class="bi bi-plus-lg me-1"></i>Ajouter un contact</a>
+              </div>
+            </td>
+          </tr>
           {% endfor %}
         </tbody>
       </table>
@@ -138,46 +172,40 @@
   async function loadContacts(url, pushHistory = true) {
     const tableContainer = document.querySelector('.contacts-table-wrap');
     if (tableContainer) {
-      tableContainer.style.opacity = '0.6';
-      tableContainer.style.transition = 'opacity 0.15s ease';
+      tableContainer.style.opacity = '0.55';
+      tableContainer.style.transition = 'opacity 0.14s ease';
     }
 
     try {
       const response = await fetch(url);
       if (!response.ok) throw new Error();
       const html = await response.text();
-      
+
       const parser = new DOMParser();
       const doc = parser.parseFromString(html, 'text/html');
-      
+
       const currentCard = document.querySelector('.contacts-table-card');
       const newCard = doc.querySelector('.contacts-table-card');
       if (currentCard && newCard) {
         currentCard.innerHTML = newCard.innerHTML;
         document.dispatchEvent(new CustomEvent('fab:panel-open', { detail: { panel: currentCard } }));
       }
-      
+
       const currentSummary = document.querySelector('.contacts-summary');
       const newSummary = doc.querySelector('.contacts-summary');
       if (currentSummary && newSummary) {
         currentSummary.innerHTML = newSummary.innerHTML;
       }
-      
+
       const currentUrlObj = new URL(url, window.location.origin);
       const currentType = currentUrlObj.searchParams.get('type') || 'all';
-      
+
       document.querySelectorAll('.js-filter-tab').forEach(tab => {
         const tabUrl = new URL(tab.getAttribute('href'), window.location.origin);
         const tabType = tabUrl.searchParams.get('type') || 'all';
-        if (tabType === currentType) {
-          tab.className = tab.className.replace('btn-outline-secondary', 'btn-dark');
-          if (!tab.classList.contains('btn-dark')) tab.classList.add('btn-dark');
-        } else {
-          tab.className = tab.className.replace('btn-dark', 'btn-outline-secondary');
-          if (!tab.classList.contains('btn-outline-secondary')) tab.classList.add('btn-outline-secondary');
-        }
+        tab.classList.toggle('active', tabType === currentType);
       });
-      
+
       if (pushHistory) {
         history.pushState(null, '', url);
       }
@@ -201,15 +229,24 @@
 
   // Intercept click on tabs, pagination, and reset filters
   document.addEventListener('click', function(e) {
+    if (!window.location.pathname.startsWith('/contacts')) return;
     const tab = e.target.closest('.js-filter-tab');
-    if (tab && window.location.pathname.startsWith('/contacts')) {
+    if (tab) {
       e.preventDefault();
-      loadContacts(tab.getAttribute('href'));
+      const tabUrl = new URL(tab.getAttribute('href'), window.location.origin);
+      const form = document.querySelector('.contacts-filter-row');
+      if (form) {
+        const formData = new FormData(form);
+        for (const [key, value] of formData.entries()) {
+          if (value && key !== 'type') tabUrl.searchParams.set(key, value);
+        }
+      }
+      loadContacts(tabUrl.toString());
       return;
     }
 
     const pageLink = e.target.closest('.contacts-table-card .pagination-container a, .contacts-table-card [role="navigation"] a, .contacts-table-card .btn-group a');
-    if (pageLink && !pageLink.classList.contains('disabled') && window.location.pathname.startsWith('/contacts')) {
+    if (pageLink && !pageLink.classList.contains('disabled')) {
       const href = pageLink.getAttribute('href');
       if (href && href !== '#') {
         e.preventDefault();
@@ -219,7 +256,7 @@
     }
 
     const resetLink = e.target.closest('.contacts-table-card a[aria-label="Réinitialiser les filtres"]');
-    if (resetLink && window.location.pathname.startsWith('/contacts')) {
+    if (resetLink) {
       e.preventDefault();
       loadContacts(resetLink.getAttribute('href'));
     }
@@ -232,7 +269,7 @@
       e.preventDefault();
       const url = new URL(form.action || window.location.href, window.location.origin);
       const formData = new FormData(form);
-      
+
       url.search = '';
       for (const [key, value] of formData.entries()) {
         if (value) {

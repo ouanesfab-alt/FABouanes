@@ -2,34 +2,31 @@
 {% block content %}
 <style nonce="{{ csp_nonce }}">
   .catalog-page{display:flex;flex-direction:column;gap:16px;}
-  .catalog-actions{display:flex;gap:10px;flex-wrap:wrap;}
-  .catalog-summary{color:var(--muted);font-size:.92rem;}
+  .catalog-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+  .catalog-summary{color:var(--muted);font-size:.88rem;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
   .catalog-filter-row{align-items:stretch;}
   .catalog-table-card{padding:18px;}
   .catalog-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;}
-  .catalog-table-wrap .table-shell{max-width:1140px;margin:0 auto;width:100%;}
+  .catalog-table-wrap .table-shell{width:100%;}
   .catalog-table-wrap .table-search{justify-content:flex-start;}
   .catalog-table-wrap .table-search input{max-width:320px;}
-  .catalog-table-wrap .table-scroll{width:100%;margin:0 auto;}
-  .catalog-table{margin:0 auto;}
-  .catalog-table th,.catalog-table td{vertical-align:top;}
-  .catalog-table .col-type{width:16%;min-width:140px;}
-  .catalog-table .col-name{width:34%;min-width:220px;}
-  .catalog-table .col-unit{width:10%;white-space:nowrap;}
+  .catalog-table-wrap .table-scroll{width:100%;}
+  .catalog-table{width:100%;}
+  .catalog-table th,.catalog-table td{vertical-align:middle;}
+  .catalog-table .col-type{width:15%;min-width:140px;}
+  .catalog-table .col-name{width:32%;min-width:220px;}
+  .catalog-table .col-unit{width:8%;white-space:nowrap;}
   .catalog-table .col-stock{width:1%;text-align:right;white-space:nowrap;}
   .catalog-table .col-money{width:1%;text-align:right;white-space:nowrap;}
-  .catalog-table .product-name,.catalog-table .product-type{display:inline-block;color:var(--text);line-height:1.35;
-    white-space:normal;overflow-wrap:anywhere;word-break:break-word;}
-  .catalog-table .product-name{font-weight:700;max-width:30ch;}
-  .catalog-table .product-type{color:var(--muted);max-width:18ch;}
+  .catalog-table .col-actions{width:1%;text-align:right;white-space:nowrap;}
+  .catalog-table .product-name{display:inline-block;color:var(--text);font-weight:700;line-height:1.3;max-width:30ch;white-space:normal;overflow-wrap:anywhere;word-break:break-word;text-decoration:none;}
+  .catalog-table .product-name:hover{color:var(--accent);text-decoration:underline;}
   @media(max-width:991px){
     .catalog-actions{width:100%;}
-    .catalog-actions > *{flex:1 1 240px;}
   }
   @media(max-width:767px){
     .catalog-table-card{padding:14px;}
-    .catalog-actions{flex-direction:column;}
-    .catalog-actions > *{width:100%;flex:1 1 auto;}
+    .catalog-actions{flex-direction:column;align-items:stretch;}
     .catalog-table-wrap .table-search input{max-width:none;width:100%;}
     .catalog-table .col-name{min-width:180px;}
     .catalog-table .col-type{min-width:130px;}
@@ -38,19 +35,33 @@
 
 <div class="catalog-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1">Catalogue</h2>
-      <p class="catalog-summary mb-0">{{ pagination.total }} produit(s) enregistré(s).</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon emerald"><i class="bi bi-box-seam-fill"></i></span>
+      <div>
+        <h2 class="section-title mb-1">Catalogue</h2>
+        <p class="catalog-summary mb-0">
+          <span class="list-count-pill">{{ pagination.total }} produit(s)</span>
+          <span>Matières premières & produits finaux</span>
+        </p>
+      </div>
     </div>
     <div class="catalog-actions">
-      <a href="{{ url_for('new_catalog_item') }}" class="btn btn-primary"><i class="bi bi-plus-lg me-2"></i>Ajouter un produit</a>
+      <div class="list-tabs" role="tablist" aria-label="Filtrer par catégorie">
+        <a href="{{ url_for('catalog', kind='all') }}" class="list-tab js-catalog-tab {{ 'active' if catalog_filters.kind == 'all' else '' }}">Tous</a>
+        <a href="{{ url_for('catalog', kind='raw') }}" class="list-tab js-catalog-tab {{ 'active' if catalog_filters.kind == 'raw' else '' }}"><i class="bi bi-layers"></i>Matières 1ʳᵉˢ</a>
+        <a href="{{ url_for('catalog', kind='finished') }}" class="list-tab js-catalog-tab {{ 'active' if catalog_filters.kind == 'finished' else '' }}"><i class="bi bi-box-seam"></i>Produits finaux</a>
+      </div>
+      <a href="{{ url_for('new_catalog_item') }}" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>Ajouter</a>
     </div>
   </div>
 
   <div class="card catalog-table-card">
     <form method="get" class="row g-2 mb-3 catalog-filter-row">
-      <div class="col-md-4">
-        <input type="text" name="q" value="{{ catalog_filters.q }}" class="form-control" placeholder="Nom, type ou unité..." id="catalogSearchInput">
+      <div class="col-md-5">
+        <div class="list-search-wrap">
+          <i class="bi bi-search list-search-icon"></i>
+          <input type="text" name="q" value="{{ catalog_filters.q }}" class="form-control" placeholder="Rechercher par nom, type ou unité..." id="catalogSearchInput">
+        </div>
       </div>
       <div class="col-md-3">
         <select name="kind" class="form-select">
@@ -66,64 +77,90 @@
           {% endfor %}
         </select>
       </div>
-      <div class="col-md-3 d-flex gap-2">
+      <div class="col-md-2 d-flex gap-2">
         <button class="btn btn-primary w-100"><i class="bi bi-funnel me-1"></i>Filtrer</button>
         <a href="{{ url_for('catalog') }}" class="btn btn-page-action-secondary" aria-label="Réinitialiser les filtres" title="Réinitialiser"><i class="bi bi-x-lg"></i></a>
       </div>
     </form>
     <div class="table-responsive catalog-table-wrap">
-      <table class="table js-datagrid align-middle catalog-table">
+      <table class="table table-hover js-datagrid align-middle catalog-table">
         <thead>
           <tr>
+            <th class="col-name">Produit</th>
             <th class="col-type hide-mobile">Type</th>
-            <th class="col-name">Nom</th>
             <th class="col-unit hide-mobile">Unité</th>
             <th class="col-stock">Stock</th>
-            <th class="col-money hide-mobile text-end" style="width: 1%; white-space: nowrap;">Autonomie</th>
+            <th class="col-money hide-mobile text-end">Autonomie</th>
             <th class="col-money hide-mobile">Coût</th>
             <th class="col-money">Prix de vente</th>
+            <th class="col-actions">Actions</th>
           </tr>
         </thead>
         <tbody>
           {% for i in all_products %}
+          {% set is_raw = i.kind == 'Matière première' %}
+          {% set edit_url = url_for('edit_raw_material', material_id=i.id) if is_raw else url_for('edit_product', product_id=i.id) %}
           <tr class="context-target"
-              data-delete-label="{{ 'cette matière première' if i.kind == 'Matière première' else 'ce produit' }}"
-              data-edit-url="{{ url_for('edit_raw_material', material_id=i.id) if i.kind == 'Matière première' else url_for('edit_product', product_id=i.id) }}"
-              data-delete-url="{{ url_for('delete_raw_material', material_id=i.id) if i.kind == 'Matière première' else url_for('delete_product', product_id=i.id) }}"
+              data-delete-label="{{ 'cette matière première' if is_raw else 'ce produit' }}"
+              data-edit-url="{{ edit_url }}"
+              data-delete-url="{{ url_for('delete_raw_material', material_id=i.id) if is_raw else url_for('delete_product', product_id=i.id) }}"
               data-label="{{ i.name }}">
-            <td class="cell-text col-type hide-mobile"><span class="product-type">{{ i.kind }}</span></td>
             <td class="cell-text col-name">
-              <span class="product-name">{{ i.name }}</span>
-              <div class="d-md-none text-muted" style="font-size:0.75rem;">{{ i.kind }}</div>
+              <div class="list-entity-cell">
+                <span class="list-avatar {{ 'raw' if is_raw else 'finished' }}" aria-hidden="true">
+                  <i class="bi {{ 'bi-layers' if is_raw else 'bi-box-seam' }}"></i>
+                </span>
+                <div class="min-w-0">
+                  <a href="{{ edit_url }}" class="product-name">{{ i.name }}</a>
+                  <div class="d-md-none text-muted" style="font-size:0.75rem;">{{ i.kind }} · {{ i.unit }}</div>
+                </div>
+              </div>
             </td>
-            <td class="cell-text col-unit hide-mobile">{{ i.unit }}</td>
-            <td class="cell-num col-stock">
-              {{ "%.2f"|format(i.stock_qty|float) }}
+            <td class="cell-text col-type hide-mobile">
+              <span class="list-pill {{ 'amber' if is_raw else 'emerald' }}">{{ i.kind }}</span>
+            </td>
+            <td class="cell-text col-unit hide-mobile text-muted">{{ i.unit }}</td>
+            <td class="cell-num col-stock list-num">
+              <span class="fw-bold {{ 'text-danger' if i.is_low else '' }}">{{ "%.2f"|format(i.stock_qty|float) }}</span>
               <span class="d-md-none text-muted small">{{ i.unit }}</span>
               {% if i.is_low %}
-                <span class="badge bg-danger ms-1" style="font-size: 0.7rem; padding: 2px 4px;" title="Alerte stock bas !">Alerte</span>
+                <span class="list-pill red ms-1" title="Alerte stock bas !">Alerte</span>
               {% elif i.autonomy_status == 'WARNING' %}
-                <span class="badge bg-warning text-dark ms-1" style="font-size: 0.7rem; padding: 2px 4px;" title="Stock critique (< 14 jours)">Prév.</span>
+                <span class="list-pill amber ms-1" title="Stock critique (< 14 jours)">Prév.</span>
               {% endif %}
             </td>
-            <td class="cell-num col-autonomy hide-mobile text-end">
+            <td class="cell-num col-autonomy hide-mobile text-end list-num">
               {% if i.days_left is not none %}
                 {% if i.days_left <= 7 %}
-                  <span class="text-danger fw-semibold" title="Rupture imminente !"><i class="bi bi-exclamation-triangle-fill me-1"></i>{{ i.days_left }} j</span>
+                  <span class="list-pill red" title="Rupture imminente !"><i class="bi bi-exclamation-triangle-fill"></i>{{ i.days_left }} j</span>
                 {% elif i.days_left <= 14 %}
-                  <span class="text-warning fw-semibold" title="Rupture à court terme"><i class="bi bi-exclamation-circle-fill me-1"></i>{{ i.days_left }} j</span>
+                  <span class="list-pill amber" title="Rupture à court terme"><i class="bi bi-exclamation-circle-fill"></i>{{ i.days_left }} j</span>
                 {% else %}
-                  <span class="text-success" title="Stock confortable"><i class="bi bi-check-circle-fill me-1"></i>{{ i.days_left }} j</span>
+                  <span class="list-pill emerald" title="Stock confortable"><i class="bi bi-check-circle-fill"></i>{{ i.days_left }} j</span>
                 {% endif %}
               {% else %}
                 <span class="text-muted" title="Aucune consommation récente">—</span>
               {% endif %}
             </td>
-            <td class="cell-num col-money hide-mobile">{{ i.avg_cost|money }}</td>
-            <td class="cell-num col-money">{{ i.sale_price|money }}</td>
+            <td class="cell-num col-money hide-mobile list-num text-muted">{{ i.avg_cost|money }}</td>
+            <td class="cell-num col-money list-num fw-bold">{{ i.sale_price|money }}</td>
+            <td class="col-actions text-nowrap">
+              <div class="list-row-actions">
+                <a href="{{ edit_url }}" class="list-action-btn" title="Modifier"><i class="bi bi-pencil"></i></a>
+              </div>
+            </td>
           </tr>
           {% else %}
-          <tr><td colspan="7" class="text-muted text-center py-4">Aucun produit enregistré.</td></tr>
+          <tr>
+            <td colspan="8">
+              <div class="list-empty">
+                <span class="list-empty-icon"><i class="bi bi-box-seam"></i></span>
+                <strong class="text-body">Aucun produit enregistré</strong>
+                <span class="small">Modifiez votre filtre ou ajoutez un nouveau produit au catalogue.</span>
+                <a href="{{ url_for('new_catalog_item') }}" class="btn btn-sm btn-primary mt-2"><i class="bi bi-plus-lg me-1"></i>Ajouter un produit</a>
+              </div>
+            </td>
+          </tr>
           {% endfor %}
         </tbody>
       </table>
@@ -139,31 +176,39 @@
   async function loadCatalog(url, pushHistory = true) {
     const tableContainer = document.querySelector('.catalog-table-wrap');
     if (tableContainer) {
-      tableContainer.style.opacity = '0.6';
-      tableContainer.style.transition = 'opacity 0.15s ease';
+      tableContainer.style.opacity = '0.55';
+      tableContainer.style.transition = 'opacity 0.14s ease';
     }
 
     try {
       const response = await fetch(url);
       if (!response.ok) throw new Error();
       const html = await response.text();
-      
+
       const parser = new DOMParser();
       const doc = parser.parseFromString(html, 'text/html');
-      
+
       const currentCard = document.querySelector('.catalog-table-card');
       const newCard = doc.querySelector('.catalog-table-card');
       if (currentCard && newCard) {
         currentCard.innerHTML = newCard.innerHTML;
         document.dispatchEvent(new CustomEvent('fab:panel-open', { detail: { panel: currentCard } }));
       }
-      
+
       const currentSummary = document.querySelector('.catalog-summary');
       const newSummary = doc.querySelector('.catalog-summary');
       if (currentSummary && newSummary) {
         currentSummary.innerHTML = newSummary.innerHTML;
       }
-      
+
+      const currentUrlObj = new URL(url, window.location.origin);
+      const currentKind = currentUrlObj.searchParams.get('kind') || 'all';
+      document.querySelectorAll('.js-catalog-tab').forEach(tab => {
+        const tabUrl = new URL(tab.getAttribute('href'), window.location.origin);
+        const tabKind = tabUrl.searchParams.get('kind') || 'all';
+        tab.classList.toggle('active', tabKind === currentKind);
+      });
+
       if (pushHistory) {
         history.pushState(null, '', url);
       }
@@ -185,10 +230,26 @@
     }
   });
 
-  // Intercept click on pagination, and reset filters
+  // Intercept click on tabs, pagination, and reset filters
   document.addEventListener('click', function(e) {
+    if (!window.location.pathname.startsWith('/catalog')) return;
+    const tab = e.target.closest('.js-catalog-tab');
+    if (tab) {
+      e.preventDefault();
+      const tabUrl = new URL(tab.getAttribute('href'), window.location.origin);
+      const form = document.querySelector('.catalog-filter-row');
+      if (form) {
+        const formData = new FormData(form);
+        for (const [key, value] of formData.entries()) {
+          if (value && key !== 'kind') tabUrl.searchParams.set(key, value);
+        }
+      }
+      loadCatalog(tabUrl.toString());
+      return;
+    }
+
     const pageLink = e.target.closest('.catalog-table-card .pagination-container a, .catalog-table-card [role="navigation"] a, .catalog-table-card .btn-group a');
-    if (pageLink && !pageLink.classList.contains('disabled') && window.location.pathname.startsWith('/catalog')) {
+    if (pageLink && !pageLink.classList.contains('disabled')) {
       const href = pageLink.getAttribute('href');
       if (href && href !== '#') {
         e.preventDefault();
@@ -198,7 +259,7 @@
     }
 
     const resetLink = e.target.closest('.catalog-table-card a[aria-label="Réinitialiser les filtres"]');
-    if (resetLink && window.location.pathname.startsWith('/catalog')) {
+    if (resetLink) {
       e.preventDefault();
       loadCatalog(resetLink.getAttribute('href'));
     }
@@ -211,7 +272,7 @@
       e.preventDefault();
       const url = new URL(form.action || window.location.href, window.location.origin);
       const formData = new FormData(form);
-      
+
       url.search = '';
       for (const [key, value] of formData.entries()) {
         if (value) {

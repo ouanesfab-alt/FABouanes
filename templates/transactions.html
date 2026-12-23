@@ -48,20 +48,26 @@
 
 <div class="transactions-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1">Opérations</h2>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon indigo"><i class="bi bi-arrow-left-right"></i></span>
+      <div>
+        <h2 class="section-title mb-1">Opérations</h2>
+        <p class="text-muted mb-0" style="font-size:.88rem;">
+          {% if pagination %}<span class="list-count-pill me-1">{{ pagination.total }} opération(s)</span>{% endif %}
+          Achats, ventes & versements
+        </p>
+      </div>
     </div>
-    <div class="transactions-actions">
-      <a href="{{ url_for('new_operation') }}" class="btn btn-success">
-        <i class="bi bi-plus-lg me-1"></i>Ajouter une opération
-      </a>
-      <a href="{{ url_for('operations', type='all') }}" class="btn js-filter-tab {{ 'btn-dark' if filter_type=='all' else 'btn-outline-secondary' }}">Toutes</a>
-      <a href="{{ url_for('operations', type='purchase') }}" class="btn js-filter-tab {{ 'btn-dark' if filter_type=='purchase' else 'btn-outline-secondary' }}">Achats</a>
-      <a href="{{ url_for('operations', type='sale') }}" class="btn js-filter-tab {{ 'btn-dark' if filter_type=='sale' else 'btn-outline-secondary' }}">Ventes</a>
-      <a href="{{ url_for('operations', type='payment') }}" class="btn js-filter-tab {{ 'btn-dark' if filter_type=='payment' else 'btn-outline-secondary' }}">Versements / avances</a>
+    <div class="transactions-actions align-items-center">
+      <div class="list-tabs" role="tablist" aria-label="Filtrer par type d'opération">
+        <a href="{{ url_for('operations', type='all') }}" class="list-tab js-filter-tab {{ 'active' if filter_type=='all' else '' }}">Toutes</a>
+        <a href="{{ url_for('operations', type='purchase') }}" class="list-tab js-filter-tab {{ 'active' if filter_type=='purchase' else '' }}"><i class="bi bi-bag"></i>Achats</a>
+        <a href="{{ url_for('operations', type='sale') }}" class="list-tab js-filter-tab {{ 'active' if filter_type=='sale' else '' }}"><i class="bi bi-cart3"></i>Ventes</a>
+        <a href="{{ url_for('operations', type='payment') }}" class="list-tab js-filter-tab {{ 'active' if filter_type=='payment' else '' }}"><i class="bi bi-cash-coin"></i>Versements</a>
+      </div>
       <div class="dropdown">
-        <button type="button" class="btn btn-outline-success dropdown-toggle w-100" id="exportDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-          <i class="bi bi-download me-1"></i>Exporter
+        <button type="button" class="btn btn-page-action-secondary dropdown-toggle w-100" id="exportDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+          <i class="bi bi-download me-1 text-success"></i>Exporter
         </button>
         <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="exportDropdown">
           <li>
@@ -76,6 +82,9 @@
           </li>
         </ul>
       </div>
+      <a href="{{ url_for('new_operation') }}" class="btn btn-primary">
+        <i class="bi bi-plus-lg me-1"></i>Ajouter
+      </a>
     </div>
   </div>
 
@@ -83,7 +92,10 @@
     <form method="get" action="/operations" class="row g-2 mb-3 transactions-filter-row">
       <input type="hidden" name="type" value="{{ filter_type }}">
       <div class="col-md-3">
-        <input type="text" name="name" value="{{ filter_name }}" class="form-control" placeholder="Nom ou désignation">
+        <div class="list-search-wrap">
+          <i class="bi bi-search list-search-icon"></i>
+          <input type="text" name="name" value="{{ filter_name }}" class="form-control" placeholder="Nom ou désignation...">
+        </div>
       </div>
       <div class="col-md-2">
         <input type="date" name="date" value="{{ filter_date }}" class="form-control">
@@ -131,11 +143,12 @@
             {% set print_doc_type = 'purchase_document' if row.tx_kind == 'purchase' and row.document_id else ('sale_document' if row.tx_kind in ['sale_finished', 'sale_raw'] and row.document_id else ('purchase' if row.tx_kind == 'purchase' else ('sale_finished' if row.tx_kind == 'sale_finished' else ('sale_raw' if row.tx_kind == 'sale_raw' else 'payment')))) %}
             {% set print_item_id = row.document_id if row.document_id else row.id %}
             {% set print_url = url_for('print_document', doc_type=print_doc_type, item_id=print_item_id) %}
+            {% set edit_url = (url_for('edit_purchase_document', document_id=row.document_id) if row.document_id else url_for('edit_purchase', purchase_id=row.id)) if row.tx_kind == 'purchase' else ((url_for('edit_sale_document', document_id=row.document_id) if row.document_id else url_for('edit_sale', kind='finished', row_id=row.id)) if row.tx_kind == 'sale_finished' else ((url_for('edit_sale_document', document_id=row.document_id) if row.document_id else url_for('edit_sale', kind='raw', row_id=row.id)) if row.tx_kind == 'sale_raw' else (url_for('edit_payment', payment_id=row.id) if row.tx_kind == 'payment' else ''))) %}
             <tr class="context-target"
                 data-sort-sequence="{{ row.sort_sequence or row.id }}"
                 data-delete-label="{% if row.tx_kind == 'purchase' %}cet achat{% elif row.tx_kind in ['sale_finished','sale_raw'] %}cette vente{% else %}cette transaction{% endif %}"
                 data-print-url="{{ print_url }}"
-                data-edit-url="{% if row.tx_kind == 'purchase' %}{{ url_for('edit_purchase_document', document_id=row.document_id) if row.document_id else url_for('edit_purchase', purchase_id=row.id) }}{% elif row.tx_kind == 'sale_finished' %}{{ url_for('edit_sale_document', document_id=row.document_id) if row.document_id else url_for('edit_sale', kind='finished', row_id=row.id) }}{% elif row.tx_kind == 'sale_raw' %}{{ url_for('edit_sale_document', document_id=row.document_id) if row.document_id else url_for('edit_sale', kind='raw', row_id=row.id) }}{% elif row.tx_kind == 'payment' %}{{ url_for('edit_payment', payment_id=row.id) }}{% endif %}"
+                data-edit-url="{{ edit_url }}"
                 data-delete-url="{% if row.tx_kind == 'purchase' %}{{ url_for('delete_purchase', purchase_id=row.id) }}{% elif row.tx_kind == 'sale_finished' %}{{ url_for('delete_sale', kind='finished', row_id=row.id) }}{% elif row.tx_kind == 'sale_raw' %}{{ url_for('delete_sale', kind='raw', row_id=row.id) }}{% elif row.tx_kind == 'payment' %}{{ url_for('delete_payment', payment_id=row.id) }}{% endif %}"
                 data-label="{{ row.tx_type }} - {{ row.partner_name }}">
               <td class="cell-num col-date text-muted text-start hide-mobile">
@@ -173,19 +186,33 @@
                   {% endif %}
                 </div>
               </td>
-              <td class="cell-num col-money hide-mobile">{% if row.get('paid') is not none %}{{ row.get('paid')|money }}{% else %}-{% endif %}</td>
-              <td class="cell-num col-money hide-mobile">{% if row.get('due') is not none %}{{ row.get('due')|money }}{% else %}-{% endif %}</td>
+              <td class="cell-num col-money hide-mobile list-num">{% if row.get('paid') is not none %}{{ row.get('paid')|money }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+              <td class="cell-num col-money hide-mobile list-num">
+                {% if row.get('due') is not none and row.get('due') > 0 %}
+                  <span class="list-pill red">{{ row.get('due')|money }}</span>
+                {% elif row.get('due') is not none %}
+                  <span class="list-pill emerald">Réglé</span>
+                {% else %}
+                  <span class="text-muted">—</span>
+                {% endif %}
+              </td>
               <td class="col-actions text-nowrap">
-                <a href="{{ print_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary js-context-invoice" title="Imprimer"><i class="bi bi-printer"></i></a>
+                <div class="list-row-actions">
+                  {% if edit_url %}
+                  <a href="{{ edit_url }}" class="list-action-btn" title="Modifier"><i class="bi bi-pencil"></i></a>
+                  {% endif %}
+                  <a href="{{ print_url }}" target="_blank" rel="noopener noreferrer" class="list-action-btn primary js-context-invoice" title="Imprimer"><i class="bi bi-printer"></i></a>
+                </div>
               </td>
             </tr>
           {% else %}
           <tr>
-            <td colspan="10" class="text-center py-5">
-              <div class="d-flex flex-column align-items-center justify-content-center text-muted">
-                <i class="bi bi-inbox fs-1 mb-2" style="opacity: 0.5;"></i>
-                <h5 class="fw-bold mb-1">Aucune opération trouvée</h5>
-                <p class="small mb-3">Vos transactions apparaîtront ici.</p>
+            <td colspan="10">
+              <div class="list-empty">
+                <span class="list-empty-icon"><i class="bi bi-inbox"></i></span>
+                <strong class="text-body">Aucune opération trouvée</strong>
+                <span class="small">Vos achats, ventes et versements apparaîtront ici.</span>
+                <a href="{{ url_for('new_operation') }}" class="btn btn-sm btn-primary mt-2"><i class="bi bi-plus-lg me-1"></i>Ajouter une opération</a>
               </div>
             </td>
           </tr>
@@ -301,13 +328,7 @@
       document.querySelectorAll('.js-filter-tab').forEach(tab => {
         const tabUrl = new URL(tab.getAttribute('href'), window.location.origin);
         const tabType = tabUrl.searchParams.get('type') || 'all';
-        if (tabType === currentType) {
-          tab.className = tab.className.replace('btn-outline-secondary', 'btn-dark');
-          if (!tab.classList.contains('btn-dark')) tab.classList.add('btn-dark');
-        } else {
-          tab.className = tab.className.replace('btn-dark', 'btn-outline-secondary');
-          if (!tab.classList.contains('btn-outline-secondary')) tab.classList.add('btn-outline-secondary');
-        }
+        tab.classList.toggle('active', tabType === currentType);
       });
       
       if (pushHistory) {

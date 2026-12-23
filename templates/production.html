@@ -110,8 +110,8 @@
     inset: 0;
     background: rgba(15, 23, 42, 0.60);
     z-index: 3000;
-    backdrop-filter: blur(16px) saturate(180%);
-    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    backdrop-filter: var(--vf-blur-input);
+    -webkit-backdrop-filter: var(--vf-blur-input);
     align-items: center;
     justify-content: center;
     padding: 16px;
@@ -122,8 +122,8 @@
   }
   .fab-sheet {
     background: var(--card) !important;
-    backdrop-filter: blur(34px) saturate(200%) !important;
-    -webkit-backdrop-filter: blur(34px) saturate(200%) !important;
+    backdrop-filter: var(--vf-blur-strong) !important;
+    -webkit-backdrop-filter: var(--vf-blur-strong) !important;
     border: 1px solid var(--glass-border) !important;
     border-radius: 20px;
     width: min(100%, 540px);
@@ -183,15 +183,19 @@
 
 <div class="production-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1">
-        <i class="bi bi-gear-wide-connected me-2 text-primary"></i>Production
-      </h2>
-      <p class="production-summary mb-0">{{ pagination.total }} lot(s) de fabrication enregistré(s).</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon blue"><i class="bi bi-gear-wide-connected"></i></span>
+      <div>
+        <h2 class="section-title mb-1">Production</h2>
+        <p class="production-summary mb-0">
+          <span class="list-count-pill">{{ pagination.total }} lot(s)</span>
+          <span>Historique de fabrication</span>
+        </p>
+      </div>
     </div>
     <div class="production-actions">
       <a href="{{ url_for('new_production') }}" class="btn btn-primary">
-        <i class="bi bi-plus-lg me-2"></i>Lancer une production
+        <i class="bi bi-plus-lg me-1"></i>Lancer une production
       </a>
     </div>
   </div>
@@ -199,7 +203,10 @@
   <div class="card production-table-card">
     <form method="get" class="row g-2 mb-3 production-filter-row">
       <div class="col-md-5">
-        <input type="text" name="q" value="{{ filters.q }}" class="form-control" placeholder="Rechercher par produit ou note...">
+        <div class="list-search-wrap">
+          <i class="bi bi-search list-search-icon"></i>
+          <input type="text" name="q" value="{{ filters.q }}" class="form-control" placeholder="Rechercher par produit ou note...">
+        </div>
       </div>
       <div class="col-md-3">
         <input type="date" name="date" value="{{ filters.date }}" class="form-control">
@@ -278,11 +285,11 @@
               {% endif %}
             </td>
             <td class="col-actions text-nowrap">
-              <div class="d-flex gap-1 justify-content-end">
-                <a href="{{ print_url }}" class="btn btn-sm btn-outline-primary js-context-invoice" title="Imprimer le bon">
+              <div class="list-row-actions">
+                <a href="{{ print_url }}" class="list-action-btn primary js-context-invoice" title="Imprimer le bon">
                   <i class="bi bi-printer"></i>
                 </a>
-                <button type="button" class="btn btn-sm btn-outline-secondary js-edit-prod-btn" title="Modifier la date/note"
+                <button type="button" class="list-action-btn js-edit-prod-btn" title="Modifier la date/note"
                         data-prod-id="{{ p.id }}"
                         data-prod-date="{{ p.production_date }}"
                         data-prod-name="{{ p.finished_name }}"

@@ -24,7 +24,7 @@
   [data-theme="dark"] .expense-cat-badge.energie, [data-theme="windows-dark"] .expense-cat-badge.energie{border-color:rgba(250,204,21,.2);background:rgba(250,204,21,.08);color:#fde047;}
   [data-theme="dark"] .expense-cat-badge.impots, [data-theme="windows-dark"] .expense-cat-badge.impots{border-color:rgba(248,113,113,.2);background:rgba(248,113,113,.08);color:#fca5a5;}
   .expense-method{font-size:.78rem;color:var(--muted);font-weight:600;}
-  .expense-total-bar{display:flex;align-items:center;justify-content:space-between;padding:16px 22px;border-radius:var(--radius);background:linear-gradient(135deg,rgba(220,38,38,.04),rgba(220,38,38,.08));border:1px solid rgba(220,38,38,.12);backdrop-filter:blur(8px);}
+  .expense-total-bar{display:flex;align-items:center;justify-content:space-between;padding:16px 22px;border-radius:var(--radius-lg, 16px);background:linear-gradient(135deg,rgba(220,38,38,.06),rgba(220,38,38,.12));border:1px solid rgba(220,38,38,.18);}
   .expense-total-label{font-size:.88rem;font-weight:700;color:var(--muted);display:flex;align-items:center;gap:8px;}
   .expense-total-value{font-size:1.5rem;font-weight:900;color:#dc2626;}
   [data-theme="dark"] .expense-total-bar, [data-theme="windows-dark"] .expense-total-bar{background:linear-gradient(135deg,rgba(248,113,113,.06),rgba(220,38,38,.1));border-color:rgba(248,113,113,.15);}
@@ -54,12 +54,17 @@
 
 <div class="expenses-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1"><i class="bi bi-wallet2 me-2"></i>Dépenses & Charges</h2>
-      <p class="expenses-summary mb-0">{{ expenses|length }} dépense(s) enregistrée(s).</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon red"><i class="bi bi-wallet2"></i></span>
+      <div>
+        <h2 class="section-title mb-1">Dépenses & Charges</h2>
+        <p class="expenses-summary mb-0">
+          <span class="list-count-pill">{{ expenses|length }} dépense(s)</span>
+        </p>
+      </div>
     </div>
     <div class="expenses-actions">
-      <a href="{{ url_for('new_expense') }}" class="btn btn-danger"><i class="bi bi-plus-lg me-2"></i>Nouvelle dépense</a>
+      <a href="{{ url_for('new_expense') }}" class="btn btn-danger"><i class="bi bi-plus-lg me-1"></i>Nouvelle dépense</a>
     </div>
   </div>
 
@@ -84,7 +89,10 @@
   <div class="card expenses-table-card">
     <form method="get" class="row g-2 mb-3">
       <div class="col-md-3">
-        <input type="text" name="q" value="{{ filters.q }}" class="form-control" placeholder="Rechercher...">
+        <div class="list-search-wrap">
+          <i class="bi bi-search list-search-icon"></i>
+          <input type="text" name="q" value="{{ filters.q }}" class="form-control" placeholder="Rechercher...">
+        </div>
       </div>
       <div class="col-md-2">
         <select name="category" class="form-select">
@@ -131,14 +139,25 @@
               <div class="d-md-none text-muted mb-1" style="font-size:0.72rem;">{{ e.date }} · <span class="expense-cat-badge {{ e.category }}" style="font-size:0.68rem;padding:2px 6px;">{{ e.category|capitalize }}</span></div>
               <div class="fw-semibold">{{ e.description or '—' }}</div>
             </td>
-            <td class="text-end fw-bold text-danger">{{ e.amount|money }}</td>
+            <td class="text-end fw-bold text-danger list-num">{{ e.amount|money }}</td>
             <td class="hide-mobile"><span class="expense-method">{{ e.payment_method|capitalize }}</span></td>
             <td class="text-end text-nowrap">
-              <a href="{{ url_for('edit_expense', expense_id=e.id) }}" class="btn btn-sm btn-outline-secondary" title="Modifier"><i class="bi bi-pencil"></i></a>
+              <div class="list-row-actions">
+                <a href="{{ url_for('edit_expense', expense_id=e.id) }}" class="list-action-btn" title="Modifier"><i class="bi bi-pencil"></i></a>
+              </div>
             </td>
           </tr>
           {% else %}
-          <tr><td colspan="6" class="text-muted text-center py-4">Aucune dépense enregistrée.</td></tr>
+          <tr>
+            <td colspan="6">
+              <div class="list-empty">
+                <span class="list-empty-icon"><i class="bi bi-wallet2"></i></span>
+                <strong class="text-body">Aucune dépense enregistrée</strong>
+                <span class="small">Suivez vos charges d'exploitation en ajoutant une dépense.</span>
+                <a href="{{ url_for('new_expense') }}" class="btn btn-sm btn-danger mt-2"><i class="bi bi-plus-lg me-1"></i>Nouvelle dépense</a>
+              </div>
+            </td>
+          </tr>
           {% endfor %}
         </tbody>
       </table>

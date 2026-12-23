@@ -1,16 +1,20 @@
 {% if pagination %}
-<div class="pagination-container d-flex align-items-center justify-content-between flex-wrap gap-2 mt-3">
-  <div class="text-muted small">
+<div class="pagination-container list-pagination-bar">
+  <div class="text-muted small fw-medium list-num">
     {% if pagination.total %}
-      {{ pagination.start }}-{{ pagination.end }} sur {{ pagination.total }}
+      {{ pagination.start }}–{{ pagination.end }} sur <strong>{{ pagination.total }}</strong>
     {% else %}
       0 résultat
     {% endif %}
   </div>
   <div class="d-flex align-items-center gap-2" role="navigation" aria-label="Pagination">
-    <a class="btn btn-sm btn-outline-secondary {% if not pagination.has_prev %}disabled{% endif %}" href="{{ pagination.prev_url or '#' }}">Précédent</a>
-    <span class="btn btn-sm btn-outline-secondary disabled" style="opacity: 0.85; pointer-events: none; border-color: var(--separator);">Page {{ pagination.page }}/{{ pagination.pages }}</span>
-    <a class="btn btn-sm btn-outline-secondary {% if not pagination.has_next %}disabled{% endif %}" href="{{ pagination.next_url or '#' }}">Suivant</a>
+    <a class="list-page-btn {% if not pagination.has_prev %}disabled{% endif %}" href="{{ pagination.prev_url or '#' }}">
+      <i class="bi bi-chevron-left"></i><span>Précédent</span>
+    </a>
+    <span class="list-page-indicator">{{ pagination.page }} / {{ pagination.pages }}</span>
+    <a class="list-page-btn {% if not pagination.has_next %}disabled{% endif %}" href="{{ pagination.next_url or '#' }}">
+      <span>Suivant</span><i class="bi bi-chevron-right"></i>
+    </a>
   </div>
 </div>
 {% endif %}
