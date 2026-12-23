@@ -20,14 +20,16 @@
     margin-bottom: 8px;
   }
   .qa-card {
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid var(--line);
-    border-radius: 16px;
+    background: var(--vf-bg);
+    border: 1px solid var(--vf-border-outer);
+    border-radius: 18px;
     padding: 24px 16px;
     text-align: center;
     cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    backdrop-filter: blur(12px);
+    transition: transform 0.2s var(--ease-spring), background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    backdrop-filter: var(--vf-blur);
+    -webkit-backdrop-filter: var(--vf-blur);
+    box-shadow: var(--vf-highlight), var(--vf-shadow);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -35,15 +37,15 @@
     user-select: none;
   }
   .qa-card:hover {
-    background: rgba(255, 255, 255, 0.07);
-    border-color: rgba(255, 255, 255, 0.2);
-    transform: translateY(-4px);
+    background: var(--vf-bg-strong);
+    border-color: var(--vf-border);
+    transform: translateY(-3px);
   }
   .qa-card.active {
-    background: rgba(59, 130, 246, 0.08);
-    border-color: var(--accent, #3b82f6);
-    box-shadow: 0 8px 24px rgba(59, 130, 246, 0.2), inset 0 0 12px rgba(59, 130, 246, 0.1);
-    transform: translateY(-2px) scale(1.02);
+    background: rgba(0, 122, 255, 0.12);
+    border-color: var(--accent, #007AFF);
+    box-shadow: 0 8px 24px rgba(0, 122, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    transform: translateY(-2px);
   }
   .qa-card .qa-icon {
     font-size: 2.4rem;

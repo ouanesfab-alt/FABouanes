@@ -1,14 +1,17 @@
 {% extends 'base.html' %}
 {% block content %}
 <div class="page-hero mb-3">
-  <div>
-    <h2 class="section-title mb-1">Diagnostic système</h2>
-    <p class="text-muted mb-0">État du système : base, sauvegardes, version, chemins et tests d'écriture.</p>
+  <div class="list-hero-title-wrap">
+    <span class="list-hero-icon blue"><i class="bi bi-cpu"></i></span>
+    <div>
+      <h2 class="section-title mb-1">Diagnostic système</h2>
+      <p class="text-muted mb-0">État du système : base, sauvegardes, version, chemins et tests d'écriture.</p>
+    </div>
   </div>
   <div class="d-flex gap-2 flex-wrap">
-    <a href="{{ url_for('admin_system_status_export') }}" class="btn btn-outline-dark"><i
-        class="bi bi-download me-1"></i>Exporter rapport diagnostic</a>
-    <a href="{{ url_for('admin_panel') }}" class="btn btn-outline-secondary"><i
+    <a href="{{ url_for('admin_system_status_export') }}" class="btn btn-primary"><i
+        class="bi bi-download me-1"></i>Exporter diagnostic</a>
+    <a href="{{ url_for('admin_panel') }}" class="btn btn-page-action-secondary"><i
         class="bi bi-arrow-left me-1"></i>Paramètres</a>
   </div>
 </div>
@@ -104,12 +107,12 @@
           <th>Réconciliation financière</th>
           <td>
             {% if system_status.reconciliation.ok %}
-            <span class="badge bg-success"><i class="bi bi-check-circle-fill me-1"></i>Conforme (0 écart)</span>
+            <span class="list-pill emerald"><i class="bi bi-check-circle-fill"></i>Conforme (0 écart)</span>
             {% elif system_status.reconciliation.status == "Erreur de verification" %}
-            <span class="badge bg-warning text-dark"><i class="bi bi-exclamation-triangle-fill me-1"></i>Vérification
+            <span class="list-pill amber"><i class="bi bi-exclamation-triangle-fill"></i>Vérification
               impossible (en attente d'initialisation)</span>
             {% else %}
-            <span class="badge bg-danger"><i class="bi bi-x-circle-fill me-1"></i>{{ system_status.reconciliation.count
+            <span class="list-pill red"><i class="bi bi-x-circle-fill"></i>{{ system_status.reconciliation.count
               }} écart(s) détecté(s)</span>
             {% if system_status.reconciliation.discrepancies %}
             <div class="mt-2 small text-danger">

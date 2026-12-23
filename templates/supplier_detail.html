@@ -5,14 +5,11 @@
   .detail-shell { max-width: 1080px; margin: 0 auto; }
 
   .mac-surface {
-    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-    box-shadow: 0 4px 16px rgba(0,0,0,.04); overflow: hidden;
-    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    background: var(--vf-bg); border: 1px solid var(--vf-border-outer); border-radius: 20px;
+    box-shadow: var(--vf-highlight), var(--vf-shadow); overflow: hidden;
+    backdrop-filter: var(--vf-blur); -webkit-backdrop-filter: var(--vf-blur);
   }
-  [data-theme="dark"] .mac-surface {
-    background: rgba(13,20,38,.55); border-color: rgba(255,255,255,.08);
-    box-shadow: 0 8px 32px rgba(0,0,0,.3);
-  }
+  .detail-stat-value, .detail-ref-value { font-variant-numeric: tabular-nums; }
 
   /* Header */
   .detail-header {
@@ -89,10 +86,15 @@
 <div class="detail-shell">
   <section class="mac-surface">
     <header class="detail-header">
-      <div>
-        <div class="detail-kicker">Fournisseur</div>
-        <h1 class="detail-name">{{ supplier.name }}</h1>
-        <p class="detail-meta">{{ supplier.phone or '-' }} · {{ supplier.address or '-' }}</p>
+      <div class="d-flex align-items-start gap-3">
+        <span class="list-avatar supplier mt-1" style="width:48px;height:48px;border-radius:14px;font-size:1.1rem;" aria-hidden="true">{{ (supplier.name or '?')[:2] }}</span>
+        <div>
+          <div class="detail-kicker"><span class="list-pill amber">Fournisseur</span></div>
+          <h1 class="detail-name">{{ supplier.name }}</h1>
+          <p class="detail-meta">
+            <i class="bi bi-telephone me-1"></i>{{ supplier.phone or '—' }} &nbsp;·&nbsp; <i class="bi bi-geo-alt me-1"></i>{{ supplier.address or '—' }}
+          </p>
+        </div>
       </div>
       <div class="detail-ref">
         <div class="detail-ref-row"><span class="detail-ref-label">Fournisseur</span><span class="detail-ref-value">#{{ supplier.id }}</span></div>
@@ -148,24 +150,40 @@
               <th class="col-qty cell-num">Quantité</th>
               <th class="col-money cell-num col-right hide-mobile">Prix unitaire</th>
               <th class="col-money cell-num col-right">Total</th>
+              <th class="text-end" style="width:1%;">Actions</th>
             </tr>
           </thead>
           <tbody>
             {% for item in purchases %}
             {% set purchase_print_url = url_for('print_document', doc_type='purchase_document', item_id=item.document_id) if item.document_id else url_for('print_document', doc_type='purchase', item_id=item.id) %}
+            {% set purchase_edit_url = url_for('edit_purchase_document', document_id=item.document_id) if item.document_id else url_for('edit_purchase', purchase_id=item.id) %}
             <tr class="context-target"
                   data-delete-label="cet achat"
                   data-print-url="{{ purchase_print_url }}"
-                  data-edit-url="{{ url_for('edit_purchase_document', document_id=item.document_id) if item.document_id else url_for('edit_purchase', purchase_id=item.id) }}"
+                  data-edit-url="{{ purchase_edit_url }}"
                   data-delete-url="{{ url_for('delete_purchase', purchase_id=item.id) }}">
-              <td class="col-date">{{ item.event_date }}</td>
-              <td class="col-designation">{{ item.designation }}</td>
-              <td class="col-qty cell-num">{{ "%.2f"|format(item.quantity|float) }} {{ item.unit }}</td>
-              <td class="col-money cell-num col-right hide-mobile">{{ item.unit_price|money }}</td>
-              <td class="col-money cell-num col-right"><strong>{{ item.total|money }}</strong></td>
+              <td class="col-date list-num text-muted">{{ item.event_date }}</td>
+              <td class="col-designation fw-medium">{{ item.designation }}</td>
+              <td class="col-qty cell-num list-num">{{ "%.2f"|format(item.quantity|float) }} {{ item.unit }}</td>
+              <td class="col-money cell-num col-right hide-mobile list-num text-muted">{{ item.unit_price|money }}</td>
+              <td class="col-money cell-num col-right list-num"><strong>{{ item.total|money }}</strong></td>
+              <td class="text-end text-nowrap">
+                <div class="list-row-actions">
+                  <a href="{{ purchase_edit_url }}" class="list-action-btn" title="Modifier"><i class="bi bi-pencil"></i></a>
+                  <a href="{{ purchase_print_url }}" class="list-action-btn primary js-context-invoice" target="_blank" rel="noopener noreferrer" title="Imprimer"><i class="bi bi-printer"></i></a>
+                </div>
+              </td>
             </tr>
             {% else %}
-            <tr><td colspan="5" class="text-muted text-center py-4">Aucun historique.</td></tr>
+            <tr>
+              <td colspan="6">
+                <div class="list-empty">
+                  <span class="list-empty-icon"><i class="bi bi-truck"></i></span>
+                  <strong class="text-body">Aucun achat enregistré</strong>
+                  <span class="small">Les achats auprès de ce fournisseur apparaîtront ici.</span>
+                </div>
+              </td>
+            </tr>
             {% endfor %}
           </tbody>
         </table>

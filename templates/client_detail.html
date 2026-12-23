@@ -5,14 +5,11 @@
   .detail-shell { max-width: 1080px; margin: 0 auto; }
 
   .mac-surface {
-    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-    box-shadow: 0 4px 16px rgba(0,0,0,.04); overflow: hidden;
-    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    background: var(--vf-bg); border: 1px solid var(--vf-border-outer); border-radius: 20px;
+    box-shadow: var(--vf-highlight), var(--vf-shadow); overflow: hidden;
+    backdrop-filter: var(--vf-blur); -webkit-backdrop-filter: var(--vf-blur);
   }
-  [data-theme="dark"] .mac-surface {
-    background: rgba(13,20,38,.55); border-color: rgba(255,255,255,.08);
-    box-shadow: 0 8px 32px rgba(0,0,0,.3);
-  }
+  .detail-stat-value, .detail-ref-value { font-variant-numeric: tabular-nums; }
 
   /* Header */
   .detail-header {
@@ -102,26 +99,29 @@
            data-client-notes="{{ client.notes or '' }}"
            data-client-opening-credit="{{ client.opening_credit or 0.0 }}">
     <header class="detail-header">
-      <div style="min-width:0; flex:1;">
-        <div class="detail-kicker">Client</div>
-        <h1 class="detail-name editable-hover" data-inline-edit="name" data-value="{{ client.name }}" data-label="Nom complet">
-          <span>{{ client.name }}</span>
-        </h1>
-        {% if client.phone or client.address %}
-        <p class="detail-meta">
-          {% if client.phone %}
-          <span class="editable-hover" data-inline-edit="phone" data-value="{{ client.phone }}" data-label="Téléphone">
-            <span>{{ client.phone }}</span>
-          </span>
+      <div style="min-width:0; flex:1;" class="d-flex align-items-start gap-3">
+        <span class="list-avatar client mt-1" style="width:48px;height:48px;border-radius:14px;font-size:1.1rem;" aria-hidden="true">{{ (client.name or '?')[:2] }}</span>
+        <div style="min-width:0; flex:1;">
+          <div class="detail-kicker"><span class="list-pill blue">Client</span></div>
+          <h1 class="detail-name editable-hover" data-inline-edit="name" data-value="{{ client.name }}" data-label="Nom complet">
+            <span>{{ client.name }}</span>
+          </h1>
+          {% if client.phone or client.address %}
+          <p class="detail-meta">
+            {% if client.phone %}
+            <span class="editable-hover" data-inline-edit="phone" data-value="{{ client.phone }}" data-label="Téléphone">
+              <i class="bi bi-telephone me-1"></i><span>{{ client.phone }}</span>
+            </span>
+            {% endif %}
+            {% if client.phone and client.address %}&nbsp;·&nbsp;{% endif %}
+            {% if client.address %}
+            <span class="editable-hover" data-inline-edit="address" data-value="{{ client.address }}" data-label="Adresse">
+              <i class="bi bi-geo-alt me-1"></i><span>{{ client.address }}</span>
+            </span>
+            {% endif %}
+          </p>
           {% endif %}
-          {% if client.phone and client.address %}&nbsp;·&nbsp;{% endif %}
-          {% if client.address %}
-          <span class="editable-hover" data-inline-edit="address" data-value="{{ client.address }}" data-label="Adresse">
-            <span>{{ client.address }}</span>
-          </span>
-          {% endif %}
-        </p>
-        {% endif %}
+        </div>
       </div>
       <div class="detail-ref">
         <div class="detail-ref-row"><span class="detail-ref-label">Client</span><span class="detail-ref-value">#{{ client.id }}</span></div>
@@ -182,6 +182,7 @@
               <th class="col-money cell-num col-right hide-mobile">Prix d'achat / crédit</th>
               <th class="col-money cell-num col-right hide-mobile">Versement</th>
               <th class="col-balance cell-num col-right">Reste à payer</th>
+              <th class="text-end" style="width:1%;">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -189,36 +190,51 @@
             {% set item_print_doc_type = 'sale_document' if item.document_id and item.event_type in ['sale_finished', 'sale_raw'] else ('sale_finished' if item.event_type == 'sale_finished' else ('sale_raw' if item.event_type == 'sale_raw' else ('payment' if item.event_type in ['payment', 'advance'] else ''))) %}
             {% set item_print_id = item.document_id if item.document_id else item.row_id %}
             {% set item_print_url = url_for('print_document', doc_type=item_print_doc_type, item_id=item_print_id) if item_print_doc_type and item_print_id else '' %}
+            {% set item_edit_url = (url_for('edit_sale_document', document_id=item.document_id) if item.document_id else url_for('edit_sale', kind='finished', row_id=item.row_id)) if item.event_type == 'sale_finished' else ((url_for('edit_sale_document', document_id=item.document_id) if item.document_id else url_for('edit_sale', kind='raw', row_id=item.row_id)) if item.event_type == 'sale_raw' else (url_for('edit_payment', payment_id=item.row_id) if item.event_type in ['payment','advance'] else '')) %}
             <tr class="context-target"
                   data-sort-sequence="{{ item.sort_sequence or item.row_id or 0 }}"
                   data-print-url="{{ item_print_url }}"
                   data-delete-label="{% if item.event_type in ['sale_finished','sale_raw'] %}cette vente{% elif item.event_type in ['payment','advance'] %}cette transaction{% else %}cet élément{% endif %}"
-                  data-edit-url="{% if item.event_type == 'sale_finished' %}{{ url_for('edit_sale_document', document_id=item.document_id) if item.document_id else url_for('edit_sale', kind='finished', row_id=item.row_id) }}{% elif item.event_type == 'sale_raw' %}{{ url_for('edit_sale_document', document_id=item.document_id) if item.document_id else url_for('edit_sale', kind='raw', row_id=item.row_id) }}{% elif item.event_type in ['payment','advance'] %}{{ url_for('edit_payment', payment_id=item.row_id) }}{% endif %}"
+                  data-edit-url="{{ item_edit_url }}"
                   data-delete-url="{% if item.event_type == 'sale_finished' %}{{ url_for('delete_sale', kind='finished', row_id=item.row_id) }}{% elif item.event_type == 'sale_raw' %}{{ url_for('delete_sale', kind='raw', row_id=item.row_id) }}{% elif item.event_type in ['payment','advance'] %}{{ url_for('delete_payment', payment_id=item.row_id) }}{% endif %}">
-              <td class="col-date">{{ item.event_date }}</td>
+              <td class="col-date list-num text-muted">{{ item.event_date }}</td>
               <td class="col-designation"><span class="fw-medium">{{ item.designation }}</span></td>
-              <td class="col-money cell-num col-right hide-mobile">
+              <td class="col-money cell-num col-right hide-mobile list-num">
                 {% if item.purchase_amount > 0 %}
-                  <span class="text-danger">{{ item.purchase_amount|money }}</span>
+                  <span class="text-danger fw-semibold">{{ item.purchase_amount|money }}</span>
                 {% else %}
-                  <span class="text-muted">-</span>
+                  <span class="text-muted">—</span>
                 {% endif %}
               </td>
-              <td class="col-money cell-num col-right hide-mobile">
+              <td class="col-money cell-num col-right hide-mobile list-num">
                 {% if item.payment_amount > 0 %}
-                  <span class="text-success">{{ item.payment_amount|money }}</span>
+                  <span class="text-success fw-semibold">{{ item.payment_amount|money }}</span>
                 {% else %}
-                  <span class="text-muted">-</span>
+                  <span class="text-muted">—</span>
                 {% endif %}
               </td>
-              <td class="col-balance cell-num col-right">
-                <strong class="{% if item.running_balance > 0 %}text-danger{% elif item.running_balance < 0 %}text-success{% endif %}">
+              <td class="col-balance cell-num col-right list-num">
+                <span class="list-pill {{ 'red' if item.running_balance > 0 else 'emerald' }}">
                   {{ item.running_balance|money }}
-                </strong>
+                </span>
+              </td>
+              <td class="text-end text-nowrap">
+                <div class="list-row-actions">
+                  {% if item_edit_url %}<a href="{{ item_edit_url }}" class="list-action-btn" title="Modifier"><i class="bi bi-pencil"></i></a>{% endif %}
+                  {% if item_print_url %}<a href="{{ item_print_url }}" class="list-action-btn primary js-context-invoice" target="_blank" rel="noopener noreferrer" title="Imprimer"><i class="bi bi-printer"></i></a>{% endif %}
+                </div>
               </td>
             </tr>
             {% else %}
-            <tr><td colspan="5" class="text-muted text-center py-4">Aucun historique.</td></tr>
+            <tr>
+              <td colspan="6">
+                <div class="list-empty">
+                  <span class="list-empty-icon"><i class="bi bi-clock-history"></i></span>
+                  <strong class="text-body">Aucun mouvement</strong>
+                  <span class="small">Les ventes et versements de ce client apparaîtront ici.</span>
+                </div>
+              </td>
+            </tr>
             {% endfor %}
           </tbody>
         </table>

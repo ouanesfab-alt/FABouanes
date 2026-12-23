@@ -1,19 +1,22 @@
 {% extends 'base.html' %}
 {% block content %}
 <style nonce="{{ csp_nonce }}">
-  .mobile-connect-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
-  .network-card { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 1rem; text-align: center; }
-  .network-name { font-weight: 700; margin-bottom: 0.25rem; font-size: 1.1rem; }
-  .network-url { color: var(--accent); font-family: monospace; font-size: 0.9rem; margin-bottom: 1rem; word-break: break-all; }
-  .mobile-connect-qr { width: 220px; max-width: 100%; border-radius: 8px; border: 1px solid var(--line); padding: 8px; background: #fff; margin: 0 auto; }
+  .mobile-connect-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1rem; }
+  .network-card { padding: 1.25rem; text-align: center; }
+  .network-name { font-weight: 700; margin-bottom: 0.25rem; font-size: 1.05rem; }
+  .network-url { color: var(--accent); font-family: var(--font-mono); font-size: 0.88rem; margin-bottom: 1rem; word-break: break-all; }
+  .mobile-connect-qr { width: 220px; max-width: 100%; border-radius: 14px; border: 1px solid var(--vf-border-outer); padding: 10px; background: #fff; margin: 0 auto; box-shadow: 0 6px 20px rgba(0,0,0,0.08); }
 </style>
 
 <div class="page-hero mb-3">
-  <div>
-    <h2 class="section-title mb-1">Connexion mobile & Accès à distance</h2>
-    <p class="text-muted mb-0">Scannez le code QR approprié pour ouvrir l'application sur un autre appareil.</p>
+  <div class="list-hero-title-wrap">
+    <span class="list-hero-icon emerald"><i class="bi bi-qr-code-scan"></i></span>
+    <div>
+      <h2 class="section-title mb-1">Connexion mobile & Accès à distance</h2>
+      <p class="text-muted mb-0">Scannez le code QR approprié pour ouvrir l'application sur un autre appareil.</p>
+    </div>
   </div>
-  <a href="{{ url_for('dashboard') }}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Retour</a>
+  <a href="{{ url_for('dashboard') }}" class="btn btn-page-action-secondary"><i class="bi bi-arrow-left me-1"></i>Retour</a>
 </div>
 
 {% if not mobile_networks %}
@@ -40,24 +43,24 @@
 
 <div class="mobile-connect-grid">
   {% for net in mobile_networks %}
-  <div class="network-card {% if net.is_tailscale or 'VPN' in net.name %}border-success shadow-sm{% endif %}">
+  <div class="card network-card {% if net.is_tailscale or 'VPN' in net.name %}border-success{% endif %}">
     <div class="network-name">
       {% if net.is_tailscale or 'VPN' in net.name %}
-        <span class="badge bg-success-subtle text-success border border-success-subtle mb-1"><i class="bi bi-shield-lock-fill me-1"></i>VPN Distant 4G/5G</span><br>
+        <span class="list-pill emerald mb-2"><i class="bi bi-shield-lock-fill"></i>VPN Distant 4G/5G</span><br>
       {% else %}
-        <span class="badge bg-primary-subtle text-primary border border-primary-subtle mb-1"><i class="bi bi-wifi me-1"></i>Réseau Wi-Fi Local</span><br>
+        <span class="list-pill blue mb-2"><i class="bi bi-wifi"></i>Réseau Wi-Fi Local</span><br>
       {% endif %}
       {{ net.name }}
     </div>
-    <div class="network-url fw-bold fs-6 text-primary mb-2">{{ net.url }}</div>
+    <div class="network-url fw-bold mb-2">{{ net.url }}</div>
     {% if net.qr_uri %}
     <img src="{{ net.qr_uri }}" class="mobile-connect-qr my-2" alt="QR Code {{ net.name }}" loading="lazy" decoding="async">
     {% endif %}
     <div class="d-flex gap-2 mt-3">
-      <button type="button" class="btn btn-sm btn-outline-dark flex-grow-1 js-copy-url" data-url="{{ net.url }}">
+      <button type="button" class="btn btn-sm btn-page-action-secondary flex-grow-1 js-copy-url" data-url="{{ net.url }}">
         <i class="bi bi-clipboard me-1"></i>Copier l'URL
       </button>
-      <a class="btn btn-sm btn-dark" href="{{ net.url }}" target="_blank" rel="noopener noreferrer" title="Ouvrir">
+      <a class="btn btn-sm btn-primary" href="{{ net.url }}" target="_blank" rel="noopener noreferrer" title="Ouvrir">
         <i class="bi bi-box-arrow-up-right"></i>
       </a>
     </div>

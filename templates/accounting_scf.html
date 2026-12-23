@@ -40,9 +40,12 @@
 </style>
 <div class="container-fluid py-3">
   <div class="page-hero mb-4">
-    <div>
-      <h2 class="section-title mb-1"><i class="bi bi-journal-bookmark-fill me-2 text-primary"></i>Comptabilité SCF Algérie</h2>
-      <p class="text-muted small mb-0">Balance Générale, Bilan Synthétique et Tableau des Comptes de Résultat (TCR)</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon indigo"><i class="bi bi-journal-bookmark-fill"></i></span>
+      <div>
+        <h2 class="section-title mb-1">Comptabilité SCF Algérie</h2>
+        <p class="text-muted small mb-0">Balance Générale, Bilan Synthétique et Tableau des Comptes de Résultat (TCR)</p>
+      </div>
     </div>
     <div class="d-flex gap-2 flex-wrap align-items-center no-print">
       <a href="{{ url_for('accounting_scf_export_excel') }}" class="btn btn-sm btn-page-action btn-primary shadow-sm d-inline-flex align-items-center gap-1">

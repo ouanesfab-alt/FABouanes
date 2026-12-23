@@ -44,9 +44,12 @@
 
 <div class="reports-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1"><i class="bi bi-bar-chart-line me-2"></i>Rapports & Statistiques</h2>
-      <p class="text-muted mb-0">Vue d'ensemble de l'activité commerciale.</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon indigo"><i class="bi bi-bar-chart-line-fill"></i></span>
+      <div>
+        <h2 class="section-title mb-1">Rapports & Statistiques</h2>
+        <p class="text-muted mb-0">Vue d'ensemble de l'activité commerciale.</p>
+      </div>
     </div>
     <div class="reports-actions no-print">
       <a href="?format=xlsx{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}" class="btn btn-page-action-secondary"><i class="bi bi-file-earmark-excel me-2"></i>Exporter Excel</a>
