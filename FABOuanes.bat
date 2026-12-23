@@ -7,7 +7,7 @@ set "FAB_SELF=%~f0"
 
 echo.
 echo  FABOuanes - Installation automatique en cours...
-echo  (Python, PostgreSQL, application, raccourci Bureau et lancement)
+echo  (Python, PostgreSQL, Git, application, raccourci Bureau et lancement)
 echo.
 
 rem Detection fiable de PowerShell (Windows PowerShell 5.0/5.1 ou PowerShell 7+)
@@ -305,7 +305,7 @@ function Find-PgBinDir {
 }
 
 function Ensure-PythonInstalled {
-    Write-Step "1/7 Verification de Python 3.11+"
+    Write-Step "1/8 Verification de Python 3.11+"
     $py = Find-Python311
     if ($null -ne $py) {
         Write-Ok "Python detecte."
@@ -349,7 +349,7 @@ function Ensure-PythonInstalled {
 
 function Ensure-PostgresInstalled {
     param([string]$PgPassword)
-    Write-Step "2/7 Verification de PostgreSQL"
+    Write-Step "2/8 Verification de PostgreSQL"
     $pgBin = Find-PgBinDir
     if ($null -ne $pgBin) {
         Write-Ok ("PostgreSQL detecte (" + $pgBin + ").")
@@ -423,8 +423,84 @@ function Ensure-PostgresInstalled {
     return $pgBin
 }
 
+function Find-GitExe {
+    $cmd = Get-Command git.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $candidates = @()
+    if ($env:ProgramW6432) { $candidates += (Join-Path $env:ProgramW6432 "Git\cmd\git.exe") }
+    if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles "Git\cmd\git.exe") }
+    $pf86 = [Environment]::GetEnvironmentVariable("ProgramFiles(x86)")
+    if ($pf86) { $candidates += (Join-Path $pf86 "Git\cmd\git.exe") }
+    $candidates += (Join-Path $LocalApp "Programs\Git\cmd\git.exe")
+    $candidates += "C:\Git\cmd\git.exe"
+    foreach ($p in $candidates) {
+        if ($p -and (Test-Path -LiteralPath $p)) { return $p }
+    }
+    return $null
+}
+
+function Ensure-GitInstalled {
+    Write-Step "3/8 Verification de Git"
+    $gitExe = Find-GitExe
+    if ($gitExe) {
+        Write-Ok ("Git detecte (" + $gitExe + ").")
+        return $gitExe
+    }
+
+    Write-Warn "Git absent : installation automatique..."
+    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+    if ($winget) {
+        $scope = if (Test-IsAdmin) { "machine" } else { "user" }
+        [void](Invoke-Native -Exe $winget.Source -ArgList @(
+            "install", "-e", "--id", "Git.Git", "--scope", $scope,
+            "--silent", "--accept-package-agreements", "--accept-source-agreements"
+        ))
+        Refresh-Path
+        $gitExe = Find-GitExe
+        if ($gitExe) {
+            Write-Ok ("Git installe via winget (" + $gitExe + ").")
+            return $gitExe
+        }
+        Write-Warn "Echec winget pour Git, tentative via telechargement officiel..."
+    }
+
+    try {
+        Ensure-Directory $TempDir
+        $apiFile = Join-Path $TempDir "git_release.json"
+        Download-FileSafe -Url "https://api.github.com/repos/git-for-windows/git/releases/latest" -OutFile $apiFile
+        $relJson = [System.IO.File]::ReadAllText($apiFile, (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json
+        $archTag = if ($Is64BitOs) { "64-bit.exe" } else { "32-bit.exe" }
+        $asset = $relJson.assets | Where-Object { $_.name -like ("Git-*" + $archTag) } | Select-Object -First 1
+        if ($asset -and $asset.browser_download_url) {
+            $gitSetup = Join-Path $TempDir $asset.name
+            Write-Host ("    Telechargement de " + $asset.name + "...")
+            Download-FileSafe -Url $asset.browser_download_url -OutFile $gitSetup
+            $gitArgs = "/VERYSILENT /NORESTART /NOCANCEL /SP- /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS"
+            if (Test-IsAdmin) {
+                $proc = Start-Process -FilePath $gitSetup -ArgumentList $gitArgs -Wait -PassThru
+            } else {
+                $proc = Start-Process -FilePath $gitSetup -ArgumentList $gitArgs -Verb RunAs -Wait -PassThru
+            }
+            if ($proc.ExitCode -eq 0) {
+                Refresh-Path
+                $gitExe = Find-GitExe
+                if ($gitExe) {
+                    Write-Ok ("Git installe (" + $gitExe + ").")
+                    return $gitExe
+                }
+            }
+        }
+    } catch {
+        Write-Warn ("Installation automatique de Git ignoree : " + $_.Exception.Message)
+    }
+
+    Write-Warn "Git indisponible : repli sur le telechargement ZIP GitHub."
+    return $null
+}
+
 function Download-Or-UpdateApp {
-    Write-Step "3/7 Telechargement / mise a jour de FABOuanes"
+    param([string]$GitExe = "")
+    Write-Step "4/8 Telechargement / mise a jour de FABOuanes"
     Ensure-Directory $InstallRoot
 
     $envBackup = $null
@@ -433,11 +509,11 @@ function Download-Or-UpdateApp {
         $envBackup = [System.IO.File]::ReadAllText($existingEnv, (New-Object System.Text.UTF8Encoding($false)))
     }
 
-    $gitCmd = Get-Command git.exe -ErrorAction SilentlyContinue
-    if ($gitCmd -and (Test-Path -LiteralPath (Join-Path $AppDir ".git"))) {
+    if (-not $GitExe) { $GitExe = Find-GitExe }
+    if ($GitExe -and (Test-Path -LiteralPath (Join-Path $AppDir ".git"))) {
         Push-Location -LiteralPath $AppDir
         try {
-            $rc = Invoke-Native -Exe $gitCmd.Source -ArgList @("pull", "--ff-only")
+            $rc = Invoke-Native -Exe $GitExe -ArgList @("pull", "--ff-only")
             if ($rc -eq 0) {
                 Write-Ok ("Code mis a jour via Git dans " + $AppDir)
             } else {
@@ -446,9 +522,9 @@ function Download-Or-UpdateApp {
         } finally {
             Pop-Location
         }
-    } elseif ($gitCmd -and -not (Test-Path -LiteralPath (Join-Path $AppDir "launcher.py"))) {
+    } elseif ($GitExe -and -not (Test-Path -LiteralPath (Join-Path $AppDir "launcher.py"))) {
         if (Test-Path -LiteralPath $AppDir) { Remove-Item -LiteralPath $AppDir -Recurse -Force }
-        $rc = Invoke-Native -Exe $gitCmd.Source -ArgList @("clone", "--depth", "1", "--branch", $Branch, $RepoUrl, $AppDir)
+        $rc = Invoke-Native -Exe $GitExe -ArgList @("clone", "--depth", "1", "--branch", $Branch, $RepoUrl, $AppDir)
         if ($rc -ne 0) {
             throw "Echec du clonage GitHub. Verifiez votre connexion internet."
         }
@@ -525,7 +601,7 @@ function Prompt-PgPassword {
 
 function Ensure-EnvAndDatabase {
     param([hashtable]$Py, [string]$PgBin, [string]$PgPassword)
-    Write-Step "4/7 Configuration securisee (.env) et base PostgreSQL"
+    Write-Step "5/8 Configuration securisee (.env) et base PostgreSQL"
 
     $envFile = Join-Path $AppDir ".env"
     $isNewEnv = $false
@@ -608,7 +684,7 @@ function Ensure-EnvAndDatabase {
 
 function Install-PythonDependencies {
     param([hashtable]$Py)
-    Write-Step "5/7 Installation des dependances Python"
+    Write-Step "6/8 Installation des dependances Python"
     Push-Location -LiteralPath $AppDir
     try {
         $pipArgs = @()
@@ -631,7 +707,7 @@ function Install-PythonDependencies {
 
 function Initialize-Database {
     param([hashtable]$Py)
-    Write-Step "6/7 Initialisation de la base et migrations Alembic"
+    Write-Step "7/8 Initialisation de la base et migrations Alembic"
     Push-Location -LiteralPath $AppDir
     try {
         $env:PYTHONIOENCODING = "utf-8"
@@ -658,7 +734,7 @@ function Initialize-Database {
 }
 
 function New-AppShortcuts {
-    Write-Step "7/7 Creation des raccourcis Bureau et Menu Demarrer"
+    Write-Step "8/8 Creation des raccourcis Bureau et Menu Demarrer"
     $targetBat = Join-Path $AppDir "LANCER.bat"
     $iconPath  = Join-Path $AppDir "static\FABOuanes.ico"
     $desktop   = [Environment]::GetFolderPath("Desktop")
@@ -706,7 +782,8 @@ if (Test-Path -LiteralPath $existingEnvPath) {
 
 $pyInfo   = Ensure-PythonInstalled
 $pgBinDir = Ensure-PostgresInstalled -PgPassword $pgDefaultPwd
-Download-Or-UpdateApp
+$gitPath  = Ensure-GitInstalled
+Download-Or-UpdateApp -GitExe $gitPath
 $envInfo  = Ensure-EnvAndDatabase -Py $pyInfo -PgBin $pgBinDir -PgPassword $pgDefaultPwd
 Install-PythonDependencies -Py $pyInfo
 Initialize-Database -Py $pyInfo
