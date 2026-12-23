@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import secrets
 
@@ -37,8 +38,10 @@ async def attempt_login(username: str, password: str, request: Request | None = 
 
     user_key = f"user_account:{normalized.lower()}" if normalized else None
 
-    # 1. Check IP and Account lockout
-    if not settings.desktop_mode and (is_locked_out(ip) or (user_key and is_locked_out(user_key))):
+    lockout_enabled = os.environ.get("FAB_ENABLE_LOGIN_LOCKOUT", "0").strip().lower() in {"1", "true", "yes", "on"}
+
+    # 1. Check IP and Account lockout (disabled by default; enable via FAB_ENABLE_LOGIN_LOCKOUT=1)
+    if lockout_enabled and not settings.desktop_mode and (is_locked_out(ip) or (user_key and is_locked_out(user_key))):
         audit_event(
             action="login",
             entity_type="user",
@@ -51,7 +54,7 @@ async def attempt_login(username: str, password: str, request: Request | None = 
 
     # 2. Check standard rate limit (réduit à 5 tentatives / 5 minutes)
     login_key = f"login:{ip}:{normalized.lower()}"
-    if not settings.desktop_mode and not consume_rate_limit(login_key, 5, 300):
+    if lockout_enabled and not settings.desktop_mode and not consume_rate_limit(login_key, 5, 300):
         audit_event(
             action="login",
             entity_type="user",
@@ -64,8 +67,8 @@ async def attempt_login(username: str, password: str, request: Request | None = 
 
     user = await get_user_by_username(normalized)
 
-    # Check if user account is locked in DB
-    if user:
+    # Check if user account is locked in DB (only when FAB_ENABLE_LOGIN_LOCKOUT=1)
+    if lockout_enabled and user:
         from datetime import datetime
 
         locked_until = user.get("locked_until")
@@ -117,23 +120,24 @@ async def attempt_login(username: str, password: str, request: Request | None = 
 
         return {"ok": True, "user": user}
 
-    # Failed attempt: record failure on both IP, rate_limit_store, and DB user table
-    record_login_failure(ip)
-    if user_key:
-        record_login_failure(user_key)
-    if user:
-        from app.modules.users.repository import record_account_login_failure
+    # Failed attempt: only lock out accounts when FAB_ENABLE_LOGIN_LOCKOUT=1
+    if lockout_enabled:
+        record_login_failure(ip)
+        if user_key:
+            record_login_failure(user_key)
+        if user:
+            from app.modules.users.repository import record_account_login_failure
 
-        new_cnt, is_locked = await record_account_login_failure(int(user["id"]), max_attempts=5, lockout_minutes=15)
-        if is_locked:
-            audit_event(
-                action="account_lockout",
-                entity_type="user",
-                entity_id=user["id"],
-                status="warning",
-                actor={"username": normalized, "role": user.get("role", "operator")},
-                meta={"reason": "max_failed_attempts_reached"},
-            )
+            new_cnt, is_locked = await record_account_login_failure(int(user["id"]), max_attempts=5, lockout_minutes=15)
+            if is_locked:
+                audit_event(
+                    action="account_lockout",
+                    entity_type="user",
+                    entity_id=user["id"],
+                    status="warning",
+                    actor={"username": normalized, "role": user.get("role", "operator")},
+                    meta={"reason": "max_failed_attempts_reached"},
+                )
 
     reason = "inactive" if user and not int(user.get("is_active", 1) or 0) else "invalid_credentials"
     audit_event(

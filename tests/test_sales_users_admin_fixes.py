@@ -128,6 +128,7 @@ def test_users_service_utc_lockout_and_bool_password_update():
             "last_password_change_at": None,
         }
         with (
+            patch.dict("os.environ", {"FAB_ENABLE_LOGIN_LOCKOUT": "1"}),
             patch.object(usvc, "get_user_by_username", new_callable=AsyncMock, return_value=locked_user),
             patch.object(usvc, "is_locked_out", return_value=False),
             patch.object(usvc, "consume_rate_limit", return_value=True),
@@ -136,6 +137,17 @@ def test_users_service_utc_lockout_and_bool_password_update():
             res = await usvc.attempt_login("locked_u", "StrongPass!123")
             assert res["ok"] is False
             assert res["status"] == 423
+
+        with (
+            patch.dict("os.environ", {"FAB_ENABLE_LOGIN_LOCKOUT": "0"}),
+            patch.object(usvc, "get_user_by_username", new_callable=AsyncMock, return_value=locked_user),
+            patch("app.modules.users.repository.reset_account_login_failures", new_callable=AsyncMock),
+            patch.object(usvc, "touch_login", new_callable=AsyncMock),
+            patch.object(usvc, "log_activity"),
+            patch.object(usvc, "audit_event"),
+        ):
+            res_unlocked = await usvc.attempt_login("locked_u", "StrongPass!123")
+            assert res_unlocked["ok"] is True
 
         # change_user_password must pass bool False (not int 0) to update_password
         captured = {}
