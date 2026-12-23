@@ -1136,7 +1136,7 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
 
 .drawer-brand-name {
   font-weight: 800;
-  color: #fff;
+  color: var(--text);
   line-height: 1;
 }
 
@@ -1144,7 +1144,7 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
   font-size: .7rem;
   letter-spacing: .08em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, .45);
+  color: var(--muted);
   margin-top: 4px;
 }
 
@@ -4294,21 +4294,21 @@ iframe {
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, .08);
+  border-bottom: 1px solid var(--line);
 }
 
 .nav-drawer-close {
   background: none;
   border: none;
-  color: #fff;
+  color: var(--text);
   font-size: 1.4rem;
   cursor: pointer;
-  padding: 4px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
 }
 
 .nav-drawer-close:hover {
-  background: rgba(255, 255, 255, .1);
+  background: rgba(100, 116, 139, .14);
 }
 
 .nav-drawer-body {
@@ -4321,27 +4321,35 @@ iframe {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 13px 16px;
-  color: rgba(255, 255, 255, .85);
+  padding: 12px 14px;
+  color: var(--text);
   text-decoration: none;
-  border-radius: 10px;
-  font-weight: 800;
-  font-size: 1rem;
-  transition: all .15s;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 0.96rem;
+  transition: background-color .14s ease, color .14s ease;
   margin-bottom: 2px;
 }
 
 .drawer-link:hover,
 .drawer-link.active {
-  background: rgba(255, 255, 255, .12);
-  color: #fff;
+  background: rgba(0, 122, 255, .12);
+  color: var(--accent, #007AFF);
+}
+
+[data-theme="dark"] .drawer-link:hover,
+[data-theme="dark"] .drawer-link.active,
+[data-theme="windows-dark"] .drawer-link:hover,
+[data-theme="windows-dark"] .drawer-link.active {
+  background: rgba(10, 132, 255, .22);
+  color: #60a5fa;
 }
 
 .drawer-link i {
-  font-size: 1.15rem;
+  font-size: 1.12rem;
   width: 22px;
   text-align: center;
-  opacity: .8;
+  opacity: .85;
 }
 
 .drawer-link-btn {
@@ -4383,24 +4391,34 @@ iframe {
   gap: 10px;
   padding: 10px 14px;
   border-radius: 10px;
-  color: rgba(255, 255, 255, .72);
+  color: var(--text);
+  opacity: .88;
   text-decoration: none;
   font-size: .92rem;
-  font-weight: 800;
-  transition: all .15s;
+  font-weight: 600;
+  transition: background-color .14s ease, color .14s ease, opacity .14s ease;
 }
 
 .drawer-sublink:hover,
 .drawer-sublink.active {
-  background: rgba(255, 255, 255, .10);
-  color: #fff;
+  background: rgba(0, 122, 255, .12);
+  color: var(--accent, #007AFF);
+  opacity: 1;
+}
+
+[data-theme="dark"] .drawer-sublink:hover,
+[data-theme="dark"] .drawer-sublink.active,
+[data-theme="windows-dark"] .drawer-sublink:hover,
+[data-theme="windows-dark"] .drawer-sublink.active {
+  background: rgba(10, 132, 255, .2);
+  color: #60a5fa;
 }
 
 .drawer-sublink i {
   font-size: 1rem;
   width: 20px;
   text-align: center;
-  opacity: .75;
+  opacity: .8;
 }
 
 .drawer-caret {
@@ -4415,7 +4433,7 @@ iframe {
 
 .drawer-divider {
   height: 1px;
-  background: rgba(255, 255, 255, .08);
+  background: var(--line);
   margin: 10px 0;
 }
 
@@ -4424,7 +4442,7 @@ iframe {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .08em;
-  color: rgba(255, 255, 255, .3);
+  color: var(--muted);
   padding: 8px 16px 4px;
 }
 
@@ -7332,6 +7350,18 @@ html[data-perf="luxe"] body:not(.print-route) .expenses-table-card:hover,
 html[data-perf="luxe"] body:not(.print-route) .bons-table-card:hover,
 html[data-perf="luxe"] body:not(.print-route) .dash-panel:hover {
   transform: none !important;
+}
+
+/* Ensure mobile drawer surface is highly readable in both light and dark modes */
+body:not(.print-route) .nav-drawer {
+  background: rgba(255, 255, 255, 0.88) !important;
+  color: var(--text) !important;
+}
+
+[data-theme="dark"] body:not(.print-route) .nav-drawer,
+[data-theme="windows-dark"] body:not(.print-route) .nav-drawer {
+  background: rgba(18, 22, 34, 0.9) !important;
+  color: #f8fafc !important;
 }
 
 /* Active style for 1-click performance selector in Admin UI Prefs */
