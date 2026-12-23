@@ -1,7 +1,7 @@
 """Lanceur desktop FABOuanes."""
 import os
 import sys
-os.environ["FAB_DESKTOP"] = "1"
+os.environ.setdefault("FAB_DESKTOP", "1")
 def detect_and_apply_adaptive_hardware_profile():
     if "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS" in os.environ or "--disable-gpu" in sys.argv:
         return
@@ -31,7 +31,6 @@ def detect_and_apply_adaptive_hardware_profile():
             pass
 
     has_dedicated_gpu = False
-    gpu_name = "Intégré / Standard"
     if sys.platform == "win32":
         try:
             import subprocess
@@ -51,10 +50,6 @@ def detect_and_apply_adaptive_hardware_profile():
             out_lower = out.lower()
             if any(brand in out_lower for brand in ("nvidia", "geforce", "rtx", "gtx", "radeon", "arc")):
                 has_dedicated_gpu = True
-                for line in out.splitlines():
-                    if any(b in line.lower() for b in ("nvidia", "geforce", "rtx", "gtx", "radeon", "arc")):
-                        gpu_name = line.strip()
-                        break
         except Exception:
             pass
 

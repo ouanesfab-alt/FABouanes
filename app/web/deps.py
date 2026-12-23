@@ -8,7 +8,7 @@ import os
 import re
 import secrets
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -208,7 +208,7 @@ def app_url_for(request: Request, name: str, **params: Any) -> str:
     if name == "static":
         filename = str(params.get("filename", "")).lstrip("/")
         query_params = {key: value for key, value in params.items() if key != "filename"}
-        query_params["v"] = STARTUP_TIMESTAMP
+        query_params.setdefault("v", STARTUP_TIMESTAMP)
         return _append_query(f"/static/{filename}", query_params)
     route_params = _route_param_names(request.app, name)
     try:
@@ -387,6 +387,8 @@ def load_user_from_session(request: Request):
                 last_change_dt = datetime.fromisoformat(last_change)
             else:
                 last_change_dt = last_change
+            if last_change_dt.tzinfo is None:
+                last_change_dt = last_change_dt.replace(tzinfo=timezone.utc)
             last_change_ts = last_change_dt.timestamp()
             # If session was authenticated before password change (with 5s buffer), revoke
             if auth_time is None or float(auth_time) < (last_change_ts - 5):
@@ -446,6 +448,8 @@ async def load_user_from_session_async(request: Request, db: AsyncSession) -> di
                 last_change_dt = datetime.fromisoformat(last_change)
             else:
                 last_change_dt = last_change
+            if last_change_dt.tzinfo is None:
+                last_change_dt = last_change_dt.replace(tzinfo=timezone.utc)
             last_change_ts = last_change_dt.timestamp()
             if auth_time is None or float(auth_time) < (last_change_ts - 5):
                 request.session.clear()

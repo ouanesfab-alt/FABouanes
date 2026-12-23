@@ -49,8 +49,10 @@ USER fabuser
 # Environment defaults (override at runtime)
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    FAB_DATA_DIR=/app/data \
     FAB_HOST=0.0.0.0 \
     FAB_PORT=5000 \
+    FAB_PASSWORD_MODE=password \
     WEB_CONCURRENCY=1 \
     FAB_LOG_JSON=1
 

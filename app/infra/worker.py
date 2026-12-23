@@ -623,12 +623,6 @@ def cleanup_background_jobs():
             execute_db("DELETE FROM idempotent_requests WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '7 days'")
         except Exception as cleanup_err:
             logger.debug("Idempotent requests cleanup skipped: %s", cleanup_err)
-        try:
-            from app.core.rate_limit_store import get_rate_limit_store
-
-            get_rate_limit_store().clean_expired()
-        except Exception as store_err:
-            logger.debug("Rate limit store cleanup skipped: %s", store_err)
         logger.info("Completed stale job recovery and database cleanup")
     except Exception as exc:
         logger.error("Failed to run background jobs cleanup: %s", exc)
@@ -646,7 +640,7 @@ def _worker_poll_loop():
         listen_conn = pool_manager.connect_database(DATABASE_URL)
         listen_conn.execute("LISTEN background_jobs_channel")
         listen_conn.commit()
-        raw = getattr(listen_conn, "_conn", listen_conn)
+        raw = getattr(listen_conn, "conn", None) or getattr(listen_conn, "_conn", listen_conn)
         sock = getattr(raw, "_sock", None) or getattr(raw, "sock", None)
         if sock:
             listen_fileno = sock.fileno()

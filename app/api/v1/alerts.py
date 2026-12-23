@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -20,8 +20,9 @@ router = APIRouter(prefix="/api/v1", tags=["alerts"])
 
 class StockAlertOut(BaseModel):
     id: int = Field(..., description="Identifiant unique de l'alerte")
-    item_kind: str = Field(..., description="Type d'article (raw ou finished)")
-    item_id: int = Field(..., description="Identifiant de l'article")
+    product_type: str = Field(..., description="Type d'article (raw ou finished)")
+    product_id: int = Field(..., description="Identifiant de l'article")
+    product_name: str = Field(..., description="Nom de l'article")
     current_qty: Decimal = Field(..., description="Quantité actuelle en stock")
     threshold_qty: Decimal = Field(..., description="Seuil critique de déclenchement")
     triggered_at: datetime = Field(..., description="Horodatage de l'alerte")
@@ -66,6 +67,6 @@ async def api_acknowledge_alert(request: Request, alert_id: int, db: AsyncSessio
     if not alert:
         api_error("not_found", "Alerte introuvable.", 404)
     if alert.acknowledged_at is None:
-        alert.acknowledged_at = datetime.now()
+        alert.acknowledged_at = datetime.now(timezone.utc).replace(tzinfo=None)
         await db.commit()
     return json_response(api_success({"acknowledged": True}))

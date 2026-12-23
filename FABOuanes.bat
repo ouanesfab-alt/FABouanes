@@ -55,7 +55,7 @@ $InstallRoot = Join-Path $LocalApp "FABOuanes"
 $AppDir      = Join-Path $InstallRoot "app"
 $TempDir     = Join-Path $env:TEMP "fabouanes_setup"
 $PgPort      = 5432
-$PgDbName    = if ($env:FAB_DB_NAME) { $env:FAB_DB_NAME } else { "fabouanes" }
+$PgDbName    = if ($env:FAB_DB_NAME -and $env:FAB_DB_NAME -match '^[a-zA-Z_][a-zA-Z0-9_]*$') { $env:FAB_DB_NAME } else { "fabouanes" }
 $PgUser      = "postgres"
 $Is64BitOs   = [Environment]::Is64BitOperatingSystem
 
@@ -498,7 +498,8 @@ function Ensure-PostgresInstalled {
         }
 
         if ($null -eq $pgBin -and $pgInstaller -and (Test-Path -LiteralPath $pgInstaller)) {
-            $pgArgs = "--mode unattended --unattendedmodeui none --superpassword `"$PgPassword`" --servicename `"postgresql-x64-18`" --servicepassword `"$PgPassword`" --serverport $PgPort"
+            $safePgPwd = if ($PgPassword -and $PgPassword -notmatch '["\\]') { $PgPassword } else { New-RandomHex -Bytes 12 }
+            $pgArgs = "--mode unattended --unattendedmodeui none --superpassword `"$safePgPwd`" --servicename `"postgresql-x64-18`" --servicepassword `"$safePgPwd`" --serverport $PgPort"
             if (Test-IsAdmin) {
                 $proc = Start-Process -FilePath $pgInstaller -ArgumentList $pgArgs -Wait -PassThru
             } else {
@@ -1093,11 +1094,11 @@ if [ -n "${TERMUX_VERSION:-}" ] || [ -d "/data/data/com.termux" ]; then
         SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
     fi
     if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/setup_termux.sh" ]; then
-        exec bash "$SCRIPT_DIR/setup_termux.sh"
+        exec bash "$SCRIPT_DIR/setup_termux.sh" "$@"
     elif command -v curl >/dev/null 2>&1; then
-        exec bash <(curl -fsSL "$TERMUX_SCRIPT_URL")
+        exec bash <(curl -fsSL "$TERMUX_SCRIPT_URL") "$@"
     elif command -v wget >/dev/null 2>&1; then
-        exec bash <(wget -qO- "$TERMUX_SCRIPT_URL")
+        exec bash <(wget -qO- "$TERMUX_SCRIPT_URL") "$@"
     else
         log_err "curl ou wget introuvable pour lancer setup_termux.sh."
         exit 1
@@ -1611,7 +1612,9 @@ EOF
 
     # Configurer mot de passe postgres et creer la base si absente
     if [ -n "$db_pwd" ] && ! pg_tcp_ok "$db_pwd"; then
-        if pg_exec_sql "ALTER USER ${PG_USER} WITH PASSWORD '${db_pwd}';" >/dev/null 2>&1; then
+        local db_pwd_sql
+        db_pwd_sql="${db_pwd//\'/\'\'}"
+        if pg_exec_sql "ALTER USER ${PG_USER} WITH PASSWORD '${db_pwd_sql}';" >/dev/null 2>&1; then
             log_ok "Mot de passe PostgreSQL synchronise pour '${PG_USER}'."
         else
             log_warn "Impossible de definir le mot de passe PostgreSQL automatiquement."
@@ -1682,8 +1685,13 @@ read_env() {
 
 HOST="\$(read_env FAB_HOST)"; HOST="\${HOST:-127.0.0.1}"
 PORT="\$(read_env FAB_PORT)"; PORT="\${PORT:-5000}"
-URL="http://127.0.0.1:\${PORT}"
-[ "\$HOST" != "127.0.0.1" ] && [ "\$HOST" != "0.0.0.0" ] && URL="http://\${HOST}:\${PORT}"
+if [ "\$HOST" = "127.0.0.1" ] || [ "\$HOST" = "0.0.0.0" ] || [ "\$HOST" = "::" ]; then
+    URL="http://127.0.0.1:\${PORT}"
+elif [[ "\$HOST" == *:* ]]; then
+    URL="http://[\${HOST}]:\${PORT}"
+else
+    URL="http://\${HOST}:\${PORT}"
+fi
 
 use_systemd_sys() { command -v systemctl >/dev/null 2>&1 && [ -f "/etc/systemd/system/\${SERVICE_NAME}.service" ]; }
 use_systemd_usr() { command -v systemctl >/dev/null 2>&1 && [ -f "\$HOME/.config/systemd/user/\${SERVICE_NAME}.service" ]; }
@@ -1709,7 +1717,21 @@ cmd_start() {
             return 0
         fi
         cd "\$APP_DIR"
-        set -a; [ -f "\$ENV_FILE" ] && . "\$ENV_FILE"; set +a
+        if [ -f "\$ENV_FILE" ]; then
+            while IFS= read -r _line || [ -n "\$_line" ]; do
+                _line="\${_line%\$'\\r'}"
+                case "\$_line" in
+                    ""|\\#*) continue ;;
+                    *=*)
+                        _k="\${_line%%=*}"
+                        _v="\${_line#*=}"
+                        if [[ "\$_k" =~ ^[A-Za-z_][A-Za-z0-9_]*\$ ]]; then
+                            export "\${_k}=\${_v}"
+                        fi
+                        ;;
+                esac
+            done < "\$ENV_FILE"
+        fi
         export FAB_DESKTOP=0 PYTHONUNBUFFERED=1
         nohup "\$VENV_DIR/bin/python" -m uvicorn app.main:app --host "\$HOST" --port "\$PORT" --workers 1 >> "\$LOG_FILE" 2>&1 &
         echo \$! > "\$PID_FILE"
@@ -1772,11 +1794,23 @@ cmd_open() {
 }
 
 cmd_update() {
-    cd "\$APP_DIR"
+    cd "\$APP_DIR" || exit 1
     if [ -d ".git" ]; then
-        git pull --ff-only
+        git pull --ff-only || { echo "Echec git pull."; exit 1; }
     fi
-    "\$VENV_DIR/bin/python" -m alembic upgrade head
+    local tmp_req
+    tmp_req="\$(mktemp)"
+    grep -viE '^[[:space:]]*pywebview([=<>!~;[:space:]]|\$)' "\$APP_DIR/requirements.txt" > "\$tmp_req"
+    if ! "\$VENV_DIR/bin/python" -m pip install --prefer-binary -r "\$tmp_req"; then
+        rm -f "\$tmp_req"
+        echo "Echec de la mise a jour des dependances Python."
+        exit 1
+    fi
+    rm -f "\$tmp_req"
+    if ! "\$VENV_DIR/bin/python" -m alembic upgrade head; then
+        echo "Echec de la migration Alembic."
+        exit 1
+    fi
     cmd_stop
     cmd_start
 }
@@ -1856,6 +1890,9 @@ EOF
         if [ "$HAS_SYSTEMD" -eq 1 ] && { [ "$IS_ROOT" -eq 1 ] || [ -n "$SUDO" ]; }; then
             local run_user="${SUDO_USER:-$(id -un)}"
             [ "$IS_ROOT" -eq 1 ] && [ -z "${SUDO_USER:-}" ] && run_user="root"
+            if [ "$run_user" != "root" ]; then
+                run_priv chown -R "${run_user}:${run_user}" "$INSTALL_ROOT" 2>/dev/null || true
+            fi
             local unit_file="/etc/systemd/system/fabouanes.service"
             local tmp_unit
             tmp_unit="$(mktemp)"

@@ -1,3 +1,1 @@
-from app.web.router import router
-
-__all__ = ["router"]
+"""Web layer package (import submodules directly, e.g. app.web.router or app.web.deps)."""

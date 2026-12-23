@@ -69,11 +69,11 @@ def check_lib_with_pkg_config(lib_name: str) -> bool:
     if lib_name == "libffi":
         has_header = os.path.exists(os.path.join(inc_dir, "ffi.h")) or os.path.exists(os.path.join(inc_dir, "ffitarget.h"))
         has_lib = any("libffi" in f for f in os.listdir(lib_dir)) if os.path.exists(lib_dir) else False
-        return has_header or has_lib
+        return has_header and has_lib
     elif lib_name == "openssl":
         has_header = os.path.exists(os.path.join(inc_dir, "openssl"))
         has_lib = any("libssl" in f or "libcrypto" in f for f in os.listdir(lib_dir)) if os.path.exists(lib_dir) else False
-        return has_header or has_lib
+        return has_header and has_lib
 
     return False
 
@@ -116,7 +116,7 @@ def run_requirements_check(verbose: bool = True) -> Tuple[bool, List[str]]:
 def main() -> int:
     """Point d'entrée CLI du script."""
     is_termux = is_termux_environment()
-    
+
     if "--quiet" not in sys.argv:
         print("🔍 Verification des prerequis de compilation Termux / ARM64...")
 

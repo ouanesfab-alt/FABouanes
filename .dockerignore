@@ -63,7 +63,8 @@ LICENSE
 LANCER*.bat
 PUSH_GITHUB.bat
 CREER_INSTALLATEUR_WINDOWS.bat
-scripts/
+scripts/*
+!scripts/build_css.py
 installer/
 deploy/
 .github/

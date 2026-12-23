@@ -3,13 +3,11 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import api_error, api_success, require_api_user
 from app.api.v1._common import add_cache_headers, json_response, payload_to_form_data, payment_payload
 from app.core.async_db import get_async_session
-from app.core.models import Payment
 from app.core.permissions import PERMISSION_OPERATIONS_DELETE, PERMISSION_OPERATIONS_READ, PERMISSION_OPERATIONS_WRITE
 from app.modules.payments.schemas import PaymentCreateSchema
 from app.modules.payments.service import create_payment_from_form, delete_payment_by_id, edit_payment_from_form
@@ -79,14 +77,11 @@ async def api_update_payment(
 
     form_data = payload_to_form_data(payload.model_dump())
     try:
-        await edit_payment_from_form(payment_id, form_data, db=db)
+        new_payment_id = await edit_payment_from_form(payment_id, form_data, db=db)
     except ValueError as e:
         api_error("invalid_value", str(e), 400)
 
-    stmt = select(Payment.id).order_by(Payment.id.desc()).limit(1)
-    res = await db.execute(stmt)
-    latest_id = res.scalar()
-    updated_payment = await payment_payload(latest_id, db=db) if latest_id else None
+    updated_payment = await payment_payload(new_payment_id, db=db) if new_payment_id else None
     return json_response(api_success(updated_payment))
 
 

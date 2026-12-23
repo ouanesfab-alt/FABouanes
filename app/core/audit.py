@@ -22,6 +22,7 @@ _logger = logging.getLogger("fabouanes.audit")
 
 _AUDIT_QUEUE: asyncio.Queue | None = None
 _AUDIT_TASK: asyncio.Task | None = None
+_AUDIT_LOOP: asyncio.AbstractEventLoop | None = None
 _AUDIT_DROPPED = 0
 _last_warned_ts = 0.0
 
@@ -47,11 +48,12 @@ def get_audit_stats() -> dict[str, int]:
 
 
 def start_audit_worker() -> None:
-    global _AUDIT_TASK
+    global _AUDIT_TASK, _AUDIT_LOOP
     if _AUDIT_TASK is not None:
         return
     try:
         loop = asyncio.get_running_loop()
+        _AUDIT_LOOP = loop
         _AUDIT_TASK = loop.create_task(_audit_flusher_task())
     except RuntimeError:
         pass
@@ -423,10 +425,14 @@ def audit_event(
         )
     else:
         try:
+            running_loop = None
             try:
-                loop = asyncio.get_running_loop()
-                loop.call_soon_threadsafe(queue.put_nowait, params)
+                running_loop = asyncio.get_running_loop()
             except RuntimeError:
+                running_loop = None
+            if _AUDIT_LOOP is not None and not _AUDIT_LOOP.is_closed() and running_loop is not _AUDIT_LOOP:
+                _AUDIT_LOOP.call_soon_threadsafe(queue.put_nowait, params)
+            else:
                 queue.put_nowait(params)
         except (asyncio.QueueFull, Exception) as exc:
             _AUDIT_DROPPED += 1

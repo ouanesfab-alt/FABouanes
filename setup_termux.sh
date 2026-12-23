@@ -113,7 +113,11 @@ PID_FILE="$HOME/.fab_uvicorn.pid"
 WATCHDOG_PID_FILE="$HOME/.fab_watchdog.pid"
 STOP_FLAG="$HOME/.fab_stop_flag"
 RESTART_COUNT_FILE="$HOME/.fab_restart_count"
-PORT="${FAB_PORT:-5000}"
+PORT="${FAB_PORT:-}"
+if [ -z "$PORT" ] && [ -f "$APP_DIR/.env" ]; then
+    PORT="$(grep -E '^FAB_PORT=' "$APP_DIR/.env" 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '\r' || true)"
+fi
+PORT="${PORT:-5000}"
 
 # ─── Couleurs ANSI ───────────────────────────────────────────────────────────
 RED='\033[0;31m'
@@ -180,7 +184,7 @@ rotate_logs() {
 
 # ─── Synchronisation des sauvegardes vers le stockage interne Android ────────
 sync_backups_to_sdcard() {
-    local source_dir="$APP_DIR/app_data/backups/local"
+    local source_dir="$HOME/FABOuanes/backups/local"
     local dest_dir="$HOME/storage/shared/Documents/FABouanes_Backups"
     if [ ! -d "$HOME/storage/shared" ]; then
         return 0
@@ -518,7 +522,6 @@ stop_uvicorn_only() {
         fuser -k "${PORT}/tcp" >/dev/null 2>&1 || true
     fi
     pkill -f "uvicorn app.main:app" 2>/dev/null || true
-    pkill -f "launcher.py" 2>/dev/null || true
 }
 
 print_access_urls() {
