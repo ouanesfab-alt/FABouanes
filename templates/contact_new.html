@@ -2,10 +2,11 @@
 {% block content %}
 <div class="entity-form-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1" id="pageTitle">Nouveau contact</h2>
-      <p class="entity-form-summary mb-0" id="pageSummary">Renseignez les coordonnées et informations pour enregistrer la fiche de contact.</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon amber"><i class="bi bi-person-plus-fill"></i></span>
+      <h2 class="section-title mb-0" id="pageTitle">Nouveau contact</h2>
     </div>
+    <a href="{{ url_for('contacts') }}" class="btn btn-page-action-secondary" id="btnBackTop"><i class="bi bi-arrow-left me-1"></i>Retour</a>
   </div>
 
   <div class="entity-form-shell is-narrow">
@@ -57,16 +58,9 @@
           <textarea name="notes" class="form-control" rows="3" id="inputNotes">{{ client.notes if client else '' }}</textarea>
         </div>
         
-        <!-- Info notes -->
-        <div class="span-12" id="infoNoteWrapper">
-          <div class="entity-form-note" id="infoNoteText">
-            Le crédit initial sert de point de départ pour le suivi des dettes et des versements du client.
-          </div>
-        </div>
-
         <div class="span-12 entity-form-actions">
-          <button class="btn btn-warning" id="btnSubmit">Enregistrer le contact</button>
-          <a href="{{ url_for('contacts') }}" class="btn btn-outline-secondary" id="btnCancel">Annuler</a>
+          <button class="btn btn-primary" id="btnSubmit"><i class="bi bi-check-lg me-1"></i>Enregistrer</button>
+          <a href="{{ url_for('contacts') }}" class="btn btn-page-action-secondary" id="btnCancel">Annuler</a>
         </div>
       </form>
     </div>
@@ -102,8 +96,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const inputLim = document.getElementById('inputCreditLimit');
       if (inputLim) inputLim.disabled = false;
       pageTitle.textContent = "Ajouter un client";
-      pageSummary.textContent = "Renseignez les coordonnées et le crédit initial avant d'enregistrer la fiche client.";
-      infoNoteText.textContent = "Le crédit initial sert de point de départ pour le suivi des dettes et des versements du client.";
+      if (pageSummary) pageSummary.textContent = "";
+      if (infoNoteText) infoNoteText.textContent = "";
       btnSubmit.textContent = "Enregistrer le client";
       btnCancel.href = CONTACTS_PAGE + "?type=client";
     } else {
@@ -116,8 +110,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const inputLim = document.getElementById('inputCreditLimit');
       if (inputLim) inputLim.disabled = true;
       pageTitle.textContent = "Ajouter un fournisseur";
-      pageSummary.textContent = "Créez une fiche fournisseur simple pour suivre les achats et les références de contact.";
-      infoNoteText.textContent = "Ajoutez ici les informations pratiques utiles aux prochains achats et aux rappels de livraison.";
+      if (pageSummary) pageSummary.textContent = "";
+      if (infoNoteText) infoNoteText.textContent = "";
       btnSubmit.textContent = "Enregistrer le fournisseur";
       btnCancel.href = CONTACTS_PAGE + "?type=supplier";
     }

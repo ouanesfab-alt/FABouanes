@@ -2,10 +2,11 @@
 {% block content %}
 <div class="entity-form-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1">Nouveau produit / matière</h2>
-      <p class="entity-form-summary mb-0">Renseignez les informations de base, puis enregistrez l'article dans le catalogue.</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon emerald"><i class="bi bi-box-seam-fill"></i></span>
+      <h2 class="section-title mb-0">Nouveau produit / matière</h2>
     </div>
+    <a href="{{ url_for('catalog') }}" class="btn btn-page-action-secondary"><i class="bi bi-arrow-left me-1"></i>Retour</a>
   </div>
 
   <div class="entity-form-shell is-narrow">
@@ -64,16 +65,15 @@
           <input name="alert_threshold" id="alertThresholdInput" type="text" inputmode="decimal" value="0" class="form-control">
         </div>
         <div class="span-12">
-          <div class="entity-form-note">
-            Les prix saisis ici servent de référence pour les opérations et le calcul du bénéfice.
-            Aperçu : 1 kg = <strong><span id="kgPrev">0</span> DA</strong>,
-            <span id="sacLabelSpan">1 sac</span> = <strong><span id="sacPrev">0</span> DA</strong>,
-            1 Qt = <strong><span id="qtPrev">0</span> DA</strong>.
+          <div class="entity-form-note list-num">
+            1 kg = <strong><span id="kgPrev">0</span> DA</strong> ·
+            <span id="sacLabelSpan">1 sac</span> = <strong><span id="sacPrev">0</span> DA</strong> ·
+            1 Qt = <strong><span id="qtPrev">0</span> DA</strong>
           </div>
         </div>
         <div class="span-12 entity-form-actions">
-          <button class="btn btn-primary">Enregistrer</button>
-          <a href="{{ url_for('catalog') }}" class="btn btn-outline-secondary">Retour</a>
+          <button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Enregistrer</button>
+          <a href="{{ url_for('catalog') }}" class="btn btn-page-action-secondary">Annuler</a>
         </div>
       </form>
     </div>

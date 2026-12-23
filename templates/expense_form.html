@@ -2,17 +2,18 @@
 {% import 'partials/macros.html' as macros %}
 {% block content %}
 <style nonce="{{ csp_nonce }}">
-  .expense-form-page{display:flex;flex-direction:column;gap:18px;max-width:680px;}
+  .expense-form-page{display:flex;flex-direction:column;gap:18px;max-width:680px;margin:0 auto;width:100%;}
   .expense-form-card{padding:28px;}
   @media(max-width:767px){.expense-form-card{padding:18px;}}
 </style>
 
 <div class="expense-form-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1"><i class="bi bi-wallet2 me-2"></i>{{ 'Modifier la dépense' if expense and expense.id else 'Nouvelle dépense' }}</h2>
-      <p class="text-muted mb-0">{{ 'Modifiez les informations ci-dessous.' if expense and expense.id else 'Enregistrez une nouvelle dépense ou charge.' }}</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon red"><i class="bi bi-wallet2"></i></span>
+      <h2 class="section-title mb-0">{{ 'Modifier la dépense' if expense and expense.id else 'Nouvelle dépense' }}</h2>
     </div>
+    <a href="{{ url_for('expenses') }}" class="btn btn-page-action-secondary"><i class="bi bi-arrow-left me-1"></i>Retour</a>
   </div>
 
   <div class="card expense-form-card">
@@ -49,8 +50,8 @@
         </div>
       </div>
       <div class="d-flex gap-2 mt-4">
-        <button type="submit" class="btn btn-danger"><i class="bi bi-check-lg me-2"></i>{{ 'Enregistrer' if expense and expense.id else 'Ajouter' }}</button>
-        <a href="{{ url_for('expenses') }}" class="btn btn-outline-secondary">Annuler</a>
+        <button type="submit" class="btn btn-danger"><i class="bi bi-check-lg me-1"></i>{{ 'Enregistrer' if expense and expense.id else 'Ajouter' }}</button>
+        <a href="{{ url_for('expenses') }}" class="btn btn-page-action-secondary">Annuler</a>
       </div>
     </form>
   </div>

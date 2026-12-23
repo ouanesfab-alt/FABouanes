@@ -7,7 +7,7 @@
   .doc-lines-header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;}
   .doc-lines-actions{display:flex;gap:10px;flex-wrap:wrap;}
   .doc-lines-list{display:flex;flex-direction:column;gap:12px;}
-  .doc-line-card{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--surface);}
+  .doc-line-card{border:1px solid var(--vf-border-outer, var(--line));border-radius:14px;padding:16px;background:var(--vf-bg-subtle, var(--surface));}
   .doc-line-top{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap;}
   .doc-line-grid{display:grid;grid-template-columns:minmax(0,2.4fr) repeat(3,minmax(120px,1fr)) auto;gap:12px;align-items:end;}
   .doc-line-meta{font-size:.9rem;color:var(--muted);}
@@ -22,10 +22,11 @@
 
 <div class="entity-form-page">
   <div class="page-hero mb-0">
-    <div>
-      <h2 class="section-title mb-1" id="operationPageTitle">Nouvelle opération</h2>
-      <p class="entity-form-summary mb-0" id="operationPageSummary">Choisissez le type de transaction à effectuer, renseignez les détails, puis enregistrez l'opération.</p>
+    <div class="list-hero-title-wrap">
+      <span class="list-hero-icon indigo"><i class="bi bi-arrow-left-right"></i></span>
+      <h2 class="section-title mb-0" id="operationPageTitle">Nouvelle opération</h2>
     </div>
+    <a href="{{ url_for('operations') }}" class="btn btn-page-action-secondary"><i class="bi bi-arrow-left me-1"></i>Retour</a>
   </div>
 
   <div class="entity-form-shell is-wide">
@@ -73,7 +74,7 @@
               <label class="form-label mb-1">Lignes d'achat</label>
             </div>
             <div class="doc-lines-actions">
-              <button type="button" class="btn btn-outline-secondary" id="addPurchaseLine">
+              <button type="button" class="btn btn-page-action-secondary" id="addPurchaseLine">
                 <i class="bi bi-plus-lg me-1"></i>Ajouter une ligne
               </button>
             </div>
@@ -95,7 +96,7 @@
         </div>
         <div class="span-12 entity-form-actions">
           <button class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Enregistrer le bon d'achat</button>
-          <a href="{{ url_for('operations') }}" class="btn btn-outline-secondary">Annuler</a>
+          <a href="{{ url_for('operations') }}" class="btn btn-page-action-secondary">Annuler</a>
         </div>
       </form>
     </div>
@@ -131,7 +132,7 @@
               <label class="form-label mb-1">Lignes de vente</label>
             </div>
             <div class="doc-lines-actions">
-              <button type="button" class="btn btn-outline-secondary" id="addSaleLine">
+              <button type="button" class="btn btn-page-action-secondary" id="addSaleLine">
                 <i class="bi bi-plus-lg me-1"></i>Ajouter une ligne
               </button>
             </div>
@@ -336,27 +337,27 @@ document.addEventListener('DOMContentLoaded', () => {
     if (opAchat.checked) {
       sectionPurchase.style.display = 'block';
       operationPageTitle.textContent = "Nouvel achat";
-      operationPageSummary.textContent = "Créez un bon d'achat, renseignez les matières premières reçues et les prix unitaires.";
+      if (operationPageSummary) operationPageSummary.textContent = "";
     } else if (opVente.checked) {
       sectionSale.style.display = 'block';
       operationPageTitle.textContent = "Nouvelle vente";
-      operationPageSummary.textContent = "Générez une nouvelle facture client, précisez les produits vendus et les prix appliqués.";
+      if (operationPageSummary) operationPageSummary.textContent = "";
     } else if (opVersement.checked) {
       sectionPayment.style.display = 'block';
       paymentTypeInput.value = 'versement';
       paymentSaleLinkWrapper.style.display = 'block';
-      paymentNoteText.textContent = "Le versement peut être affecté automatiquement à la dette du client ou lié à une créance précise.";
+      if (paymentNoteText) paymentNoteText.textContent = "Le versement peut être affecté automatiquement à la dette du client ou lié à une créance précise.";
       paymentSubmitBtn.textContent = "Enregistrer le versement";
       operationPageTitle.textContent = "Nouveau versement";
-      operationPageSummary.textContent = "Enregistrez un versement reçu de la part d'un client pour régler une créance ou une dette.";
+      if (operationPageSummary) operationPageSummary.textContent = "";
     } else if (opAvance.checked) {
       sectionPayment.style.display = 'block';
       paymentTypeInput.value = 'avance';
       paymentSaleLinkWrapper.style.display = 'none';
-      paymentNoteText.textContent = "Une avance augmente temporairement le solde disponible du client.";
+      if (paymentNoteText) paymentNoteText.textContent = "Une avance augmente temporairement le solde disponible du client.";
       paymentSubmitBtn.textContent = "Enregistrer l'avance";
       operationPageTitle.textContent = "Nouvelle avance";
-      operationPageSummary.textContent = "Saisissez une avance de fonds client, créditée pour de futures livraisons ou ventes.";
+      if (operationPageSummary) operationPageSummary.textContent = "";
     }
   }
 
