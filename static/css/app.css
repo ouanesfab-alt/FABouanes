@@ -7239,3 +7239,105 @@ body:not(.print-route) .fab-chip-btn:hover {
     font-size: 1.05rem;
   }
 }
+
+/* ── Modes graphiques utilisateur : Performance (0 flou) / Équilibré / Luxe (GPU max) ── */
+html[data-perf="perf"] {
+  --vf-blur: none;
+  --vf-blur-strong: none;
+  --vf-blur-input: none;
+  --vf-blur-mobile: none;
+  --backdrop-blur: none;
+  --vf-bg: rgba(255, 255, 255, 0.94);
+  --vf-bg-strong: rgba(255, 255, 255, 0.98);
+  --vf-bg-subtle: rgba(248, 250, 252, 0.92);
+  --vf-bg-input: rgba(255, 255, 255, 0.96);
+  --vf-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  --vf-shadow-lg: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+
+html[data-perf="perf"][data-theme="dark"],
+html[data-perf="perf"][data-theme="windows-dark"] {
+  --vf-bg: rgba(22, 26, 38, 0.96);
+  --vf-bg-strong: rgba(28, 33, 48, 0.98);
+  --vf-bg-subtle: rgba(18, 22, 32, 0.94);
+  --vf-bg-input: rgba(26, 31, 45, 0.96);
+}
+
+html[data-perf="perf"] .sequoia-backdrop::before,
+html[data-perf="perf"] .sequoia-backdrop::after {
+  display: none !important;
+}
+
+html[data-perf="perf"] body:not(.print-route) *,
+html[data-perf="perf"] body:not(.print-route) *::before,
+html[data-perf="perf"] body:not(.print-route) *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-perf="perf"] .dash-ai-dot,
+html[data-perf="perf"] .fab-search-bar,
+html[data-perf="perf"] .fab-chat-bubble {
+  animation: none !important;
+}
+
+/* Mode Luxe : effets macOS/iOS complets (plus gourmand en GPU) */
+html[data-perf="luxe"] {
+  --vf-blur: blur(22px) saturate(195%);
+  --vf-blur-strong: blur(28px) saturate(210%);
+  --vf-blur-input: blur(14px) saturate(165%);
+  --vf-blur-mobile: blur(16px) saturate(180%);
+  --backdrop-blur: blur(24px) saturate(190%);
+}
+
+html[data-perf="luxe"] .sequoia-backdrop::before,
+html[data-perf="luxe"] .sequoia-backdrop::after {
+  filter: blur(80px);
+  -webkit-filter: blur(80px);
+  opacity: 0.78;
+  animation: ambientMeshFloat 22s ease-in-out infinite alternate;
+}
+
+html[data-perf="luxe"] .dash-ai-status.ready .dash-ai-dot {
+  animation: pulseGreenDot 2.2s infinite;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .dash-ai-status,
+html[data-perf="luxe"] body:not(.print-route) .dash-qa-btn,
+html[data-perf="luxe"] body:not(.print-route) .fab-chip-btn,
+html[data-perf="luxe"] body:not(.print-route) .kpi-period-btn {
+  backdrop-filter: var(--vf-blur-input) !important;
+  -webkit-backdrop-filter: var(--vf-blur-input) !important;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .fab-search-bar:focus-within {
+  animation: borderGlowPulse 4s infinite alternate ease-in-out !important;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .fab-search-bar.thinking {
+  animation: borderShimmer 2.5s infinite linear !important;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .card:hover,
+html[data-perf="luxe"] body:not(.print-route) .kpi-card:hover {
+  transform: translateY(-2px) !important;
+}
+
+html[data-perf="luxe"] body:not(.print-route) .table-card:hover,
+html[data-perf="luxe"] body:not(.print-route) .contacts-table-card:hover,
+html[data-perf="luxe"] body:not(.print-route) .catalog-table-card:hover,
+html[data-perf="luxe"] body:not(.print-route) .transactions-table-card:hover,
+html[data-perf="luxe"] body:not(.print-route) .production-table-card:hover,
+html[data-perf="luxe"] body:not(.print-route) .expenses-table-card:hover,
+html[data-perf="luxe"] body:not(.print-route) .bons-table-card:hover,
+html[data-perf="luxe"] body:not(.print-route) .dash-panel:hover {
+  transform: none !important;
+}
+
+/* Active style for 1-click performance selector in Admin UI Prefs */
+.js-perf-mode.active {
+  border-color: var(--accent, #007AFF) !important;
+  background: rgba(0, 122, 255, 0.1) !important;
+  color: var(--text) !important;
+  box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.2);
+}

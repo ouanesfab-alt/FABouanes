@@ -6,6 +6,7 @@ const themeColors = {
 };
 const fonts = { jakarta: true, arial: true, segoe: true, system: true };
 const navLayouts = { horizontal: true, vertical: true };
+const perfModes = { perf: true, balanced: true, luxe: true };
 
 function readStorage(key, fallback) {
   try {
@@ -99,6 +100,15 @@ export function applyNavHidden(hidden) {
   updateSideNavToggle();
 }
 
+export function applyPerfMode(mode) {
+  const name = perfModes[mode] ? mode : 'balanced';
+  document.documentElement.setAttribute('data-perf', name);
+  markSelected('.js-perf-mode', 'perfMode', name);
+  try {
+    document.dispatchEvent(new CustomEvent('fab:perf-changed', { detail: { mode: name } }));
+  } catch (e) {}
+}
+
 export function initThemeModule() {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -110,6 +120,7 @@ export function initThemeModule() {
   applyFont(readStorage('fab_font', 'system'));
   applyNavHidden(readStorage('fab_nav_hidden', '0') === '1');
   applyNavLayout(readStorage('fab_nav_layout', 'horizontal'));
+  applyPerfMode(readStorage('fab_perf_mode', 'balanced'));
 
   document.addEventListener('click', function (event) {
     const navToggle = event.target.closest('#themeToggleBtnNavbar');
@@ -146,6 +157,15 @@ export function initThemeModule() {
       const layout = navButton.dataset.navLayout;
       applyNavLayout(layout);
       writeStorage('fab_nav_layout', layout);
+      return;
+    }
+
+    const perfButton = event.target.closest('.js-perf-mode');
+    if (perfButton) {
+      event.preventDefault();
+      const mode = perfButton.dataset.perfMode;
+      applyPerfMode(mode);
+      writeStorage('fab_perf_mode', mode);
     }
   });
 
