@@ -104,10 +104,11 @@ function Invoke-Native {
         if ($Quiet) {
             & $Exe @ArgList *> $null
         } else {
-            & $Exe @ArgList
+            & $Exe @ArgList 2>&1 | ForEach-Object { [Console]::Out.WriteLine("$_") }
         }
-        return [int]$LASTEXITCODE
+        return [int]$global:LASTEXITCODE
     } catch {
+        [Console]::Error.WriteLine($_.Exception.Message)
         return 1
     } finally {
         $ErrorActionPreference = $oldEAP
