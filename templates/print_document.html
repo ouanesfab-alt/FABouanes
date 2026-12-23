@@ -23,12 +23,12 @@
     --ink-bg:#f8fafc;
   }
   html,body{overflow-x:auto!important;}
-  body.print-route .app-content{min-width:var(--print-content-width);}
+  body.print-route .app-content{min-width:var(--print-content-width);padding-top:12px !important;}
   .print-doc-shell{width:var(--print-content-width);min-width:var(--print-content-width);max-width:none;margin:0 auto;display:flex;flex-direction:column;gap:var(--print-gap);}
   .print-doc-paper{background:#fff;color:var(--ink);border:1px solid var(--ink-border);border-radius:8px;box-shadow:0 10px 28px rgba(15,23,42,.08);overflow:hidden;min-height:var(--print-paper-height);font-family:"Plus Jakarta Sans",Arial,Helvetica,sans-serif;}
 
   /* ===== EN-TÊTE (Éco-encre aligné PDF ReportLab) ===== */
-  .print-doc-header{padding:var(--print-header-padding) var(--print-body-padding) 6mm;border-bottom:1px solid var(--ink-border-light);break-inside:avoid;page-break-inside:avoid;}
+  .print-doc-header{padding:6mm var(--print-body-padding) 5mm;border-bottom:1px solid var(--ink-border-light);break-inside:avoid;page-break-inside:avoid;}
   .print-doc-top-grid{display:grid;grid-template-columns:minmax(0,1fr) 74mm;gap:8mm;align-items:start;}
   .print-doc-brand-row{display:block;min-width:0;max-width:120mm;}
   .print-doc-brand-logo{display:block;width:min(120mm,100%);height:auto;max-height:40mm;object-fit:contain;object-position:left top;}
@@ -163,9 +163,12 @@
       overflow: visible !important;
       opacity: 1 !important;
       visibility: visible !important;
-      padding: {{ print_layout.page_margin_mm }}mm !important;
+      padding: 0 !important;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
+    }
+    .print-doc-header {
+      padding: 6mm var(--print-body-padding) 5mm !important;
     }
     .print-doc-header, .print-doc-top-grid, .print-doc-client-box, .print-doc-bottom-grid, .print-doc-signatures, .print-doc-footer {
       break-inside: avoid-page;

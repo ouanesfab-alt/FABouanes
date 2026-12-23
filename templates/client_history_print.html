@@ -13,9 +13,9 @@
     --ink-bg:#f8fafc;
   }
   html,body{overflow-x:auto!important;}
-  body.print-route .app-content{min-width:190mm;}
+  body.print-route .app-content{min-width:190mm;padding-top:12px !important;}
   .print-doc-shell{width:190mm;min-width:190mm;max-width:none;margin:0 auto;display:flex;flex-direction:column;gap:5mm;}
-  .print-doc-paper{background:#fff;color:var(--ink);border:1px solid var(--ink-border);border-radius:8px;box-shadow:0 10px 28px rgba(15,23,42,.08);padding:8mm;min-height:277mm;font-family:"Plus Jakarta Sans",var(--font-main),Arial,Helvetica,sans-serif;}
+  .print-doc-paper{background:#fff;color:var(--ink);border:1px solid var(--ink-border);border-radius:8px;box-shadow:0 10px 28px rgba(15,23,42,.08);padding:6mm 10mm 8mm;min-height:277mm;font-family:"Plus Jakarta Sans",var(--font-main),Arial,Helvetica,sans-serif;}
   .print-doc-top{display:grid;grid-template-columns:minmax(0,1fr) 74mm;gap:8mm;align-items:start;margin-bottom:6mm;}
   .print-doc-company{display:block;min-width:0;}
   .print-doc-party{min-width:0;}
@@ -129,7 +129,7 @@
       overflow: visible !important;
       opacity: 1 !important;
       visibility: visible !important;
-      padding: 10mm !important;
+      padding: 6mm 10mm 8mm !important;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
