@@ -61,7 +61,7 @@ export function showToast(message, type = 'info', options = {}) {
 
   const icon = iconMap[normType] || 'info-circle-fill';
   const accent = accentMap[normType] || '#007AFF';
-  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const isDark = ['dark', 'windows-dark'].includes(document.documentElement.getAttribute('data-theme'));
 
   const toastEl = document.createElement('div');
   toastEl.className = 'toast border-0 mb-2 shadow-lg flash-toast';

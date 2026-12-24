@@ -3,15 +3,20 @@ export function initNotificationsModule() {
   const reloadBtn = document.getElementById('pwaReload');
   const dismissBtn = document.getElementById('pwaDismiss');
   let waitingWorker = null;
+  let isOfflineNotice = false;
   
-  function show(message) {
+  function show(message, offline = false) {
     if (!banner) return;
+    isOfflineNotice = !!offline;
     const text = document.getElementById('pwaBannerText');
     if (text && message) text.textContent = message;
     banner.classList.add('show');
   }
   
-  function hide() { if (banner) banner.classList.remove('show'); }
+  function hide() {
+    isOfflineNotice = false;
+    if (banner) banner.classList.remove('show');
+  }
   
   dismissBtn?.addEventListener('click', hide);
   let refreshing = false;
@@ -28,9 +33,11 @@ export function initNotificationsModule() {
     }
   });
   
-  window.addEventListener('online', hide);
+  window.addEventListener('online', function () {
+    if (isOfflineNotice) hide();
+  });
   window.addEventListener('offline', function () {
-    show('Mode hors ligne détecté. Les pages récentes restent disponibles.');
+    show('Mode hors ligne détecté. Les pages récentes restent disponibles.', true);
   });
   
   if (!('serviceWorker' in navigator)) return;

@@ -854,8 +854,17 @@
       }
       try {
         const res = await fetch('/api/admin/users');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        if (data.ok && usersTableBody) {
+        if (!data.ok) {
+          const msg = data.message || "Erreur lors du chargement des utilisateurs.";
+          if (usersTableBody) {
+            usersTableBody.innerHTML = `<tr><td colspan="5" class="text-center text-danger py-4"><i class="bi bi-x-circle"></i> ${escHtml(msg)}</td></tr>`;
+          }
+          showAppToast(msg, "danger");
+          return;
+        }
+        if (usersTableBody) {
           usersTableBody.innerHTML = '';
           data.users.forEach(u => {
             const dateStr = u.created_at ? new Date(u.created_at).toLocaleString('fr-FR', {dateStyle:'short', timeStyle:'short'}) : '-';
@@ -1150,7 +1159,16 @@
     async function loadBackupsList() {
       try {
         const res = await fetch('/api/admin/backups');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (!data.ok) {
+          const msg = data.message || "Erreur lors du chargement des sauvegardes.";
+          if (backupJobsTableBody) {
+            backupJobsTableBody.innerHTML = `<tr><td colspan="4" class="text-center text-danger py-3"><i class="bi bi-x-circle"></i> ${escHtml(msg)}</td></tr>`;
+          }
+          showAppToast(msg, "danger");
+          return;
+        }
         if (data.ok) {
           // Remplir le select de restauration
           if (restoreSelect) {
@@ -1196,6 +1214,10 @@
         }
       } catch (e) {
         console.error(e);
+        if (backupJobsTableBody) {
+          backupJobsTableBody.innerHTML = `<tr><td colspan="4" class="text-center text-danger py-3"><i class="bi bi-x-circle"></i> Erreur lors du chargement.</td></tr>`;
+        }
+        showAppToast("Erreur lors du chargement des sauvegardes : " + e.message, "danger");
       }
     }
 
@@ -1256,7 +1278,7 @@
         
         if (!bObj && aObj) {
           const keys = Object.keys(aObj).filter(k => aObj[k] !== null && aObj[k] !== '');
-          const summary = keys.slice(0, 2).map(k => `${k}: ${aObj[k]}`).join(', ');
+          const summary = keys.slice(0, 2).map(k => `${escHtml(k)}: ${escHtml(aObj[k])}`).join(', ');
           return `<span class="badge bg-success-subtle text-success border">Création</span> <span class="small text-muted">${summary}</span>`;
         }
         
@@ -1268,34 +1290,35 @@
           const diffs = [];
           for (const k of Object.keys(aObj)) {
             if (JSON.stringify(bObj[k]) !== JSON.stringify(aObj[k])) {
-              diffs.push(`<strong>${k}:</strong> ${bObj[k] ?? '—'} ➔ ${aObj[k] ?? '—'}`);
+              diffs.push(`<strong>${escHtml(k)}:</strong> ${bObj[k] != null ? escHtml(bObj[k]) : '—'} ➔ ${aObj[k] != null ? escHtml(aObj[k]) : '—'}`);
             }
           }
           if (diffs.length === 0) return `<span class="text-muted">Aucun changement</span>`;
           return diffs.slice(0, 2).join('<br>') + (diffs.length > 2 ? ` <span class="badge bg-secondary">+${diffs.length - 2} de plus</span>` : '');
         }
       } catch (e) {}
-      return `<div class="small text-muted text-truncate" style="max-width:260px;">${after || before || '—'}</div>`;
+      return `<div class="small text-muted text-truncate" style="max-width:260px;">${escHtml(after || before || '—')}</div>`;
     }
 
     function getActionBadge(action) {
       const act = (action || '').toLowerCase();
+      const safeAction = escHtml(action);
       if (act.includes('delete') || act.includes('shred')) {
-        return `<span class="badge bg-danger-subtle text-danger border border-danger-subtle"><i class="bi bi-trash3 me-1"></i>${action}</span>`;
+        return `<span class="badge bg-danger-subtle text-danger border border-danger-subtle"><i class="bi bi-trash3 me-1"></i>${safeAction}</span>`;
       }
       if (act.includes('create') || act.includes('add')) {
-        return `<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-plus-circle me-1"></i>${action}</span>`;
+        return `<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-plus-circle me-1"></i>${safeAction}</span>`;
       }
       if (act.includes('update') || act.includes('edit') || act.includes('change')) {
-        return `<span class="badge bg-primary-subtle text-primary border border-primary-subtle"><i class="bi bi-pencil me-1"></i>${action}</span>`;
+        return `<span class="badge bg-primary-subtle text-primary border border-primary-subtle"><i class="bi bi-pencil me-1"></i>${safeAction}</span>`;
       }
       if (act.includes('login') || act.includes('logout') || act.includes('auth') || act.includes('unlock')) {
-        return `<span class="badge bg-info-subtle text-info border border-info-subtle"><i class="bi bi-key me-1"></i>${action}</span>`;
+        return `<span class="badge bg-info-subtle text-info border border-info-subtle"><i class="bi bi-key me-1"></i>${safeAction}</span>`;
       }
       if (act.includes('backup') || act.includes('restore')) {
-        return `<span class="badge bg-warning-subtle text-warning border border-warning-subtle"><i class="bi bi-database me-1"></i>${action}</span>`;
+        return `<span class="badge bg-warning-subtle text-warning border border-warning-subtle"><i class="bi bi-database me-1"></i>${safeAction}</span>`;
       }
-      return `<span class="badge bg-secondary-subtle text-body border">${action}</span>`;
+      return `<span class="badge bg-secondary-subtle text-body border">${safeAction}</span>`;
     }
 
     async function loadAuditLogs() {
@@ -1305,8 +1328,17 @@
       try {
         const q = buildAuditQueryString();
         const res = await fetch(`/api/admin/audit?${q}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        if (data.ok && auditLogsTableBody) {
+        if (!data.ok) {
+          const msg = data.message || "Erreur lors du chargement des journaux d'audit.";
+          if (auditLogsTableBody) {
+            auditLogsTableBody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4"><i class="bi bi-x-circle"></i> ${escHtml(msg)}</td></tr>`;
+          }
+          showAppToast(msg, "danger");
+          return;
+        }
+        if (auditLogsTableBody) {
           auditLogsTableBody.innerHTML = '';
           if (data.audit_logs.length === 0) {
             auditLogsTableBody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-4"><i class="bi bi-inbox me-1"></i> Aucun journal d'audit correspondant.</td></tr>`;
@@ -1484,13 +1516,25 @@
     async function loadSystemStatus() {
       try {
         const res = await fetch('/api/admin/system');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (!data.ok) {
+          const msg = data.message || "Erreur lors du chargement du diagnostic système.";
+          if (sysDbBadge) {
+            sysDbBadge.textContent = 'Erreur';
+            sysDbBadge.className = 'badge bg-danger';
+          }
+          showAppToast(msg, "danger");
+          return;
+        }
         if (data.ok) {
           // Cartes
-          if (sysDbPath) sysDbPath.textContent = data.status.database.path;
+          const dbStatusRaw = data.status?.database?.status;
+          const dbStatusLower = dbStatusRaw?.toLowerCase?.() || '';
+          if (sysDbPath) sysDbPath.textContent = data.status?.database?.path ?? '-';
           if (sysDbBadge) {
-            sysDbBadge.textContent = data.status.database.status;
-            sysDbBadge.className = data.status.database.status.toLowerCase().includes('online') || data.status.database.status.toLowerCase().includes('connect') ? 'badge bg-success' : 'badge bg-danger';
+            sysDbBadge.textContent = dbStatusRaw || 'Inconnu';
+            sysDbBadge.className = dbStatusLower.includes('online') || dbStatusLower.includes('connect') ? 'badge bg-success' : 'badge bg-danger';
           }
           if (sysBackupCount) sysBackupCount.textContent = `${data.status.backups.count} fichier(s)`;
           if (sysBackupBadge) {
@@ -1610,6 +1654,11 @@
         }
       } catch (e) {
         console.error(e);
+        if (sysDbBadge) {
+          sysDbBadge.textContent = 'Erreur';
+          sysDbBadge.className = 'badge bg-danger';
+        }
+        showAppToast("Erreur lors du chargement du statut système : " + e.message, "danger");
       }
     }
 

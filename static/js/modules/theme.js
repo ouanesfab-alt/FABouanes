@@ -37,6 +37,7 @@ export function applyTheme(theme, opts) {
   const name = themeColors[theme] ? theme : 'light';
   if (opts && opts.animate) document.documentElement.classList.add('theme-changing');
   document.documentElement.setAttribute('data-theme', name);
+  document.documentElement.setAttribute('data-bs-theme', name.includes('dark') ? 'dark' : 'light');
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', themeColors[name]);
   markSelected('.js-theme', 'themeValue', name);
@@ -53,6 +54,7 @@ export function applyTheme(theme, opts) {
   try {
     document.dispatchEvent(new CustomEvent('fab:theme-changed', { detail: { theme: name } }));
   } catch (e) {}
+  return name;
 }
 
 export function applyFont(font, opts) {
@@ -69,6 +71,7 @@ export function applyFont(font, opts) {
   try {
     document.dispatchEvent(new CustomEvent('fab:font-changed', { detail: { font: name } }));
   } catch (e) {}
+  return name;
 }
 
 export function navHidden() {
@@ -91,13 +94,16 @@ export function applyNavLayout(layout) {
   document.documentElement.setAttribute('data-nav', name);
   markSelected('.js-nav-layout', 'navLayout', name);
   updateSideNavToggle();
+  return name;
 }
 
 export function applyNavHidden(hidden) {
-  const value = hidden ? '1' : '0';
+  const hasToggle = !!document.getElementById('sideNavToggle');
+  const value = (hidden && hasToggle) ? '1' : '0';
   document.documentElement.setAttribute('data-nav-hidden', value);
   writeStorage('fab_nav_hidden', value);
   updateSideNavToggle();
+  return value;
 }
 
 export function applyPerfMode(mode) {
@@ -107,6 +113,7 @@ export function applyPerfMode(mode) {
   try {
     document.dispatchEvent(new CustomEvent('fab:perf-changed', { detail: { mode: name } }));
   } catch (e) {}
+  return name;
 }
 
 export function initThemeModule() {
@@ -128,44 +135,40 @@ export function initThemeModule() {
       event.preventDefault();
       const current = document.documentElement.getAttribute('data-theme') || readStorage('fab_theme', 'light');
       const next = current.includes('dark') ? 'light' : 'dark';
-      applyTheme(next, { animate: true });
-      writeStorage('fab_theme', next);
+      const applied = applyTheme(next, { animate: true });
+      writeStorage('fab_theme', applied);
       return;
     }
 
     const themeButton = event.target.closest('.js-theme');
     if (themeButton) {
       event.preventDefault();
-      const theme = themeButton.dataset.themeValue;
-      applyTheme(theme, { animate: true });
-      writeStorage('fab_theme', theme);
+      const applied = applyTheme(themeButton.dataset.themeValue, { animate: true });
+      writeStorage('fab_theme', applied);
       return;
     }
 
     const fontButton = event.target.closest('.js-font');
     if (fontButton) {
       event.preventDefault();
-      const font = fontButton.dataset.font;
-      applyFont(font, { animate: true });
-      writeStorage('fab_font', font);
+      const applied = applyFont(fontButton.dataset.font, { animate: true });
+      writeStorage('fab_font', applied);
       return;
     }
 
     const navButton = event.target.closest('.js-nav-layout');
     if (navButton) {
       event.preventDefault();
-      const layout = navButton.dataset.navLayout;
-      applyNavLayout(layout);
-      writeStorage('fab_nav_layout', layout);
+      const applied = applyNavLayout(navButton.dataset.navLayout);
+      writeStorage('fab_nav_layout', applied);
       return;
     }
 
     const perfButton = event.target.closest('.js-perf-mode');
     if (perfButton) {
       event.preventDefault();
-      const mode = perfButton.dataset.perfMode;
-      applyPerfMode(mode);
-      writeStorage('fab_perf_mode', mode);
+      const applied = applyPerfMode(perfButton.dataset.perfMode);
+      writeStorage('fab_perf_mode', applied);
     }
   });
 

@@ -96,7 +96,7 @@ export function initContextMenuModule() {
     const hasDelete = !!deleteUrl;
     if (deleteForm) deleteForm.style.display = hasDelete ? 'block' : 'none';
     if (deleteBtn && hasDelete) {
-      deleteForm.action = deleteUrl;
+      if (deleteForm) deleteForm.action = deleteUrl;
       deleteBtn.style.display = 'flex';
       deleteBtn.onclick = function (event) {
         if (!confirm('Supprimer ' + deleteLabel + ' ?')) event.preventDefault();
@@ -209,18 +209,37 @@ export function initContextMenuModule() {
   });
 
   let pressTimer;
+  let lastLongPressAt = 0;
   document.addEventListener('touchstart', function (event) {
+    clearTimeout(pressTimer);
     if (!menu) return;
+    if (event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
     const target = event.target.closest('.context-target');
     if (!target) return;
+    if (target.closest('thead, tfoot') || target.querySelector('th') || target.querySelector('td[colspan]')) return;
+    const touch = event.touches && event.touches[0];
+    if (!touch) return;
+    const x = touch.clientX;
+    const y = touch.clientY;
     pressTimer = setTimeout(function () {
-      const touch = event.touches[0];
-      show(touch.clientX, touch.clientY, target);
+      show(x, y, target);
+      if (menu.style.display === 'block') {
+        lastLongPressAt = Date.now();
+      }
     }, 500);
   }, { passive: true });
   document.addEventListener('touchend', function () { clearTimeout(pressTimer); }, { passive: true });
   document.addEventListener('touchmove', function () { clearTimeout(pressTimer); }, { passive: true });
-  document.addEventListener('click', function (event) { if (menu && !event.target.closest('.context-menu')) hide(); });
+  document.addEventListener('touchcancel', function () { clearTimeout(pressTimer); }, { passive: true });
+  document.addEventListener('click', function (event) {
+    if (lastLongPressAt && (Date.now() - lastLongPressAt) < 400 && !event.target.closest('.context-menu')) {
+      event.preventDefault();
+      event.stopPropagation();
+      lastLongPressAt = 0;
+      return;
+    }
+    if (menu && !event.target.closest('.context-menu')) hide();
+  }, true);
   window.addEventListener('scroll', hide, true);
   window.addEventListener('resize', hide);
 }

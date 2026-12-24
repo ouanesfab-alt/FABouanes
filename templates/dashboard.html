@@ -1597,9 +1597,11 @@
 {% block scripts %}
 <script type="module" src="{{ url_for('static', filename='js/modules/dashboard.js', v='20261220-ai-label-v1') }}" nonce="{{ csp_nonce }}"></script>
 <script nonce="{{ csp_nonce }}">
-	let kpiChartInstance = null;
+	window.kpiChartInstance = null;
 	let currentChartDays = 30;
 	let _chartJsLoading = null;
+	let _kpiChartAbort = null;
+	let _kpiPeriodAbort = null;
 	window._kpiKey = null;
 
 	// Lazy-load Chart.js (208 Ko) uniquement à l'ouverture d'un graphique KPI
@@ -1614,11 +1616,21 @@
 				s.src = "{{ url_for('static', filename='js/chart.umd.min.js') }}";
 				s.async = true;
 				s.addEventListener('load', () => resolve(), { once: true });
-				s.addEventListener('error', () => reject(new Error('Chart.js introuvable')), { once: true });
+				s.addEventListener('error', () => {
+					_chartJsLoading = null;
+					s.remove();
+					reject(new Error('Chart.js introuvable'));
+				}, { once: true });
 				document.head.appendChild(s);
 			});
 		}
-		_chartJsLoading.then(cb).catch(err => console.error('[KPI]', err));
+		_chartJsLoading.then(cb).catch(err => {
+			console.error('[KPI]', err);
+			const chartWrap = document.querySelector('.rpt-chart-wrap');
+			if (chartWrap) {
+				chartWrap.innerHTML = '<div class="text-danger small text-center p-3">Impossible de charger le module de graphique.</div>';
+			}
+		});
 	}
 
 	// ─── Rendu du graphique KPI ───
@@ -1630,22 +1642,30 @@
 		const wrap = document.querySelector('.rpt-chart-wrap');
 		if (!wrap) return;
 
+		if (_kpiChartAbort) {
+			_kpiChartAbort.abort();
+		}
+		const controller = new AbortController();
+		_kpiChartAbort = controller;
+
 		// Nettoyage de l'instance précédente
-		if (kpiChartInstance) {
-			try { kpiChartInstance.destroy(); } catch(e) {}
-			kpiChartInstance = null;
+		if (window.kpiChartInstance) {
+			try { window.kpiChartInstance.destroy(); } catch(e) {}
+			window.kpiChartInstance = null;
 		}
 
 		// Spinner de chargement temporaire
 		wrap.innerHTML = '<div class="d-flex align-items-center justify-content-center h-100"><div class="spinner-border text-primary spinner-border-sm" role="status"></div></div>';
 
 		try {
-			const res = await fetch('/api/kpi-history?metric=' + encodeURIComponent(key) + '&days=' + currentChartDays + '&_t=' + Date.now(), { cache: 'no-store' });
+			const res = await fetch('/api/kpi-history?metric=' + encodeURIComponent(key) + '&days=' + currentChartDays + '&_t=' + Date.now(), { cache: 'no-store', signal: controller.signal });
+			if (controller.signal.aborted) return;
 			if (!res.ok) { 
 				wrap.innerHTML = '<div class="text-muted small text-center p-3">Erreur lors du chargement des données.</div>';
 				return; 
 			}
 			const data = await res.json();
+			if (controller.signal.aborted) return;
 			if (!data.success || !data.values) { 
 				wrap.innerHTML = '<div class="text-muted small text-center p-3">Données indisponibles.</div>';
 				return; 
@@ -1660,6 +1680,7 @@
 			wrap.appendChild(canvas);
 
 			ensureChartJS(() => {
+				if (controller.signal.aborted || !canvas.isConnected) return;
 				const colorMap = {
 					sales:       { line: '#4285F4', fill: 'rgba(66,133,244,0.15)' },
 					cash:        { line: '#34A853', fill: 'rgba(52,168,83,0.15)'  },
@@ -1686,7 +1707,12 @@
 				const isMobile = window.innerWidth <= 575;
 				const xTicksLimit = isMobile ? 5 : 8;
 
-				kpiChartInstance = new Chart(canvas, {
+				if (window.kpiChartInstance) {
+					try { window.kpiChartInstance.destroy(); } catch(e) {}
+					window.kpiChartInstance = null;
+				}
+
+				window.kpiChartInstance = new Chart(canvas, {
 					type: 'line',
 					data: {
 						labels,
@@ -1759,12 +1785,17 @@
 				});
 
 				// Redimensionnement de secours après la fin de la transition CSS du modal
-				setTimeout(() => { if (kpiChartInstance) kpiChartInstance.resize(); }, 150);
-				setTimeout(() => { if (kpiChartInstance) kpiChartInstance.resize(); }, 350);
+				setTimeout(() => { if (window.kpiChartInstance) window.kpiChartInstance.resize(); }, 150);
+				setTimeout(() => { if (window.kpiChartInstance) window.kpiChartInstance.resize(); }, 350);
 			});
 		} catch (err) {
+			if (err?.name === 'AbortError') return;
 			console.error('renderKpiChart error:', err);
 			wrap.innerHTML = '<div class="text-muted small text-center p-3">Erreur lors de l\'affichage du graphique.</div>';
+		} finally {
+			if (_kpiChartAbort === controller) {
+				_kpiChartAbort = null;
+			}
 		}
 	}
 	window.renderKpiChart = renderKpiChart;
@@ -1793,6 +1824,14 @@
 	window.openKpiSheet = openKpiSheet;
 
 	function closeKpiSheet() {
+		if (_kpiChartAbort) {
+			_kpiChartAbort.abort();
+			_kpiChartAbort = null;
+		}
+		if (window.kpiChartInstance) {
+			try { window.kpiChartInstance.destroy(); } catch (e) {}
+			window.kpiChartInstance = null;
+		}
 		var overlay = document.getElementById('kpiSheetOverlay');
 		if (overlay) overlay.classList.remove('open');
 		document.body.classList.remove('kpi-modal-open');
@@ -1863,6 +1902,12 @@
 	}
 
 	async function switchKpiPeriod(period, btn) {
+		if (_kpiPeriodAbort) {
+			_kpiPeriodAbort.abort();
+		}
+		const controller = new AbortController();
+		_kpiPeriodAbort = controller;
+
 		const cards = document.querySelectorAll('.dashboard-kpis .kpi-card');
 		cards.forEach(c => c.style.opacity = '0.7');
 		if (btn) {
@@ -1870,8 +1915,10 @@
 			btn.classList.add('active');
 		}
 		try {
-			const res = await fetch('/api/kpi-period?period=' + period);
+			const res = await fetch('/api/kpi-period?period=' + encodeURIComponent(period), { signal: controller.signal });
+			if (!res.ok) throw new Error('HTTP ' + res.status);
 			const data = await res.json();
+			if (controller.signal.aborted) return;
 			if (data.success) {
 				const suffix = period === 'today' ? ' du jour' : period === 'week' ? ' de la semaine' : ' du mois';
 				document.querySelector('.dashboard-kpis .kpi-card:nth-child(1) .kpi-label').innerText = 'Ventes' + suffix;
@@ -1883,9 +1930,13 @@
 				animateKpiValue('.dashboard-kpis .kpi-card:nth-child(4) .kpi-value', data.receivables);
 			}
 		} catch(err) {
+			if (err?.name === 'AbortError') return;
 			console.error('switchKpiPeriod error:', err);
 		} finally {
-			cards.forEach(c => c.style.opacity = '1');
+			if (_kpiPeriodAbort === controller) {
+				cards.forEach(c => c.style.opacity = '1');
+				_kpiPeriodAbort = null;
+			}
 		}
 	}
 	window.switchKpiPeriod = switchKpiPeriod;

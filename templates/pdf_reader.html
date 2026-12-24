@@ -279,16 +279,19 @@
       background: #ffffff !important;
       color: #000000 !important;
     }
-    nav, footer, .navbar, .sidebar, .btn, .nav-btn, .page-hero, .bons-layout-grid, .mac-modal-header, .mac-modal-close, .modal-frame-scroll-cap {
+    nav, footer, .navbar, .sidebar, .btn, .nav-btn, .page-hero, .bons-page, .category-tabs, .bons-table-card, .mac-modal-header, .mac-modal-close {
       display: none !important;
     }
-    .mac-modal-backdrop {
+    .mac-modal-overlay {
       background: transparent !important;
+      position: static !important;
+      padding: 0 !important;
     }
-    .mac-modal {
+    .mac-modal-window {
       position: relative !important;
       width: 100% !important;
       max-width: 100% !important;
+      height: auto !important;
       margin: 0 !important;
       box-shadow: none !important;
       transform: none !important;
@@ -635,6 +638,8 @@
     });
   });
 
+  window.addEventListener('popstate', () => loadBons(window.location.href, false));
+
   // Attach delegated click listener to table body
   bonsTableBody?.addEventListener('click', function(e) {
     const row = e.target.closest('.bon-row');
@@ -670,37 +675,6 @@
     }
   }
   document.getElementById('modalPreviewCloseBtn')?.addEventListener('click', closeModalPreview);
-
-  // ── Iframe scroll proxy ────────────────────────────────────────────────────
-  // The transparent overlay (#iframeScrollCap) sits on top of the iframe.
-  // When active (pointer-events: all), it captures wheel events and
-  // manually scrolls #modalBody — so the mouse wheel works anywhere in the modal.
-  const iframeScrollCap = document.getElementById('iframeScrollCap');
-  const modalBody = document.getElementById('modalBody');
-
-  if (iframeScrollCap && modalBody) {
-    // Enable pointer events on the overlay (capture mode)
-    iframeScrollCap.style.pointerEvents = 'all';
-
-    iframeScrollCap.addEventListener('wheel', function(e) {
-      e.preventDefault();
-      modalBody.scrollTop += e.deltaY;
-      modalBody.scrollLeft += e.deltaX;
-    }, { passive: false });
-
-    // Touch support: track touch start and move
-    let touchStartY = 0;
-    iframeScrollCap.addEventListener('touchstart', function(e) {
-      touchStartY = e.touches[0].clientY;
-    }, { passive: true });
-
-    iframeScrollCap.addEventListener('touchmove', function(e) {
-      const dy = touchStartY - e.touches[0].clientY;
-      touchStartY = e.touches[0].clientY;
-      modalBody.scrollTop += dy;
-      e.preventDefault();
-    }, { passive: false });
-  }
 })();
 </script>
 {% endblock %}

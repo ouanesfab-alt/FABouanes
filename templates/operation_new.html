@@ -419,6 +419,8 @@
         sectionPayment.style.display = 'block';
         paymentTypeInput.value = 'avance';
         paymentSaleLinkWrapper.style.display = 'none';
+        const paymentSaleLink = document.getElementById('paymentSaleLink');
+        if (paymentSaleLink) paymentSaleLink.value = '';
         if (paymentNoteText) paymentNoteText.textContent = "Une avance augmente temporairement le solde disponible du client.";
         paymentSubmitBtn.textContent = "Enregistrer l'avance";
         operationPageTitle.textContent = "Nouvelle avance";
@@ -452,6 +454,7 @@
         return 50.0;
       }
       if (unit === 'qt' || unit === 'quintal') return 100;
+      if (unit === 'tonne' || unit === 'tonnes' || unit === 't') return 1000;
       return 1;
     }
     function parseNum(value) { return parseFloat(String(value || '0').replace(',', '.').replace(/\s/g, '')) || 0; }
@@ -491,7 +494,7 @@
       }
     }
 
-    async function syncLine(row, resetPrice) {
+    function syncLine(row, resetPrice) {
       const materialSelect = row.querySelector('.purchase-material');
       const unitSelect = row.querySelector('.purchase-unit');
       const priceInput = row.querySelector('.purchase-price');
@@ -501,24 +504,8 @@
       const option = materialSelect.options[materialSelect.selectedIndex];
       const forcedUnit = option.dataset.forceUnit || '';
       let unit = option.dataset.unit || 'kg';
-      let avgCost = parseFloat(option.dataset.price || 0);
-      let stock = parseFloat(option.dataset.stock || 0);
-      try {
-        let kind = 'raw';
-        let realId = materialId;
-        if (materialId.includes(':')) {
-          const parts = materialId.split(':');
-          kind = parts[0];
-          realId = parts[1];
-        }
-        const response = await fetch(`/api/item-info?kind=${kind}&id=${realId}`);
-        const data = await response.json();
-        if (data.ok) {
-          unit = data.item.unit || unit;
-          avgCost = parseFloat(data.item.avg_cost || avgCost || 0);
-          stock = parseFloat(data.item.stock_qty || stock || 0);
-        }
-      } catch (error) { }
+      const avgCost = parseFloat(option.dataset.price || 0);
+      const stock = parseFloat(option.dataset.stock || 0);
       if (forcedUnit) {
         unit = forcedUnit;
         unitSelect.dataset.touched = '';
@@ -527,7 +514,7 @@
         unitSelect.value = unit;
       }
       const displayUnit = forcedUnit || unitSelect.value || unit;
-      if (resetPrice || !priceInput.value) {
+      if ((resetPrice && priceInput.dataset.prefilled !== '1') || !priceInput.value) {
         priceInput.value = (avgCost * unitFactor(displayUnit)).toFixed(2);
       }
       syncCustomField(row);
@@ -549,11 +536,13 @@
       const priceInput = row.querySelector('.purchase-price');
       const removeBtn = row.querySelector('.doc-line-remove');
 
-      materialSelect.addEventListener('change', () => {
+      materialSelect.addEventListener('change', (e) => {
+        if (e.isTrusted) delete priceInput.dataset.prefilled;
         unitSelect.dataset.touched = '';
         syncLine(row, true);
       });
-      unitSelect.addEventListener('change', () => {
+      unitSelect.addEventListener('change', (e) => {
+        if (e.isTrusted) delete priceInput.dataset.prefilled;
         const option = materialSelect.options[materialSelect.selectedIndex];
         if ((option?.dataset.forceUnit || '') === 'unite') {
           unitSelect.value = 'unite';
@@ -610,6 +599,7 @@
         return 50.0;
       }
       if (unit === 'qt' || unit === 'quintal') return 100;
+      if (unit === 'tonne' || unit === 'tonnes' || unit === 't') return 1000;
       return 1;
     }
     function parseNum(value) { return parseFloat(String(value || '0').replace(',', '.').replace(/\s/g, '')) || 0; }
@@ -674,7 +664,7 @@
       }
     }
 
-    async function syncLine(row, resetPrice) {
+    function syncLine(row, resetPrice) {
       const itemSelect = row.querySelector('.sale-item');
       const unitSelect = row.querySelector('.sale-unit');
       const priceInput = row.querySelector('.sale-price');
@@ -684,24 +674,8 @@
       const option = itemSelect.options[itemSelect.selectedIndex];
       const forcedUnit = option.dataset.forceUnit || '';
       let unit = option.dataset.unit || 'kg';
-      let salePrice = parseFloat(option.dataset.price || 0);
-      let stock = parseFloat(option.dataset.stock || 0);
-      try {
-        let kind = 'product';
-        let realId = itemKey;
-        if (itemKey.includes(':')) {
-          const parts = itemKey.split(':');
-          kind = parts[0] === 'finished' ? 'product' : 'raw';
-          realId = parts[1];
-        }
-        const response = await fetch(`/api/item-info?kind=${kind}&id=${realId}`);
-        const data = await response.json();
-        if (data.ok) {
-          unit = data.item.unit || unit;
-          salePrice = parseFloat(data.item.sale_price || salePrice || 0);
-          stock = parseFloat(data.item.stock_qty || stock || 0);
-        }
-      } catch (error) { }
+      const salePrice = parseFloat(option.dataset.price || 0);
+      const stock = parseFloat(option.dataset.stock || 0);
       if (forcedUnit) {
         unit = forcedUnit;
         unitSelect.dataset.touched = '';
@@ -710,7 +684,7 @@
         unitSelect.value = unit;
       }
       const displayUnit = forcedUnit || unitSelect.value || unit;
-      if (resetPrice || !priceInput.value) {
+      if ((resetPrice && priceInput.dataset.prefilled !== '1') || !priceInput.value) {
         priceInput.value = (salePrice * unitFactor(displayUnit)).toFixed(2);
       }
       syncCustomField(row);
@@ -732,11 +706,13 @@
       const priceInput = row.querySelector('.sale-price');
       const removeBtn = row.querySelector('.doc-line-remove');
 
-      itemSelect.addEventListener('change', () => {
+      itemSelect.addEventListener('change', (e) => {
+        if (e.isTrusted) delete priceInput.dataset.prefilled;
         unitSelect.dataset.touched = '';
         syncLine(row, true);
       });
-      unitSelect.addEventListener('change', () => {
+      unitSelect.addEventListener('change', (e) => {
+        if (e.isTrusted) delete priceInput.dataset.prefilled;
         const option = itemSelect.options[itemSelect.selectedIndex];
         if ((option?.dataset.forceUnit || '') === 'unite') {
           unitSelect.value = 'unite';
@@ -929,9 +905,15 @@
     const clientParam = urlParams.get('client_id');
     if (clientParam) {
       const clientSelect = document.getElementById('clientSelect');
-      if (clientSelect) clientSelect.value = clientParam;
+      if (clientSelect) {
+        clientSelect.value = clientParam;
+        clientSelect.dispatchEvent(new Event('change'));
+      }
       const paymentClientSelect = document.getElementById('paymentClientSelect');
-      if (paymentClientSelect) paymentClientSelect.value = clientParam;
+      if (paymentClientSelect) {
+        paymentClientSelect.value = clientParam;
+        paymentClientSelect.dispatchEvent(new Event('change'));
+      }
     }
 
     const supplierParam = urlParams.get('supplier_id');
@@ -1003,6 +985,7 @@
           if (priceParam) {
             const priceInput = firstRow.querySelector('.purchase-price');
             if (priceInput) {
+              priceInput.dataset.prefilled = '1';
               priceInput.value = priceParam;
               priceInput.dispatchEvent(new Event('input'));
             }
@@ -1037,6 +1020,7 @@
           if (priceParam) {
             const priceInput = firstRow.querySelector('.sale-price');
             if (priceInput) {
+              priceInput.dataset.prefilled = '1';
               priceInput.value = priceParam;
               priceInput.dispatchEvent(new Event('input'));
             }

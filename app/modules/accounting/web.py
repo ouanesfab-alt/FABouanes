@@ -19,6 +19,7 @@ from app.modules.accounting.service import transactions_context
 from app.modules.production.web import edit_production_notes  # noqa: F401 (compat)
 from app.modules.purchases.service import PurchaseService
 from app.modules.sales.service import SalesService
+from app.modules.payments.repository import attach_client_balances
 from app.modules.payments.service import new_payment_context
 from app.infra.printing import COMPANY_INFO, PRINT_LAYOUT, build_print_payload, generate_invoice_pdf
 from app.web.deps import (
@@ -465,6 +466,7 @@ async def new_operation_page(request: Request, db: AsyncSession = Depends(get_as
 
     clients_res = await db.execute(select(Client).order_by(Client.name))
     context["clients"] = [c.model_dump() for c in clients_res.scalars().all()]
+    await attach_client_balances(db, context["clients"])
 
     suppliers_res = await db.execute(select(Supplier).order_by(Supplier.name))
     context["suppliers"] = [s.model_dump() for s in suppliers_res.scalars().all()]

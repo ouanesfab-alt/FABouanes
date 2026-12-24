@@ -54,6 +54,13 @@
       }
       window.addEventListener('online', function() { retryDelay = 2000; connect(); });
       window.addEventListener('pagehide', function() { closedByPage = true; clearTimeout(reconnectTimer); try { ws && ws.close(); } catch (_) {} });
+      window.addEventListener('pageshow', function(event) {
+          if (event.persisted) {
+              closedByPage = false;
+              retryDelay = 2000;
+              connect();
+          }
+      });
       
       function showToast(message, category = "info", autoRefresh = false) {
           const duration = autoRefresh ? 6000 : 4500;

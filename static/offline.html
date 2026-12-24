@@ -53,20 +53,21 @@
   <div class="offline-card">
     <i class="bi bi-wifi-off offline-icon"></i>
     <h2>Vous êtes hors ligne</h2>
-    <p>Cette page nécessite une connexion.<br>
-       Vous pouvez toujours saisir des <strong>ventes</strong> et des <strong>paiements</strong>.</p>
+    <p>Impossible de charger cette page sans connexion réseau.<br>
+       Vérifiez votre connexion puis réessayez. Les opérations déjà enregistrées hors ligne restent conservées sur cet appareil.</p>
     <div class="d-flex gap-2 justify-content-center mt-4">
-      <a href="/sales/new" class="btn btn-success">
-        <i class="bi bi-plus-circle me-1"></i>Nouvelle vente
-      </a>
-      <a href="/payments/new" class="btn btn-outline-light">
-        <i class="bi bi-cash me-1"></i>Paiement
-      </a>
+      <button type="button" id="retry-btn" class="btn btn-success">
+        <i class="bi bi-arrow-clockwise me-1"></i>Réessayer
+      </button>
     </div>
     <div id="pending-count" hidden></div>
   </div>
   <script type="module">
     import { countPending } from '/static/js/offline-db.js';
+    const retryBtn = document.getElementById('retry-btn');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => window.location.reload());
+    }
     countPending().then(n => {
       if (n > 0) {
         const el = document.getElementById('pending-count');

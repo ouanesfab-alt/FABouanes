@@ -4,6 +4,7 @@
       var t = localStorage.getItem('fab_theme') || 'light';
       if (t === 'auto') t = 'light';
       document.documentElement.setAttribute('data-theme', t);
+      document.documentElement.setAttribute('data-bs-theme', t.includes('dark') ? 'dark' : 'light');
       var f = localStorage.getItem('fab_font') || 'system';
       document.documentElement.setAttribute('data-font', f);
       var n = localStorage.getItem('fab_nav_layout') || 'horizontal';

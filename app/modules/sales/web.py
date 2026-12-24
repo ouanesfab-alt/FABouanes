@@ -11,6 +11,7 @@ from app.core.exceptions import get_friendly_error_message
 from app.core.models import Client
 from app.core.permissions import PERMISSION_OPERATIONS_DELETE, PERMISSION_OPERATIONS_READ, PERMISSION_OPERATIONS_WRITE
 from app.core.request_state import set_state_value
+from app.modules.payments.repository import attach_client_balances
 from app.modules.sales.schemas import SaleFormSchema
 from app.modules.sales.service import SalesService
 from app.web.deps import csrf_protect, flash, require_permission, template_context, templates, wants_print_after_submit
@@ -126,6 +127,7 @@ async def edit_sale_document_page(request: Request, document_id: int, db: AsyncS
     stmt = select(Client).order_by(Client.name)
     res = await db.execute(stmt)
     form_context["clients"] = [c.model_dump() for c in res.scalars().all()]
+    await attach_client_balances(db, form_context["clients"])
 
     return templates.TemplateResponse("sale_edit.html", template_context(request, **form_context))
 
@@ -185,6 +187,7 @@ async def edit_sale_page(request: Request, kind: str, row_id: int, db: AsyncSess
     stmt = select(Client).order_by(Client.name)
     res = await db.execute(stmt)
     form_context["clients"] = [c.model_dump() for c in res.scalars().all()]
+    await attach_client_balances(db, form_context["clients"])
 
     return templates.TemplateResponse("sale_edit.html", template_context(request, **form_context))
 

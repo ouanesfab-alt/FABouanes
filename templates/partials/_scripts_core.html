@@ -37,7 +37,7 @@
     // Delegated handlers replacing removed inline onclick attributes (strict CSP safe)
     document.addEventListener('click', function (e) {
       const ctxInv = e.target.closest('.js-context-invoice');
-      if (ctxInv && ctxInv.href && !ctxInv.href.endsWith('#') && typeof window.openInvoice === 'function') {
+      if (ctxInv && ctxInv.href && !ctxInv.href.endsWith('#') && ctxInv.target !== '_blank' && typeof window.openInvoice === 'function') {
         window.openInvoice(e, ctxInv.href);
         return;
       }
@@ -80,7 +80,7 @@
     }, true);
 
     // Apply theme-adaptive styling to flash toasts
-    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const isDark = ['dark', 'windows-dark'].includes(document.documentElement.getAttribute('data-theme'));
     document.querySelectorAll('.flash-toast').forEach(t => {
       t.style.borderRadius = '10px';
       t.style.backgroundColor = isDark ? '#1e2a30' : '#f0f2f5';

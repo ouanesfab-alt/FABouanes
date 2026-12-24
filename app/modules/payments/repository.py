@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import and_, case, func, or_, select
+from sqlmodel import and_, case, func, or_, select, text
 
 from app.core.async_db import get_async_sessionmaker
 from app.core.base_repository import AsyncRepository
@@ -105,11 +105,34 @@ async def payment_form_context(db: AsyncSession | None = None) -> dict:
     return await _payment_form_context_impl(db)
 
 
+async def attach_client_balances(db: AsyncSession, clients: list[dict]) -> list[dict]:
+    """Attach real current_balance from clients_with_stats view when available."""
+    if not clients:
+        return clients
+    try:
+        bal_res = await db.execute(text("SELECT id, current_balance FROM clients_with_stats"))
+        balance_map: dict[int, float] = {}
+        for row in bal_res.fetchall():
+            mapping = getattr(row, "_mapping", None)
+            if mapping is not None and "id" in mapping and "current_balance" in mapping:
+                balance_map[int(mapping["id"])] = float(mapping["current_balance"] or 0)
+            elif isinstance(row, (tuple, list)) and len(row) >= 2:
+                balance_map[int(row[0])] = float(row[1] or 0)
+        for client in clients:
+            cid = client.get("id")
+            if cid is not None:
+                client["current_balance"] = balance_map.get(int(cid), 0.0)
+    except Exception:
+        pass
+    return clients
+
+
 async def _payment_form_context_impl(db: AsyncSession) -> dict:
     from app.modules.payments.service import PaymentsService
 
     res = await db.execute(select(Client).order_by(Client.name))
     clients = [c.model_dump() for c in res.scalars().all()]
+    await attach_client_balances(db, clients)
     open_sales = await PaymentsService(db).get_open_credit_entries()
     return {
         "clients": clients,

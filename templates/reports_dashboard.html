@@ -287,7 +287,7 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}" nonce="{{ csp_nonce }}"></script>
 <script nonce="{{ csp_nonce }}">
-const reportChartInstances = {};
+const reportChartInstances = (window.reportChartInstances = {});
 
 function initReportsCharts() {
   if (typeof window.Chart === 'undefined') {

@@ -155,9 +155,19 @@ export function initLayoutModule() {
   document.addEventListener('click', function (e) {
     const trigger = e.target.closest('[data-bs-toggle="dropdown"], .nav-link-menu');
     if (!trigger) {
-      if (!e.target.closest('.dropdown')) {
+      const clickedItem = e.target.closest('.dropdown-item');
+      const opensNested = clickedItem && (
+        clickedItem.matches('[data-bs-toggle="dropdown"], .dropdown-toggle') ||
+        clickedItem.nextElementSibling?.classList.contains('dropdown-menu')
+      );
+      const inFallback = clickedItem && clickedItem.closest('.dropdown-menu.show[data-fab-fallback="1"]');
+      if (!e.target.closest('.dropdown') || ((!window.bootstrap?.Dropdown || inFallback) && clickedItem && !opensNested)) {
         document.querySelectorAll('.dropdown.show, .dropdown-menu.show').forEach(function (el) {
           el.classList.remove('show');
+          if (el.dataset) delete el.dataset.fabFallback;
+        });
+        document.querySelectorAll('[data-bs-toggle="dropdown"][aria-expanded="true"], .nav-link-menu[aria-expanded="true"]').forEach(function (el) {
+          el.setAttribute('aria-expanded', 'false');
         });
       }
       return;
@@ -182,12 +192,15 @@ export function initLayoutModule() {
     document.querySelectorAll('.dropdown.show, .dropdown-menu.show').forEach(function (el) {
       if (el !== parent && el !== menu) {
         el.classList.remove('show');
+        if (el.dataset) delete el.dataset.fabFallback;
       }
     });
 
     const nextShow = !isShown;
     parent.classList.toggle('show', nextShow);
     menu.classList.toggle('show', nextShow);
+    if (nextShow) menu.dataset.fabFallback = '1';
+    else delete menu.dataset.fabFallback;
     trigger.setAttribute('aria-expanded', nextShow ? 'true' : 'false');
   });
 
@@ -200,33 +213,61 @@ export function initLayoutModule() {
     const formId = form.id || form.action || window.location.pathname;
     const storageKey = 'fab_draft_' + formId;
 
+    const escAttr = (n) => (window.CSS && typeof window.CSS.escape === 'function')
+      ? window.CSS.escape(n)
+      : String(n).replace(/["\\]/g, '\\$&');
+
     // Restore draft on load
     try {
       const saved = sessionStorage.getItem(storageKey);
       if (saved) {
         const data = JSON.parse(saved);
         Object.keys(data).forEach(function(name) {
-          const input = form.querySelector(`[name="${name}"]`);
-          if (input && !input.value) {
-            input.value = data[name];
+          const inputs = form.querySelectorAll(`[name="${escAttr(name)}"]`);
+          if (!inputs.length) return;
+          const val = data[name];
+          const first = inputs[0];
+          if (first.type === 'checkbox') {
+            if (Array.isArray(val)) {
+              inputs.forEach(function(inp) { inp.checked = val.includes(inp.value); });
+            } else {
+              inputs.forEach(function(inp) { inp.checked = Boolean(val); });
+            }
+          } else if (first.type === 'radio') {
+            inputs.forEach(function(inp) { inp.checked = (inp.value === val); });
+          } else if (!first.value) {
+            first.value = val;
           }
         });
       }
     } catch(e) {}
 
     // Auto-save inputs to draft
-    form.addEventListener('input', function() {
+    const saveDraft = function() {
       try {
-        const formData = new FormData(form);
         const draft = {};
-        formData.forEach((val, key) => {
-          if (key && !key.includes('password') && !key.includes('csrf') && typeof val === 'string') {
-            draft[key] = val;
+        Array.from(form.elements).forEach(function(el) {
+          const key = el.name;
+          if (!key || key.includes('password') || key.includes('csrf') || el.type === 'file') return;
+          if (el.type === 'checkbox') {
+            const group = form.querySelectorAll(`[name="${escAttr(key)}"]`);
+            if (group.length > 1) {
+              if (!Array.isArray(draft[key])) draft[key] = [];
+              if (el.checked) draft[key].push(el.value);
+            } else {
+              draft[key] = el.checked;
+            }
+          } else if (el.type === 'radio') {
+            if (el.checked) draft[key] = el.value;
+          } else if (typeof el.value === 'string') {
+            draft[key] = el.value;
           }
         });
         sessionStorage.setItem(storageKey, JSON.stringify(draft));
       } catch(e) {}
-    });
+    };
+    form.addEventListener('input', saveDraft);
+    form.addEventListener('change', saveDraft);
 
     // Clear draft on successful submit
     form.addEventListener('submit', function() {

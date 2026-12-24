@@ -33,9 +33,11 @@ export function initShortcutsModule() {
     // Ctrl + Shift + F: Open Global Search input
     if (isCmdOrCtrl && (e.key.toLowerCase() === 'f' && e.shiftKey)) {
       e.preventDefault();
-      const searchBtn = document.getElementById('navSearchBtn') || document.querySelector('[data-bs-target="#globalSearchModal"]');
-      if (searchBtn) {
-        searchBtn.click();
+      if (typeof window.openSearch === 'function') {
+        window.openSearch();
+      } else {
+        const searchBtn = document.getElementById('globalSearchBtn') || document.querySelector('[data-search-trigger]');
+        if (searchBtn) searchBtn.click();
       }
       return;
     }
@@ -79,13 +81,12 @@ export function initShortcutsModule() {
     if (isCmdOrCtrl && (e.key === 'Enter' || e.key.toLowerCase() === 's')) {
       if (e.defaultPrevented) return;
       if (e.key.toLowerCase() === 's' && window.location.pathname.startsWith('/notes')) return;
+      const isVisibleForm = (f) => f && f.offsetParent !== null && !f.closest('[hidden]') && !f.classList.contains('js-logout-form') && !f.hidden && f.style.display !== 'none';
       const focusedForm = document.activeElement?.closest('form');
-      const validFocusedForm = focusedForm && !focusedForm.classList.contains('js-logout-form') && !focusedForm.hidden && focusedForm.style.display !== 'none'
-        ? focusedForm
-        : null;
+      const validFocusedForm = isVisibleForm(focusedForm) ? focusedForm : null;
       const scope = document.getElementById('main-content') || document;
       const activeForm = validFocusedForm
-        || scope.querySelector('form:not([hidden]):not([style*="display: none"]):not(.js-logout-form)');
+        || Array.from(scope.querySelectorAll('form')).find(isVisibleForm);
       if (activeForm) {
         e.preventDefault();
         const submitBtn = activeForm.querySelector('button[type="submit"], input[type="submit"], .btn-success, .btn-primary');
@@ -111,6 +112,7 @@ export function initShortcutsModule() {
 
     // Ctrl + B: Shortcut to Bons Space
     if (isCmdOrCtrl && e.key.toLowerCase() === 'b') {
+      if (e.defaultPrevented || isInput || window.location.pathname.startsWith('/notes')) return;
       e.preventDefault();
       window.location.href = '/bons';
       return;

@@ -935,6 +935,7 @@
     logProgress("[Système] Démarrage de l'intégration de la prévisualisation...");
 
     let completed = 0;
+    let okCount = 0;
     let errCount = 0;
     const total = rowCount;
 
@@ -956,8 +957,8 @@
         } catch (_e) {}
 
         if (errCount > 0) {
-          logProgress(`[Système] Terminé avec ${errCount} erreur(s).`);
-          finishWithClose();
+          logProgress(`[Système] Terminé : ${okCount} réussi(s), ${errCount} erreur(s).`);
+          finishWithClose(okCount > 0);
         } else {
           logProgress('[Système] Importation complétée ! Redirection...');
           setTimeout(() => {
@@ -983,16 +984,34 @@
           body: JSON.stringify({ token, index: completed }),
         });
         if (data.success) {
+          okCount++;
+          batchReportRows.push({
+            file: data.client_name || ('Client #' + (completed + 1)),
+            status: data.status === 'create' ? 'cree' : 'mis_a_jour',
+            detail: '',
+          });
           logProgress('  ✅ ' + data.client_name + ' (' + (data.status === 'create' ? 'créé' : 'mis à jour') + ')');
         } else {
           errCount++;
-          logProgress('  ❌ Échec client #' + (completed + 1) + ': ' + (data.errors ? data.errors.join(', ') : data.error));
+          const msg = data.errors ? data.errors.join(', ') : data.error;
+          batchReportRows.push({
+            file: 'Client #' + (completed + 1),
+            status: 'erreur',
+            detail: msg,
+          });
+          logProgress('  ❌ Échec client #' + (completed + 1) + ': ' + msg);
         }
       } catch (err) {
         errCount++;
+        batchReportRows.push({
+          file: 'Client #' + (completed + 1),
+          status: 'erreur',
+          detail: err.message,
+        });
         logProgress('  ❌ Erreur pour le client #' + (completed + 1) + ': ' + err.message);
       }
 
+      updateStatsPills(okCount, 0, errCount);
       completed++;
       setTimeout(importNext, 120);
     }

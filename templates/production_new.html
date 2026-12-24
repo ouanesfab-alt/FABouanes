@@ -174,7 +174,7 @@
 
         <div class="col-md-3 col-6">
           <label for="outputQty" class="form-label mb-1">Quantité à produire (kg)</label>
-          <input name="output_quantity" id="outputQty" type="number" inputmode="decimal" step="1" min="0" class="form-control" placeholder="Ex: 1000" required>
+          <input name="output_quantity" id="outputQty" type="number" inputmode="decimal" step="0.01" min="0.01" class="form-control" placeholder="Ex: 1000" required>
         </div>
 
         <div class="col-md-3 col-6">
@@ -210,6 +210,7 @@
 
         <div class="col-md-2 d-flex align-items-center pt-md-4">
           <div class="form-check form-switch mb-0">
+            <input type="hidden" name="save_recipe" value="0">
             <input class="form-check-input" type="checkbox" id="saveRecipe" name="save_recipe" value="1" checked>
             <label class="form-check-label small fw-semibold" for="saveRecipe">Sauvegarder</label>
           </div>
@@ -310,7 +311,11 @@ const progressBar = document.getElementById('progressBar');
 const recipeStatus = document.getElementById('recipeStatus');
 const recipeStatusSub = document.getElementById('recipeStatusSub');
 
-function fmt(n) { return (Number(n) || 0).toFixed(0); }
+function fmt(n) {
+  const v = Number(n) || 0;
+  const r = Math.round(v * 100) / 100;
+  return Number.isInteger(r) ? String(r) : r.toFixed(2).replace(/\.?0+$/, '');
+}
 
 function getMaterial(id) {
   return RAW_MATERIALS.find(r => String(r.id) === String(id));
@@ -345,7 +350,7 @@ function addRow(item = {}) {
       </div>
       <div class="col-md-2 col-6">
         <label class="form-label small text-muted mb-1 d-md-none">Quantité</label>
-        <input name="quantity[]" type="number" inputmode="decimal" step="1" min="0" class="form-control qty-input" placeholder="Qté" value="${item.quantity || ''}" required>
+        <input name="quantity[]" type="number" inputmode="decimal" step="0.01" min="0.01" class="form-control qty-input" placeholder="Qté" value="${item.quantity || ''}" required>
       </div>
       <div class="col-md-2 col-6">
         <label class="form-label small text-muted mb-1 d-md-none">Stock restant prévu</label>

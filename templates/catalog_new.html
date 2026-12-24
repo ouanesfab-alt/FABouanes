@@ -94,7 +94,7 @@
   const unitSelect = document.getElementById('unitSelect');
 
   function syncPricePreview(){
-    const v = parseFloat(priceKg?.value || 0); 
+    const v = parseFloat(String(priceKg?.value || '0').replace(/\s|\u00a0/g, '').replace(',', '.')) || 0;
     document.getElementById('kgPrev').textContent = v.toFixed(0); 
     
     let weight = 50.0;
@@ -186,7 +186,10 @@
   const unitParam = urlParams.get('unit');
   if (unitParam) {
     const unitSel = document.getElementById('unitSelect');
-    if (unitSel) unitSel.value = unitParam;
+    if (unitSel) {
+      unitSel.value = unitParam;
+      syncPricePreview();
+    }
   }
   
   const stockParam = urlParams.get('stock') || urlParams.get('stock_qty');

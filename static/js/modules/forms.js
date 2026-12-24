@@ -103,8 +103,9 @@ function bindFormEventListeners() {
 
 export function updateClientCreditStatus(clientSelectEl) {
   if (!clientSelectEl) return;
-  const form = clientSelectEl.closest('form') || document;
-  const badge = form.querySelector('.client-credit-badge') 
+  const form = clientSelectEl.closest('form');
+  const scope = form || document;
+  const badge = scope.querySelector('.client-credit-badge') 
     || document.getElementById('clientCreditBadge')
     || document.getElementById('saleEditClientCreditBadge')
     || document.getElementById('paymentClientCreditBadge')
@@ -122,14 +123,16 @@ export function updateClientCreditStatus(clientSelectEl) {
   const limitStr = opt.dataset.creditLimit;
   const limit = limitStr && !isNaN(parseFloat(limitStr)) ? parseFloat(limitStr) : null;
 
-  const totalEl = form.querySelector('#saleDocumentTotal') || form.querySelector('input[name="total"]');
+  const totalEl = scope.querySelector('#saleDocumentTotal') || scope.querySelector('input[name="total"]');
   let currentSaleTotal = 0;
   if (totalEl) {
     const rawTxt = totalEl.value || totalEl.textContent || '0';
     currentSaleTotal = parseFloat(rawTxt.replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
   }
 
-  const saleTypeEl = form.querySelector('select[name="sale_type"]') || document.getElementById('saleTypeSelect') || document.getElementById('saleEditTypeSelect');
+  const saleTypeEl = form
+    ? form.querySelector('select[name="sale_type"]')
+    : (document.getElementById('saleTypeSelect') || document.getElementById('saleEditTypeSelect'));
   const isCredit = saleTypeEl ? (saleTypeEl.value === 'credit' || saleTypeEl.value === 'dette') : true;
 
   const newProjected = balance + (isCredit ? currentSaleTotal : 0);

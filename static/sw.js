@@ -1,13 +1,16 @@
-// FABOuanes ERP — Robust PWA Service Worker v2.43
-const CACHE_NAME = 'fabouanes-v2.43';
+// FABOuanes ERP — Robust PWA Service Worker v2.44
+const CACHE_NAME = 'fabouanes-v2.44';
 
 const STATIC_ASSETS = [
   '/static/offline.html',
   '/static/css/bootstrap.min.css',
   '/static/css/bootstrap-icons.css',
+  '/static/css/fonts/bootstrap-icons.woff2',
   '/static/dist/bundle.min.css',
   '/static/fonts/PlusJakartaSans-0.woff2',
   '/static/fonts/PlusJakartaSans-1.woff2',
+  '/static/fonts/PlusJakartaSans-2.woff2',
+  '/static/fonts/PlusJakartaSans-3.woff2',
   '/static/js/bootstrap.bundle.min.js',
   '/static/js/chart.umd.min.js',
   '/static/js/main.js',

@@ -204,7 +204,7 @@ async def import_clients_page(request: Request):
                         duplicates.append(row["name"])
                     seen.add(name_key)
 
-                preview = {"rows": rows, "errors": [], "duplicates": duplicates, "token": token}
+                preview = {"rows": rows, "errors": [], "duplicates": duplicates, "token": "" if duplicates else token}
         except Exception as exc:
             logger.warning("Failed to load client import preview token: %s", exc)
             flash(request, "La prévisualisation a expiré ou est invalide.", "warning")

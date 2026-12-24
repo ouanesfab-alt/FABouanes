@@ -198,7 +198,7 @@ html[data-font="system"] {
   --font-title: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif !important;
 }
 
-[data-theme="dark"] {
+[data-theme="dark"], [data-theme="windows-dark"] {
   color-scheme: dark;
   --brand: #f1f5f9;
   --shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);

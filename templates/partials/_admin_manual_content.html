@@ -94,6 +94,7 @@
         </div>
         <div class="mt-2 text-muted">Chargement du chapitre... / جاري التحميل...</div>
       </div>
+      <div id="manual-error" style="display:none;" class="alert alert-danger m-3"></div>
     </main>
   </div>
 </div>
@@ -266,39 +267,77 @@ kbd {
 <script nonce="{{ csp_nonce }}">
 (function() {
   let currentLang = 'fr'; // default
-  const loadedChapters = new Map();
+  let manualInitialized = false;
+  let activeChapter = '1-1';
   const bookContent = document.querySelector('#adminManual .book-content');
 
-  function applyLanguageToPage(pageEl) {
-    const frEls = pageEl.querySelectorAll('.lang-fr');
-    const arEls = pageEl.querySelectorAll('.lang-ar');
+  function isSimChapterActive() {
+    return activeChapter === '3-3' || activeChapter === '7-4' || activeChapter === '7-1';
+  }
+
+  function applyLanguageToScope(scope) {
+    if (!scope) return;
+    const frEls = scope.querySelectorAll('.lang-fr');
+    const arEls = scope.querySelectorAll('.lang-ar');
     if (currentLang === 'fr') {
-      frEls.forEach(el => el.style.display = 'block');
-      arEls.forEach(el => el.style.display = 'none');
-      pageEl.removeAttribute('dir');
+      frEls.forEach(el => { el.style.display = ''; });
+      arEls.forEach(el => { el.style.display = 'none'; });
     } else {
-      frEls.forEach(el => el.style.display = 'none');
-      arEls.forEach(el => el.style.display = 'block');
-      pageEl.setAttribute('dir', 'rtl');
+      frEls.forEach(el => { el.style.display = 'none'; });
+      arEls.forEach(el => { el.style.display = ''; });
     }
   }
 
+  function applyLanguage() {
+    const manualRoot = document.getElementById('adminManual');
+    if (manualRoot) {
+      applyLanguageToScope(manualRoot);
+      if (currentLang === 'ar') {
+        manualRoot.setAttribute('dir', 'rtl');
+      } else {
+        manualRoot.removeAttribute('dir');
+      }
+    }
+    if (bookContent) {
+      if (currentLang === 'ar') bookContent.setAttribute('dir', 'rtl');
+      else bookContent.removeAttribute('dir');
+    }
+    document.querySelectorAll('#adminManual .book-page').forEach(page => {
+      if (currentLang === 'ar') page.setAttribute('dir', 'rtl');
+      else page.removeAttribute('dir');
+    });
+  }
+
   async function loadChapter(chapterId) {
+    activeChapter = chapterId;
     const targetId = 'page-' + chapterId;
     let section = document.getElementById(targetId);
-    
+    const loader = document.getElementById('manual-loader');
+    const errorBox = document.getElementById('manual-error');
+
     // Deactivate all loaded pages under adminManual
     document.querySelectorAll('#adminManual .book-page').forEach(p => p.classList.remove('active'));
+    if (errorBox) {
+      errorBox.style.display = 'none';
+      errorBox.textContent = '';
+    }
 
     if (section) {
+      if (loader) loader.style.display = 'none';
       section.classList.add('active');
-      applyLanguageToPage(section);
+      applyLanguageToScope(section);
+      if (currentLang === 'ar') section.setAttribute('dir', 'rtl');
+      else section.removeAttribute('dir');
       if (bookContent) bookContent.scrollTop = 0;
+      if (isSimChapterActive() && typeof startSimProgress === 'function') {
+        startSimProgress();
+      } else if (typeof stopSimProgress === 'function') {
+        stopSimProgress();
+      }
       return;
     }
 
     // Show loader
-    const loader = document.getElementById('manual-loader');
     if (loader) loader.style.display = 'block';
 
     try {
@@ -315,25 +354,47 @@ kbd {
 
       if (bookContent) {
         bookContent.appendChild(section);
-        applyLanguageToPage(section);
+        applyLanguageToScope(section);
+        if (currentLang === 'ar') section.setAttribute('dir', 'rtl');
+        else section.removeAttribute('dir');
         bookContent.scrollTop = 0;
       }
 
       // Re-trigger simulators if needed (Chapter 3-3 progress bar simulator)
-      if (chapterId === '3-3' || chapterId === '7-4' || chapterId === '7-1') {
-        if (typeof startSimProgress === 'function') {
-          startSimProgress();
-        }
+      if (isSimChapterActive() && typeof startSimProgress === 'function') {
+        startSimProgress();
+      } else if (typeof stopSimProgress === 'function') {
+        stopSimProgress();
       }
     } catch (err) {
       console.error(err);
-      if (loader) {
-        loader.innerHTML = '<div class="alert alert-danger m-3">Erreur lors du chargement du chapitre / فشل تحميل الفصل</div>';
+      if (loader) loader.style.display = 'none';
+      if (errorBox) {
+        errorBox.textContent = 'Erreur lors du chargement du chapitre / فشل تحميل الفصل';
+        errorBox.style.display = 'block';
       }
     }
   }
 
+  function onManualOpen() {
+    if (!manualInitialized) {
+      manualInitialized = true;
+      loadChapter(activeChapter);
+    } else if (isSimChapterActive() && typeof startSimProgress === 'function') {
+      startSimProgress();
+    }
+  }
+
+  function onManualLeave() {
+    if (typeof stopSimProgress === 'function') {
+      stopSimProgress();
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', function() {
+    const manualRoot = document.getElementById('adminManual');
+    const isVisible = () => manualRoot && !manualRoot.hidden && manualRoot.offsetParent !== null;
+
     // Table of contents navigation
     const tocItems = document.querySelectorAll('#adminManual .toc-item');
     tocItems.forEach(item => {
@@ -352,21 +413,37 @@ kbd {
         if (currentLang === 'fr') {
           currentLang = 'ar';
           btnSwitch.innerHTML = '<i class="bi bi-translate me-1"></i>Français';
-          if (bookContent) bookContent.setAttribute('dir', 'rtl');
         } else {
           currentLang = 'fr';
           btnSwitch.innerHTML = '<i class="bi bi-translate me-1"></i>العربية';
-          if (bookContent) bookContent.removeAttribute('dir');
         }
-        // Apply to all loaded pages
-        document.querySelectorAll('#adminManual .book-page').forEach(page => {
-          applyLanguageToPage(page);
-        });
+        applyLanguage();
       });
     }
 
-    // Auto load first chapter by default
-    loadChapter('1-1');
+    // Lazy-start only when adminManual is actually visible/opened
+    if (isVisible()) {
+      onManualOpen();
+    }
+
+    document.addEventListener('fab:panel-open', function(e) {
+      const panel = e.detail && e.detail.panel;
+      if (panel && panel.id === 'adminManual') {
+        onManualOpen();
+      } else {
+        onManualLeave();
+      }
+    });
+
+    if (manualRoot && typeof MutationObserver !== 'undefined') {
+      const observer = new MutationObserver(function() {
+        if (isVisible()) onManualOpen();
+        else onManualLeave();
+      });
+      observer.observe(manualRoot, { attributes: true, attributeFilter: ['hidden'] });
+    }
+
+    window.addEventListener('pagehide', onManualLeave);
   });
 })();
 
@@ -375,8 +452,15 @@ let simInterval = null;
 let simPercent = 45;
 let simPaused = false;
 
+function stopSimProgress() {
+  if (simInterval) {
+    clearInterval(simInterval);
+    simInterval = null;
+  }
+}
+
 function startSimProgress() {
-  if (simInterval) clearInterval(simInterval);
+  stopSimProgress();
   simInterval = setInterval(() => {
     if (simPaused) return;
     simPercent += 1;
@@ -413,8 +497,4 @@ function toggleSimDropdownManual() {
     m.style.display = m.style.display === 'none' ? 'block' : 'none';
   }
 }
-
-document.addEventListener('DOMContentLoaded', () => {
-  startSimProgress();
-});
 </script>

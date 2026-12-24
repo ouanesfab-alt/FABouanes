@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import time
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
@@ -70,7 +71,11 @@ async def change_password_page(request: Request):
     redirect = login_redirect() if not get_current_user(request) else None
     if redirect:
         return redirect
-    return templates.TemplateResponse("change_password.html", template_context(request))
+    password_mode = os.environ.get("FAB_PASSWORD_MODE", "pin").strip().lower()
+    return templates.TemplateResponse(
+        "change_password.html",
+        template_context(request, password_mode=password_mode),
+    )
 
 
 @router.post("/change-password", name="change_password")

@@ -906,19 +906,28 @@
         method: 'POST',
         body: formData
       });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
       const data = await response.json();
       if (data.success) {
-        updateSaveIndicator('saved');
+        if (targetId === activeNoteId) {
+          updateSaveIndicator('saved');
+        }
         // Sync back exact updated_at timestamp from server if returned
         if (data.note && data.note.updated_at) {
           note.updated_at = data.note.updated_at;
           renderNoteList();
         }
       } else {
-        updateSaveIndicator('error');
+        hasUnsavedChanges = true;
+        if (targetId === activeNoteId) {
+          updateSaveIndicator('error');
+        }
       }
     } catch (e) {
-      updateSaveIndicator('error');
+      hasUnsavedChanges = true;
+      if (targetId === activeNoteId) {
+        updateSaveIndicator('error');
+      }
     }
   }
 
@@ -945,12 +954,17 @@
         method: 'POST',
         body: formData
       });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
       const data = await response.json();
       if (data.success && data.note) {
         notesList.unshift(data.note);
         renderNoteList();
         selectNote(data.note.id);
         setTimeout(() => noteTitle.focus(), 100);
+      } else {
+        if (typeof window.showToast === 'function') {
+          window.showToast(data.message || data.error || "Erreur lors de la création de la note.", 'danger');
+        }
       }
     } catch (e) {
       if (typeof window.showToast === 'function') {
@@ -972,6 +986,7 @@
         method: 'POST',
         body: formData
       });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
       const data = await response.json();
       if (data.success) {
         notesList = notesList.filter(n => n.id !== activeNoteId);
@@ -982,6 +997,10 @@
           activeNoteId = null;
           editorContent.style.display = 'none';
           editorEmptyState.style.display = 'flex';
+        }
+      } else {
+        if (typeof window.showToast === 'function') {
+          window.showToast(data.message || data.error || "Erreur lors de la suppression.", 'danger');
         }
       }
     } catch (e) {

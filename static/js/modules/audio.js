@@ -10,8 +10,12 @@ const fabAudio = {
 
   init() {
     // Load preference
-    const stored = localStorage.getItem('fab_audio_enabled');
-    this.enabled = stored !== 'false';
+    try {
+      const stored = localStorage.getItem('fab_audio_enabled');
+      this.enabled = stored !== 'false';
+    } catch (e) {
+      this.enabled = true;
+    }
   },
 
   ensureContext() {
@@ -28,7 +32,9 @@ const fabAudio = {
   toggle() {
     this.init();
     this.enabled = !this.enabled;
-    localStorage.setItem('fab_audio_enabled', String(this.enabled));
+    try {
+      localStorage.setItem('fab_audio_enabled', String(this.enabled));
+    } catch (e) {}
     this.updateUI();
     if (this.enabled) {
       this.ensureContext();

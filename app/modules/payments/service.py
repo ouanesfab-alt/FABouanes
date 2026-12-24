@@ -23,7 +23,7 @@ import app.infra.perf_cache as perf_cache
 from app.infra.perf_cache import invalidate_cache_domains
 from app.infra.storage import mark_backup_needed
 from app.core.uow import unit_of_work
-from app.modules.payments.repository import PaymentRepository, payment_form_context
+from app.modules.payments.repository import PaymentRepository, attach_client_balances, payment_form_context
 from app.modules.payments.schemas import PaymentFormSchema
 from app.modules.sales.service import SalesService
 from app.modules.users.repository import get_user_by_id
@@ -707,6 +707,7 @@ async def _get_edit_payment_context_impl(payment_id: int, db: AsyncSession):
 
     clients_res = await db.execute(select(Client).order_by(Client.name))
     clients = [c.model_dump() for c in clients_res.scalars().all()]
+    await attach_client_balances(db, clients)
     return {"payment": payment, "current_link": current_link, "clients": clients, "open_sales": open_sales}
 
 

@@ -114,7 +114,7 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
     recipe_name = (form.get("recipe_name") or "").strip()
     save_recipe_val = form.get("save_recipe")
     save_recipe_flag = (
-        str(save_recipe_val if save_recipe_val is not None else "1").strip().lower() not in ("0", "false", "off")
+        str(save_recipe_val if save_recipe_val is not None else "0").strip().lower() not in ("0", "false", "off", "")
     )
 
     if hasattr(form, "getlist"):
