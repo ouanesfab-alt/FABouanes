@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List
 
@@ -21,6 +21,35 @@ from app.core.models import (
     StockMovement,
     Supplier,
 )
+from app.utils.pagination import MAX_PAGE_SIZE
+
+
+def _parse_iso_date(val: Any) -> date | None:
+    if not val:
+        return None
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    s = str(val).strip()
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+def _qty_in_kg_expr(unit_col, qty_col):
+    unit_lower = func.lower(func.trim(func.coalesce(unit_col, "kg")))
+    extracted = func.nullif(func.substring(func.coalesce(unit_col, ""), r"([0-9]+(?:\.[0-9]+)?)"), "")
+    sac_capacity_num = func.coalesce(func.nullif(cast(extracted, Numeric), 0), 50)
+    return case(
+        (unit_lower.like("sac%"), qty_col * sac_capacity_num),
+        (unit_lower.in_(["qt", "quintal"]), qty_col * 100),
+        (unit_lower.in_(["t", "ton", "tonne", "tonnes"]), qty_col * 1000),
+        else_=qty_col,
+    )
 
 
 class RawMaterialRepository(AsyncRepository[RawMaterial]):
@@ -38,26 +67,19 @@ class RawMaterialRepository(AsyncRepository[RawMaterial]):
         return list(results.scalars().all())
 
     async def is_linked(self, material_id: int) -> bool:
-        """Check if raw material is linked to purchases, raw sales, or production batch items."""
+        """Check if raw material is linked to purchases, raw sales, production batch items, or saved recipes."""
         stmt1 = select(literal(1)).where(Purchase.raw_material_id == material_id)
         stmt2 = select(literal(1)).where(RawSale.raw_material_id == material_id)
         stmt3 = select(literal(1)).where(ProductionBatchItem.raw_material_id == material_id)
-        union_stmt = union_all(stmt1, stmt2, stmt3).limit(1)
+        stmt4 = select(literal(1)).where(SavedRecipeItem.raw_material_id == material_id)
+        union_stmt = union_all(stmt1, stmt2, stmt3, stmt4).limit(1)
         result = await self.session.execute(union_stmt)
         return result.first() is not None
 
     async def get_30d_velocities(self, cutoff_date_str: str) -> Dict[int, float]:
         """Calculate 30-day consumption velocity for raw materials."""
         cutoff_date = date.fromisoformat(cutoff_date_str) if isinstance(cutoff_date_str, str) else cutoff_date_str
-        sac_capacity_num = cast(
-            func.coalesce(func.nullif(func.regexp_replace(RawSale.unit, "[^0-9.]", "", "g"), ""), "50"), Numeric
-        )
-        qty_expr = case(
-            (func.lower(RawSale.unit).like("sac%"), RawSale.quantity * sac_capacity_num),
-            (func.lower(RawSale.unit).in_(["qt", "quintal"]), RawSale.quantity * 100),
-            (func.lower(RawSale.unit).in_(["t", "tonne", "tonnes"]), RawSale.quantity * 1000),
-            else_=RawSale.quantity,
-        )
+        qty_expr = _qty_in_kg_expr(RawSale.unit, RawSale.quantity)
 
         stmt_sales = select(RawSale.raw_material_id, qty_expr.label("qty")).where(RawSale.sale_date >= cutoff_date)
 
@@ -101,25 +123,19 @@ class FinishedProductRepository(AsyncRepository[FinishedProduct]):
         return list(results.scalars().all())
 
     async def is_linked(self, product_id: int) -> bool:
-        """Check if finished product is linked to sales or production batches."""
+        """Check if finished product is linked to sales, production batches, purchases, or saved recipes."""
         stmt1 = select(literal(1)).where(Sale.finished_product_id == product_id)
         stmt2 = select(literal(1)).where(ProductionBatch.finished_product_id == product_id)
-        union_stmt = union_all(stmt1, stmt2).limit(1)
+        stmt3 = select(literal(1)).where(Purchase.finished_product_id == product_id)
+        stmt4 = select(literal(1)).where(SavedRecipe.finished_product_id == product_id)
+        union_stmt = union_all(stmt1, stmt2, stmt3, stmt4).limit(1)
         result = await self.session.execute(union_stmt)
         return result.first() is not None
 
     async def get_30d_velocities(self, cutoff_date_str: str) -> Dict[int, float]:
         """Calculate 30-day sales velocity (in kg/day) for finished products."""
         cutoff_date = date.fromisoformat(cutoff_date_str) if isinstance(cutoff_date_str, str) else cutoff_date_str
-        sac_capacity_num = cast(
-            func.coalesce(func.nullif(func.regexp_replace(Sale.unit, "[^0-9.]", "", "g"), ""), "50"), Numeric
-        )
-        qty_expr = case(
-            (func.lower(Sale.unit).like("sac%"), Sale.quantity * sac_capacity_num),
-            (func.lower(Sale.unit).in_(["qt", "quintal"]), Sale.quantity * 100),
-            (func.lower(Sale.unit).in_(["t", "tonne", "tonnes"]), Sale.quantity * 1000),
-            else_=Sale.quantity,
-        )
+        qty_expr = _qty_in_kg_expr(Sale.unit, Sale.quantity)
         sold_q = (
             select(Sale.finished_product_id, func.sum(qty_expr).label("sold_30d"))
             .where(Sale.sale_date >= cutoff_date)
@@ -304,6 +320,8 @@ async def _list_raw_materials_impl(
     page_size: int,
     db: AsyncSession,
 ) -> tuple[list[dict], int]:
+    page = max(1, int(page))
+    page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
     stmt = select(
         *RawMaterial.__table__.columns,
         case(
@@ -314,7 +332,7 @@ async def _list_raw_materials_impl(
             ),
             else_=0,
         ).label("is_low_stock"),
-        literal("'raw'").label("item_type"),
+        literal("raw").label("item_type"),
     )
     if search:
         search_filter = f"%{search}%"
@@ -351,7 +369,9 @@ async def _list_finished_products_impl(
     page_size: int,
     db: AsyncSession,
 ) -> tuple[list[dict], int]:
-    stmt = select(*FinishedProduct.__table__.columns, literal("'finished'").label("item_type"))
+    page = max(1, int(page))
+    page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
+    stmt = select(*FinishedProduct.__table__.columns, literal("finished").label("item_type"))
     if search:
         search_filter = f"%{search}%"
         stmt = stmt.where(
@@ -388,8 +408,10 @@ async def _list_production_batches_impl(
     page_size: int,
     db: AsyncSession,
 ) -> tuple[list[dict], int]:
-    date_from_obj = date.fromisoformat(date_from) if date_from else None
-    date_to_obj = date.fromisoformat(date_to) if date_to else None
+    page = max(1, int(page))
+    page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
+    date_from_obj = _parse_iso_date(date_from)
+    date_to_obj = _parse_iso_date(date_to)
     stmt = select(
         ProductionBatch, FinishedProduct.name.label("product_name"), FinishedProduct.default_unit.label("product_unit")
     ).join(FinishedProduct, FinishedProduct.id == ProductionBatch.finished_product_id)
@@ -407,7 +429,8 @@ async def _list_production_batches_impl(
     if date_to_obj:
         stmt = stmt.where(ProductionBatch.production_date <= date_to_obj)
 
-    stmt = stmt.add_columns(func.count().over().label("_total_count"))
+    base_stmt = stmt
+    stmt = base_stmt.add_columns(func.count().over().label("_total_count"))
     stmt = (
         stmt.order_by(ProductionBatch.production_date.desc(), ProductionBatch.id.desc())
         .offset((page - 1) * page_size)
@@ -423,7 +446,13 @@ async def _list_production_batches_impl(
         dct["_total_count"] = row._total_count
         rows.append(dct)
 
-    total = int(rows[0]["_total_count"]) if rows else 0
+    if rows:
+        total = int(rows[0]["_total_count"])
+    elif page > 1:
+        count_res = await db.execute(select(func.count()).select_from(base_stmt.subquery()))
+        total = int(count_res.scalar() or 0)
+    else:
+        total = 0
     return rows, total
 
 
@@ -441,11 +470,13 @@ async def _list_recipes_impl(
     page_size: int,
     db: AsyncSession,
 ) -> tuple[list[dict], int]:
-    stmt = select(SavedRecipe, FinishedProduct.name.label("finished_product_name")).join(
+    page = max(1, int(page))
+    page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
+    base_stmt = select(SavedRecipe, FinishedProduct.name.label("finished_product_name")).join(
         FinishedProduct, FinishedProduct.id == SavedRecipe.finished_product_id
     )
 
-    stmt = stmt.add_columns(func.count().over().label("_total_count"))
+    stmt = base_stmt.add_columns(func.count().over().label("_total_count"))
     stmt = stmt.order_by(SavedRecipe.id.desc()).offset((page - 1) * page_size).limit(page_size)
 
     res = await db.execute(stmt)
@@ -456,7 +487,13 @@ async def _list_recipes_impl(
         dct["_total_count"] = row._total_count
         rows.append(dct)
 
-    total = int(rows[0]["_total_count"]) if rows else 0
+    if rows:
+        total = int(rows[0]["_total_count"])
+    elif page > 1:
+        count_res = await db.execute(select(func.count()).select_from(base_stmt.subquery()))
+        total = int(count_res.scalar() or 0)
+    else:
+        total = 0
     return rows, total
 
 
@@ -479,6 +516,8 @@ async def _list_suppliers_impl(
     page_size: int,
     db: AsyncSession,
 ) -> tuple[list[dict], int]:
+    page = max(1, int(page))
+    page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
     stmt = select(Supplier)
     if search:
         search_filter = f"%{search}%"

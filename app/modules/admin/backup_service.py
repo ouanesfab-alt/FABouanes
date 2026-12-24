@@ -750,6 +750,12 @@ def _background_loop(app) -> None:
     try:
         loop.run_until_complete(main_loop())
     finally:
+        from app.core.async_db import dispose_current_loop_engine
+
+        try:
+            loop.run_until_complete(dispose_current_loop_engine())
+        except Exception:
+            logger.debug("Background loop engine disposal failed")
         loop.close()
 
 
@@ -773,6 +779,7 @@ def start_background_services(app=None) -> None:
         if not _acquire_postgres_scheduler_lock():
             logger.info("Backup scheduler skipped: PostgreSQL advisory lock is held by another process.")
             return
+        BACKGROUND_STATE["shutdown_requested"] = False
         BACKGROUND_STATE["started"] = True
         thread = threading.Thread(target=_background_loop, args=(app,), name="fab-backup-scheduler", daemon=True)
         BACKGROUND_STATE["thread"] = thread
@@ -783,6 +790,10 @@ def shutdown_background_services(app=None) -> None:
     global BACKGROUND_STATE
     with BACKGROUND_LOCK:
         BACKGROUND_STATE["shutdown_requested"] = True
+        thread = BACKGROUND_STATE.get("thread")
+    if thread and thread.is_alive():
+        thread.join(timeout=10)
+    with BACKGROUND_LOCK:
         conn = BACKGROUND_STATE.get("leader_conn")
         if conn is not None:
             try:
@@ -791,7 +802,6 @@ def shutdown_background_services(app=None) -> None:
             except Exception as exc:
                 logger.debug("Failed to release scheduler advisory lock: %s", exc)
             BACKGROUND_STATE["leader_conn"] = None
-    thread = BACKGROUND_STATE.get("thread")
-    if thread and thread.is_alive():
-        thread.join(timeout=10)
+        BACKGROUND_STATE["thread"] = None
+        BACKGROUND_STATE["started"] = False
     logger.info("Background services stopped.")

@@ -518,7 +518,10 @@ def downgrade() -> None:
         for table in tables_to_add_updated_at:
             op.execute(f'DROP TRIGGER IF EXISTS trg_{table}_updated_at ON "{table}";')
         op.execute("DROP FUNCTION IF EXISTS set_updated_at();")
-        op.execute("DROP TRIGGER IF EXISTS trg_sale_client_history ON sales;")
+        op.execute("DROP TRIGGER IF EXISTS trg_sync_sale_to_history ON sales;")
         op.execute("DROP FUNCTION IF EXISTS sync_sale_to_client_history();")
-        op.execute("DROP TRIGGER IF EXISTS trg_payment_client_history ON payments;")
+        op.execute("DROP TRIGGER IF EXISTS trg_sync_raw_sale_to_history ON raw_sales;")
+        op.execute("DROP FUNCTION IF EXISTS sync_raw_sale_to_client_history();")
+        op.execute("DROP TRIGGER IF EXISTS trg_sync_payment_to_history ON payments;")
         op.execute("DROP FUNCTION IF EXISTS sync_payment_to_client_history();")
+        op.execute("ALTER TABLE users DROP CONSTRAINT IF EXISTS chk_users_role;")

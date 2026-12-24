@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import Any, Dict, List, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +9,23 @@ from sqlmodel import and_, case, func, or_, select, text
 from app.core.async_db import get_async_sessionmaker
 from app.core.base_repository import AsyncRepository
 from app.core.models import Client, Payment
+from app.utils.pagination import MAX_PAGE_SIZE
+
+
+def _parse_iso_date(val: Any) -> date | None:
+    if not val:
+        return None
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    s = str(val).strip()
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        return None
 
 
 class PaymentRepository(AsyncRepository[Payment]):
@@ -41,12 +59,15 @@ class PaymentRepository(AsyncRepository[Payment]):
     async def list_payments_paginated(
         self,
         search: str | None = None,
-        date_from: str | None = None,
-        date_to: str | None = None,
+        date_from: str | date | None = None,
+        date_to: str | date | None = None,
         kind: str | None = None,
         page: int = 1,
         page_size: int = 25,
     ) -> Tuple[List[Dict[str, Any]], int]:
+        page = max(1, int(page))
+        page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
+
         sale_ref_expr = case(
             (
                 and_(Payment.sale_kind == "finished", Payment.sale_id.is_not(None)),
@@ -71,16 +92,20 @@ class PaymentRepository(AsyncRepository[Payment]):
                 or_(Client.name.ilike(search_pattern), func.coalesce(Payment.notes, "").ilike(search_pattern))
             )
 
-        if date_from:
-            stmt = stmt.where(Payment.payment_date >= date_from)
-        if date_to:
-            stmt = stmt.where(Payment.payment_date <= date_to)
+        parsed_from = _parse_iso_date(date_from)
+        parsed_to = _parse_iso_date(date_to)
+        if parsed_from:
+            stmt = stmt.where(Payment.payment_date >= parsed_from)
+        if parsed_to:
+            stmt = stmt.where(Payment.payment_date <= parsed_to)
 
         if kind in {"versement", "avance"}:
             stmt = stmt.where(Payment.payment_type == kind)
 
+        base_stmt = stmt
+
         # Count using window function
-        stmt = stmt.add_columns(func.count().over().label("_total_count"))
+        stmt = base_stmt.add_columns(func.count().over().label("_total_count"))
 
         # Order and paginate
         stmt = (
@@ -91,7 +116,13 @@ class PaymentRepository(AsyncRepository[Payment]):
 
         result = await self.session.execute(stmt)
         rows = [dict(row._mapping) for row in result.fetchall()]
-        total = int(rows[0]["_total_count"]) if rows else 0
+        if rows:
+            total = int(rows[0]["_total_count"])
+        elif page > 1:
+            count_res = await self.session.execute(select(func.count()).select_from(base_stmt.subquery()))
+            total = int(count_res.scalar() or 0)
+        else:
+            total = 0
         return rows, total
 
 
@@ -110,9 +141,11 @@ async def attach_client_balances(db: AsyncSession, clients: list[dict]) -> list[
     if not clients:
         return clients
     try:
-        bal_res = await db.execute(text("SELECT id, current_balance FROM clients_with_stats"))
+        async with db.begin_nested():
+            bal_res = await db.execute(text("SELECT id, current_balance FROM clients_with_stats"))
+            bal_rows = bal_res.fetchall()
         balance_map: dict[int, float] = {}
-        for row in bal_res.fetchall():
+        for row in bal_rows:
             mapping = getattr(row, "_mapping", None)
             if mapping is not None and "id" in mapping and "current_balance" in mapping:
                 balance_map[int(mapping["id"])] = float(mapping["current_balance"] or 0)

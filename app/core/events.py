@@ -110,6 +110,7 @@ def _deserialize_event(json_str: str) -> tuple[DomainEvent, str] | None:  # prag
 # ── Registre global des listeners (protégé par RLock) ──
 _listeners: dict[str, list[Callable]] = defaultdict(list)
 _listeners_lock = threading.RLock()
+_background_tasks: set[asyncio.Task[Any]] = set()
 
 
 def on(event_pattern: str, handler: Callable) -> None:
@@ -133,7 +134,9 @@ def off(event_pattern: str, handler: Callable) -> None:
             handlers.remove(handler)
 
 
-def _trigger_local_handlers(event: DomainEvent, skip_default: bool = False) -> None:
+def _trigger_local_handlers(
+    event: DomainEvent, skip_default: bool = False, raise_on_error: bool = False
+) -> None:
     patterns = [
         "*",
         f"{event.action}.*",
@@ -167,6 +170,8 @@ def _trigger_local_handlers(event: DomainEvent, skip_default: bool = False) -> N
                     event.action,
                     event.entity_type,
                 )
+                if raise_on_error:
+                    raise
 
 
 def emit(event: DomainEvent) -> None:
@@ -250,7 +255,7 @@ def _auto_websocket(event: DomainEvent) -> None:
 
 def _auto_refresh_balances(event: DomainEvent) -> None:
     """Refresh the mv_client_balances materialized view after financial mutations (déchargé post-commit)."""
-    if event.entity_type in ("sale", "payment", "client", "sale_document"):
+    if event.entity_type in ("sale", "raw_sale", "payment", "client", "sale_document"):
         register_post_commit_hook(refresh_client_balances_view)
 
 
@@ -339,10 +344,20 @@ def _auto_rebuild_catalog_embeddings(event: DomainEvent) -> None:
         except RuntimeError:
             loop = None
         if loop is not None and loop.is_running():
-            loop.create_task(enqueue_background_task("rebuild_catalog_embeddings_task"))
+            task = loop.create_task(enqueue_background_task("rebuild_catalog_embeddings_task"))
+            _background_tasks.add(task)
+            task.add_done_callback(_background_tasks.discard)
         else:
+            from app.core.async_db import dispose_current_loop_engine
+
+            async def _enqueue_and_dispose() -> None:
+                try:
+                    await enqueue_background_task("rebuild_catalog_embeddings_task")
+                finally:
+                    await dispose_current_loop_engine()
+
             try:
-                asyncio.run(enqueue_background_task("rebuild_catalog_embeddings_task"))
+                asyncio.run(_enqueue_and_dispose())
             except Exception:
                 logger.debug("Catalog embedding enqueue fallback failed (non-critical)")
     except Exception:
@@ -401,6 +416,30 @@ _db_listener_running = False
 _last_seen_pubsub_id = 0
 
 
+def _open_pubsub_listen_conn():
+    """Open a dedicated PostgreSQL LISTEN connection for fabouanes_events."""
+    conn = pool_manager.connect_database(DATABASE_URL)
+    conn.execute("LISTEN fabouanes_events")
+    conn.commit()
+    # pg8000 CompatConnection stores the underlying DBAPI connection on .conn
+    raw = getattr(conn, "conn", None) or getattr(conn, "_conn", conn)
+    sock = getattr(raw, "_sock", None) or getattr(raw, "sock", None)
+    if sock:
+        fileno = sock.fileno()
+        logger.info("LISTEN/NOTIFY active on fabouanes_events (fd=%d)", fileno)
+        return conn, fileno
+    logger.info("LISTEN/NOTIFY setup: no socket found, falling back to polling")
+    return conn, None
+
+
+def _close_pubsub_listen_conn(listen_conn) -> None:
+    if listen_conn is not None:
+        try:
+            listen_conn.close()
+        except Exception as close_exc:
+            logger.debug("LISTEN connection close error: %s", close_exc)
+
+
 def _db_event_listener_loop():
     global _db_listener_running, _last_seen_pubsub_id
 
@@ -415,18 +454,9 @@ def _db_event_listener_loop():
     # Try to set up a dedicated LISTEN connection
     listen_conn = None
     listen_fileno = None
+    last_reconnect_attempt = time.monotonic()
     try:
-        listen_conn = pool_manager.connect_database(DATABASE_URL)
-        listen_conn.execute("LISTEN fabouanes_events")
-        listen_conn.commit()
-        # pg8000 CompatConnection stores the underlying DBAPI connection on .conn
-        raw = getattr(listen_conn, "conn", None) or getattr(listen_conn, "_conn", listen_conn)
-        sock = getattr(raw, "_sock", None) or getattr(raw, "sock", None)
-        if sock:
-            listen_fileno = sock.fileno()
-            logger.info("LISTEN/NOTIFY active on fabouanes_events (fd=%d)", listen_fileno)
-        else:
-            logger.info("LISTEN/NOTIFY setup: no socket found, falling back to polling")
+        listen_conn, listen_fileno = _open_pubsub_listen_conn()
     except Exception as e:
         logger.info("LISTEN/NOTIFY setup failed (%s), falling back to polling", e)
         listen_conn = None
@@ -434,22 +464,42 @@ def _db_event_listener_loop():
 
     while _db_listener_running:
         try:
-            # Wait for notification (or timeout after 5s as fallback)
+            # Attempt periodic reconnect when LISTEN connection is missing
+            if listen_conn is None and (time.monotonic() - last_reconnect_attempt) >= 5.0:
+                last_reconnect_attempt = time.monotonic()
+                try:
+                    listen_conn, listen_fileno = _open_pubsub_listen_conn()
+                except Exception as e:
+                    logger.debug("LISTEN/NOTIFY reconnect failed (%s), continuing with polling", e)
+                    listen_conn = None
+                    listen_fileno = None
+
+            # Wait for notification (1.0s interval so shutdown() joins cleanly)
             if listen_fileno is not None:
                 try:
-                    readable, _, _ = select.select([listen_fileno], [], [], 5.0)
+                    readable, _, _ = select.select([listen_fileno], [], [], 1.0)
                     if readable:
                         # Drain notifications from pg8000
                         try:
                             listen_conn.commit()  # pg8000 reads notifications on commit/execute
                         except Exception:
-                            logger.debug("LISTEN commit failed, will retry next cycle")
+                            logger.debug("LISTEN commit failed, resetting connection for reconnect")
+                            _close_pubsub_listen_conn(listen_conn)
+                            listen_conn = None
+                            listen_fileno = None
+                            last_reconnect_attempt = time.monotonic()
                 except (OSError, ValueError):
-                    # Socket closed, fall back to plain sleep
+                    # Socket closed, reset connection and reconnect on subsequent iteration
+                    _close_pubsub_listen_conn(listen_conn)
+                    listen_conn = None
                     listen_fileno = None
-                    time.sleep(5.0)
+                    last_reconnect_attempt = time.monotonic()
+                    time.sleep(1.0)
             else:
-                time.sleep(5.0)
+                time.sleep(1.0)
+
+            if not _db_listener_running:
+                break
 
             # Poll for new events from other workers
             rows = query_db(
@@ -486,14 +536,23 @@ def _db_event_listener_loop():
             execute_db("DELETE FROM pubsub_events WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes'")
         except Exception as e:
             logger.debug("Failed to poll/prune pubsub_events: %s", e)
-            time.sleep(5.0)  # Rate-limit en cas d'erreur
+            time.sleep(1.0)  # Rate-limit en cas d'erreur
 
     # Cleanup LISTEN connection
-    if listen_conn:
+    _close_pubsub_listen_conn(listen_conn)
+
+
+def _run_overdue_alerts_job() -> None:
+    """Sync wrapper for APScheduler BackgroundScheduler to run broadcast_overdue_alerts()."""
+    from app.core.async_db import dispose_current_loop_engine
+
+    async def _run() -> None:
         try:
-            listen_conn.close()
-        except Exception as close_exc:
-            logger.debug("LISTEN connection close error: %s", close_exc)
+            await broadcast_overdue_alerts()
+        finally:
+            await dispose_current_loop_engine()
+
+    asyncio.run(_run())
 
 
 def startup():
@@ -517,7 +576,7 @@ def startup():
             if not scheduler.running:
                 scheduler.start()
             scheduler.add_job(
-                broadcast_overdue_alerts,
+                _run_overdue_alerts_job,
                 "cron",
                 hour=8,
                 minute=0,  # Chaque jour à 8h

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date, datetime
 import inspect
 import json
 import logging
@@ -13,8 +14,25 @@ from app.core.base_repository import AsyncRepository
 from app.core.models import Client, FinishedProduct, Payment, RawMaterial, RawSale, Sale, SaleDocument
 from app.infra.perf_cache import TTL_SEMI_STABLE, async_cached_result
 from app.core.uow import unit_of_work
+from app.utils.pagination import MAX_PAGE_SIZE
 
 logger = logging.getLogger("fabouanes.sales.repository")
+
+
+def _parse_iso_date(val: Any) -> date | None:
+    if not val:
+        return None
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    s = str(val).strip()
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        return None
 
 
 def _payment_references_sale(payment_row: Dict[str, Any], sale_refs: Set[Tuple[str, int]]) -> bool:
@@ -93,14 +111,17 @@ class SaleRepository(AsyncRepository[Sale]):
     async def list_sales_paginated(
         self,
         search: str | None = None,
-        date_from: str | None = None,
-        date_to: str | None = None,
+        date_from: str | date | None = None,
+        date_to: str | date | None = None,
         kind: str | None = None,
         status: str | None = None,
         page: int = 1,
         page_size: int = 25,
     ) -> Tuple[List[Dict[str, Any]], int]:
         """Fetch unified sales (finished + raw) paginated with count."""
+        page = max(1, int(page))
+        page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
+
         stmt_finished = (
             select(
                 Sale.id,
@@ -131,7 +152,7 @@ class SaleRepository(AsyncRepository[Sale]):
                 RawSale.id,
                 RawSale.sale_date,
                 func.coalesce(Client.name, "Comptoir").label("client_name"),
-                RawMaterial.name.label("item_name"),
+                func.coalesce(func.nullif(RawSale.custom_item_name, ""), RawMaterial.name).label("item_name"),
                 RawSale.document_id,
                 RawSale.quantity,
                 RawSale.unit,
@@ -164,10 +185,12 @@ class SaleRepository(AsyncRepository[Sale]):
                 )
             )
 
-        if date_from:
-            stmt = stmt.where(union_stmt.c.sale_date >= date_from)
-        if date_to:
-            stmt = stmt.where(union_stmt.c.sale_date <= date_to)
+        parsed_from = _parse_iso_date(date_from)
+        parsed_to = _parse_iso_date(date_to)
+        if parsed_from:
+            stmt = stmt.where(union_stmt.c.sale_date >= parsed_from)
+        if parsed_to:
+            stmt = stmt.where(union_stmt.c.sale_date <= parsed_to)
 
         if kind in {"finished", "raw"}:
             stmt = stmt.where(union_stmt.c.row_kind == kind)
@@ -179,8 +202,10 @@ class SaleRepository(AsyncRepository[Sale]):
         elif status in {"cash", "credit"}:
             stmt = stmt.where(union_stmt.c.sale_type == status)
 
+        base_stmt = stmt
+
         # Add total count column using window function
-        stmt = stmt.add_columns(func.count().over().label("_total_count"))
+        stmt = base_stmt.add_columns(func.count().over().label("_total_count"))
 
         # Order and paginate
         stmt = (
@@ -191,7 +216,13 @@ class SaleRepository(AsyncRepository[Sale]):
 
         result = await self.session.execute(stmt)
         rows = [dict(row._mapping) for row in result.fetchall()]
-        total = int(rows[0]["_total_count"]) if rows else 0
+        if rows:
+            total = int(rows[0]["_total_count"])
+        elif page > 1:
+            count_res = await self.session.execute(select(func.count()).select_from(base_stmt.subquery()))
+            total = int(count_res.scalar() or 0)
+        else:
+            total = 0
         return rows, total
 
     async def list_sellable_items(self) -> List[Dict[str, Any]]:

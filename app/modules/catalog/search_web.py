@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from datetime import date
 
@@ -98,6 +99,10 @@ def _partial_date_like(q: str) -> str | None:
 # ── Recherche par Catégorie ──────────────────────────────────────────────────
 
 
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 async def _search_numeric_matches(db: AsyncSession, q: str, results: list) -> None:
     try:
         cleaned = q.replace(" ", "").replace(",", ".")
@@ -105,8 +110,10 @@ async def _search_numeric_matches(db: AsyncSession, q: str, results: list) -> No
     except ValueError:
         return
 
-    lo = amount_val * 0.95
-    hi = amount_val * 1.05
+    if not math.isfinite(amount_val):
+        return
+
+    lo, hi = sorted((amount_val * 0.95, amount_val * 1.05))
 
     # 1. Ventes (finies et matières brutes)
     subq_sales = (
@@ -140,8 +147,10 @@ async def _search_numeric_matches(db: AsyncSession, q: str, results: list) -> No
         select(u.c.client_name, u.c.item_name, u.c.total, u.c.sale_date).order_by(u.c.sale_date.desc()).limit(5)
     )
     try:
-        res = await db.execute(stmt_sales)
-        for row in res.mappings().all():
+        async with db.begin_nested():
+            res = await db.execute(stmt_sales)
+            rows = res.mappings().all()
+        for row in rows:
             fmt = f"{float(row['total'] or 0):,.0f} DA".replace(",", " ")
             results.append(
                 {
@@ -171,8 +180,10 @@ async def _search_numeric_matches(db: AsyncSession, q: str, results: list) -> No
         .limit(4)
     )
     try:
-        res = await db.execute(stmt_purchases)
-        for row in res.mappings().all():
+        async with db.begin_nested():
+            res = await db.execute(stmt_purchases)
+            rows = res.mappings().all()
+        for row in rows:
             fmt = f"{float(row['total'] or 0):,.0f} DA".replace(",", " ")
             results.append(
                 {
@@ -196,8 +207,10 @@ async def _search_numeric_matches(db: AsyncSession, q: str, results: list) -> No
         .limit(4)
     )
     try:
-        res = await db.execute(stmt_payments)
-        for row in res.mappings().all():
+        async with db.begin_nested():
+            res = await db.execute(stmt_payments)
+            rows = res.mappings().all()
+        for row in rows:
             fmt = f"{float(row['amount'] or 0):,.0f} DA".replace(",", " ")
             results.append(
                 {
@@ -223,8 +236,10 @@ async def _search_numeric_matches(db: AsyncSession, q: str, results: list) -> No
         .limit(4)
     )
     try:
-        res = await db.execute(stmt_prod)
-        for row in res.mappings().all():
+        async with db.begin_nested():
+            res = await db.execute(stmt_prod)
+            rows = res.mappings().all()
+        for row in rows:
             results.append(
                 {
                     "title": f"Production — {row['product_name']}",
@@ -288,8 +303,10 @@ async def _search_date_matches(db: AsyncSession, q: str, results: list) -> None:
         select(u.c.client_name, u.c.item_name, u.c.total, u.c.sale_date).order_by(u.c.sale_date.desc()).limit(5)
     )
     try:
-        res = await db.execute(stmt_sales)
-        for row in res.mappings().all():
+        async with db.begin_nested():
+            res = await db.execute(stmt_sales)
+            rows = res.mappings().all()
+        for row in rows:
             fmt = f"{float(row['total'] or 0):,.0f} DA".replace(",", " ")
             results.append(
                 {
@@ -318,8 +335,10 @@ async def _search_date_matches(db: AsyncSession, q: str, results: list) -> None:
         .limit(4)
     )
     try:
-        res = await db.execute(stmt_pur)
-        for row in res.mappings().all():
+        async with db.begin_nested():
+            res = await db.execute(stmt_pur)
+            rows = res.mappings().all()
+        for row in rows:
             fmt = f"{float(row['total'] or 0):,.0f} DA".replace(",", " ")
             results.append(
                 {
@@ -342,8 +361,10 @@ async def _search_date_matches(db: AsyncSession, q: str, results: list) -> None:
         .limit(4)
     )
     try:
-        res = await db.execute(stmt_pay)
-        for row in res.mappings().all():
+        async with db.begin_nested():
+            res = await db.execute(stmt_pay)
+            rows = res.mappings().all()
+        for row in rows:
             fmt = f"{float(row['amount'] or 0):,.0f} DA".replace(",", " ")
             results.append(
                 {
@@ -360,13 +381,18 @@ async def _search_date_matches(db: AsyncSession, q: str, results: list) -> None:
 
 async def _search_text_matches(db: AsyncSession, needle: str, results: list) -> None:
     try:
-        res_clients = await db.execute(
-            select(Client.id, Client.name, Client.phone, Client.address)
-            .where(func.lower(Client.name).like(needle) | func.lower(func.coalesce(Client.phone, "")).like(needle))
-            .order_by(Client.name)
-            .limit(5)
-        )
-        for row in res_clients.mappings().all():
+        async with db.begin_nested():
+            res_clients = await db.execute(
+                select(Client.id, Client.name, Client.phone, Client.address)
+                .where(
+                    func.lower(Client.name).like(needle, escape="\\")
+                    | func.lower(func.coalesce(Client.phone, "")).like(needle, escape="\\")
+                )
+                .order_by(Client.name)
+                .limit(5)
+            )
+            rows = res_clients.mappings().all()
+        for row in rows:
             results.append(
                 {
                     "title": row["name"],
@@ -380,13 +406,18 @@ async def _search_text_matches(db: AsyncSession, needle: str, results: list) -> 
         logger.warning("Text clients search failed: %s", exc)
 
     try:
-        res_suppliers = await db.execute(
-            select(Supplier.id, Supplier.name, Supplier.phone)
-            .where(func.lower(Supplier.name).like(needle) | func.lower(func.coalesce(Supplier.phone, "")).like(needle))
-            .order_by(Supplier.name)
-            .limit(3)
-        )
-        for row in res_suppliers.mappings().all():
+        async with db.begin_nested():
+            res_suppliers = await db.execute(
+                select(Supplier.id, Supplier.name, Supplier.phone)
+                .where(
+                    func.lower(Supplier.name).like(needle, escape="\\")
+                    | func.lower(func.coalesce(Supplier.phone, "")).like(needle, escape="\\")
+                )
+                .order_by(Supplier.name)
+                .limit(3)
+            )
+            rows = res_suppliers.mappings().all()
+        for row in rows:
             results.append(
                 {
                     "title": row["name"],
@@ -400,13 +431,15 @@ async def _search_text_matches(db: AsyncSession, needle: str, results: list) -> 
         logger.warning("Text suppliers search failed: %s", exc)
 
     try:
-        res_raw = await db.execute(
-            select(RawMaterial.id, RawMaterial.name, RawMaterial.unit)
-            .where(func.lower(RawMaterial.name).like(needle))
-            .order_by(RawMaterial.name)
-            .limit(4)
-        )
-        for row in res_raw.mappings().all():
+        async with db.begin_nested():
+            res_raw = await db.execute(
+                select(RawMaterial.id, RawMaterial.name, RawMaterial.unit)
+                .where(func.lower(RawMaterial.name).like(needle, escape="\\"))
+                .order_by(RawMaterial.name)
+                .limit(4)
+            )
+            rows = res_raw.mappings().all()
+        for row in rows:
             results.append(
                 {
                     "title": row["name"],
@@ -420,13 +453,15 @@ async def _search_text_matches(db: AsyncSession, needle: str, results: list) -> 
         logger.warning("Text raw materials search failed: %s", exc)
 
     try:
-        res_finished = await db.execute(
-            select(FinishedProduct.id, FinishedProduct.name, FinishedProduct.default_unit.label("unit"))
-            .where(func.lower(FinishedProduct.name).like(needle))
-            .order_by(FinishedProduct.name)
-            .limit(4)
-        )
-        for row in res_finished.mappings().all():
+        async with db.begin_nested():
+            res_finished = await db.execute(
+                select(FinishedProduct.id, FinishedProduct.name, FinishedProduct.default_unit.label("unit"))
+                .where(func.lower(FinishedProduct.name).like(needle, escape="\\"))
+                .order_by(FinishedProduct.name)
+                .limit(4)
+            )
+            rows = res_finished.mappings().all()
+        for row in rows:
             results.append(
                 {
                     "title": row["name"],
@@ -451,26 +486,33 @@ async def _search_text_matches(db: AsyncSession, needle: str, results: list) -> 
             .outerjoin(Client, Client.id == Sale.client_id)
             .join(FinishedProduct, FinishedProduct.id == Sale.finished_product_id)
             .where(
-                func.lower(func.coalesce(Client.name, "")).like(needle) | func.lower(FinishedProduct.name).like(needle)
+                func.lower(func.coalesce(Client.name, "")).like(needle, escape="\\")
+                | func.lower(FinishedProduct.name).like(needle, escape="\\")
             )
         )
         s2 = (
             select(
                 func.coalesce(Client.name, "Comptoir").label("client_name"),
-                RawMaterial.name.label("item_name"),
+                func.coalesce(func.nullif(RawSale.custom_item_name, ""), RawMaterial.name).label("item_name"),
                 RawSale.total,
                 RawSale.sale_date,
             )
             .select_from(RawSale)
             .outerjoin(Client, Client.id == RawSale.client_id)
             .join(RawMaterial, RawMaterial.id == RawSale.raw_material_id)
-            .where(func.lower(func.coalesce(Client.name, "")).like(needle) | func.lower(RawMaterial.name).like(needle))
+            .where(
+                func.lower(func.coalesce(Client.name, "")).like(needle, escape="\\")
+                | func.lower(RawMaterial.name).like(needle, escape="\\")
+                | func.lower(func.coalesce(RawSale.custom_item_name, "")).like(needle, escape="\\")
+            )
         )
         u = union_all(s1, s2).subquery()
-        res_sales = await db.execute(
-            select(u.c.client_name, u.c.item_name, u.c.total, u.c.sale_date).order_by(u.c.sale_date.desc()).limit(5)
-        )
-        for row in res_sales.mappings().all():
+        async with db.begin_nested():
+            res_sales = await db.execute(
+                select(u.c.client_name, u.c.item_name, u.c.total, u.c.sale_date).order_by(u.c.sale_date.desc()).limit(5)
+            )
+            rows = res_sales.mappings().all()
+        for row in rows:
             fmt = f"{float(row['total'] or 0):,.0f} DA".replace(",", " ")
             results.append(
                 {
@@ -485,25 +527,27 @@ async def _search_text_matches(db: AsyncSession, needle: str, results: list) -> 
         logger.warning("Text sales search failed: %s", exc)
 
     try:
-        res_purchases = await db.execute(
-            select(
-                func.coalesce(Supplier.name, "Inconnu").label("supplier_name"),
-                func.coalesce(func.nullif(Purchase.custom_item_name, ""), RawMaterial.name).label("material_name"),
-                Purchase.total,
-                Purchase.purchase_date,
+        async with db.begin_nested():
+            res_purchases = await db.execute(
+                select(
+                    func.coalesce(Supplier.name, "Inconnu").label("supplier_name"),
+                    func.coalesce(func.nullif(Purchase.custom_item_name, ""), RawMaterial.name).label("material_name"),
+                    Purchase.total,
+                    Purchase.purchase_date,
+                )
+                .select_from(Purchase)
+                .outerjoin(Supplier, Supplier.id == Purchase.supplier_id)
+                .outerjoin(RawMaterial, RawMaterial.id == Purchase.raw_material_id)
+                .where(
+                    func.lower(func.coalesce(Supplier.name, "")).like(needle, escape="\\")
+                    | func.lower(func.coalesce(RawMaterial.name, "")).like(needle, escape="\\")
+                    | func.lower(func.coalesce(Purchase.custom_item_name, "")).like(needle, escape="\\")
+                )
+                .order_by(Purchase.purchase_date.desc())
+                .limit(4)
             )
-            .select_from(Purchase)
-            .outerjoin(Supplier, Supplier.id == Purchase.supplier_id)
-            .outerjoin(RawMaterial, RawMaterial.id == Purchase.raw_material_id)
-            .where(
-                func.lower(func.coalesce(Supplier.name, "")).like(needle)
-                | func.lower(func.coalesce(RawMaterial.name, "")).like(needle)
-                | func.lower(func.coalesce(Purchase.custom_item_name, "")).like(needle)
-            )
-            .order_by(Purchase.purchase_date.desc())
-            .limit(4)
-        )
-        for row in res_purchases.mappings().all():
+            rows = res_purchases.mappings().all()
+        for row in rows:
             fmt = f"{float(row['total'] or 0):,.0f} DA".replace(",", " ")
             results.append(
                 {
@@ -518,19 +562,21 @@ async def _search_text_matches(db: AsyncSession, needle: str, results: list) -> 
         logger.warning("Text purchases search failed: %s", exc)
 
     try:
-        res_prod = await db.execute(
-            select(
-                FinishedProduct.name.label("product_name"),
-                ProductionBatch.output_quantity,
-                ProductionBatch.production_date,
+        async with db.begin_nested():
+            res_prod = await db.execute(
+                select(
+                    FinishedProduct.name.label("product_name"),
+                    ProductionBatch.output_quantity,
+                    ProductionBatch.production_date,
+                )
+                .select_from(ProductionBatch)
+                .join(FinishedProduct, FinishedProduct.id == ProductionBatch.finished_product_id)
+                .where(func.lower(FinishedProduct.name).like(needle, escape="\\"))
+                .order_by(ProductionBatch.production_date.desc())
+                .limit(4)
             )
-            .select_from(ProductionBatch)
-            .join(FinishedProduct, FinishedProduct.id == ProductionBatch.finished_product_id)
-            .where(func.lower(FinishedProduct.name).like(needle))
-            .order_by(ProductionBatch.production_date.desc())
-            .limit(4)
-        )
-        for row in res_prod.mappings().all():
+            rows = res_prod.mappings().all()
+        for row in rows:
             results.append(
                 {
                     "title": f"Production — {row['product_name']}",
@@ -544,15 +590,17 @@ async def _search_text_matches(db: AsyncSession, needle: str, results: list) -> 
         logger.warning("Text production search failed: %s", exc)
 
     try:
-        res_payments = await db.execute(
-            select(Client.name.label("client_name"), Payment.amount, Payment.payment_type, Payment.payment_date)
-            .select_from(Payment)
-            .join(Client, Client.id == Payment.client_id)
-            .where(func.lower(Client.name).like(needle))
-            .order_by(Payment.payment_date.desc())
-            .limit(4)
-        )
-        for row in res_payments.mappings().all():
+        async with db.begin_nested():
+            res_payments = await db.execute(
+                select(Client.name.label("client_name"), Payment.amount, Payment.payment_type, Payment.payment_date)
+                .select_from(Payment)
+                .join(Client, Client.id == Payment.client_id)
+                .where(func.lower(Client.name).like(needle, escape="\\"))
+                .order_by(Payment.payment_date.desc())
+                .limit(4)
+            )
+            rows = res_payments.mappings().all()
+        for row in rows:
             fmt = f"{float(row['amount'] or 0):,.0f} DA".replace(",", " ")
             results.append(
                 {
@@ -585,7 +633,7 @@ async def global_search(
         return JSONResponse({"data": []})
 
     results = []
-    needle = f"%{q.lower()}%"
+    needle = f"%{_escape_like(q.lower())}%"
 
     await _search_numeric_matches(db, q, results)
     await _search_date_matches(db, q, results)

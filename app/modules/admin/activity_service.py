@@ -110,13 +110,16 @@ def log_error(exc: Exception, route: str = "") -> None:
     state_request = get_state_value("request")
     if not current_route and state_request is not None:
         current_route = state_request.url.path
-    execute_db(
-        """
-        INSERT INTO error_logs (username, route, error_type, message, traceback, created_at)
-        VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
-        """,
-        (username, current_route, type(exc).__name__, str(exc), tb),
-    )
+    try:
+        execute_db(
+            """
+            INSERT INTO error_logs (username, route, error_type, message, traceback, created_at)
+            VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+            """,
+            (username, current_route, type(exc).__name__, str(exc), tb),
+        )
+    except Exception as db_exc:
+        logger.warning("log_error DB write failed: %s", db_exc)
     write_text_log("errors.log", f"{username} | {current_route} | {type(exc).__name__}: {exc}\n{tb}")
 
 ACTION_LABELS = {

@@ -109,7 +109,7 @@ async def _get_system_status_impl(db: AsyncSession) -> dict:
     reconciliation = await reconcile_client_balances(db)
     from app.modules.accounting.service import reconcile_financial_system
 
-    financial_audit = await reconcile_financial_system(db)
+    financial_audit = await reconcile_financial_system(db, clients_report=reconciliation)
 
     return {
         "version": VERSION_LABEL,

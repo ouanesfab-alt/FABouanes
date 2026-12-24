@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import Any, Dict, List, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,6 +8,23 @@ from sqlmodel import case, func, or_, select
 
 from app.core.base_repository import AsyncRepository
 from app.core.models import FinishedProduct, Purchase, PurchaseDocument, RawMaterial, Supplier
+from app.utils.pagination import MAX_PAGE_SIZE
+
+
+def _parse_iso_date(val: Any) -> date | None:
+    if not val:
+        return None
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    s = str(val).strip()
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        return None
 
 
 class PurchaseRepository(AsyncRepository[Purchase]):
@@ -55,11 +73,14 @@ class PurchaseRepository(AsyncRepository[Purchase]):
     async def list_purchases_paginated(
         self,
         search: str | None = None,
-        date_from: str | None = None,
-        date_to: str | None = None,
+        date_from: str | date | None = None,
+        date_to: str | date | None = None,
         page: int = 1,
         page_size: int = 25,
     ) -> Tuple[List[Dict[str, Any]], int]:
+        page = max(1, int(page))
+        page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
+
         material_name_expr = case(
             (Purchase.finished_product_id.is_not(None), FinishedProduct.name),
             else_=func.coalesce(func.nullif(Purchase.custom_item_name, ""), RawMaterial.name),
@@ -119,19 +140,17 @@ class PurchaseRepository(AsyncRepository[Purchase]):
                 )
             )
 
-        if date_from:
-            from datetime import date as _date
-
-            parsed_from = _date.fromisoformat(date_from) if isinstance(date_from, str) else date_from
+        parsed_from = _parse_iso_date(date_from)
+        parsed_to = _parse_iso_date(date_to)
+        if parsed_from:
             stmt = stmt.where(subq.c.purchase_date >= parsed_from)
-        if date_to:
-            from datetime import date as _date
-
-            parsed_to = _date.fromisoformat(date_to) if isinstance(date_to, str) else date_to
+        if parsed_to:
             stmt = stmt.where(subq.c.purchase_date <= parsed_to)
 
+        base_stmt = stmt
+
         # Add total count column using window function
-        stmt = stmt.add_columns(func.count().over().label("_total_count"))
+        stmt = base_stmt.add_columns(func.count().over().label("_total_count"))
 
         # Order and paginate
         stmt = (
@@ -140,7 +159,13 @@ class PurchaseRepository(AsyncRepository[Purchase]):
 
         result = await self.session.execute(stmt)
         rows = [dict(row._mapping) for row in result.fetchall()]
-        total = int(rows[0]["_total_count"]) if rows else 0
+        if rows:
+            total = int(rows[0]["_total_count"])
+        elif page > 1:
+            count_res = await self.session.execute(select(func.count()).select_from(base_stmt.subquery()))
+            total = int(count_res.scalar() or 0)
+        else:
+            total = 0
         return rows, total
 
     async def list_raw_material_choices(self) -> List[Dict[str, Any]]:

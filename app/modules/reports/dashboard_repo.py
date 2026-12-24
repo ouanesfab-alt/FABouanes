@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import Date, Numeric, case, cast, func, literal_column, select, text, true, union_all
@@ -24,6 +24,23 @@ from app.core.models import (
 )
 from app.infra.perf_cache import TTL_FREQUENT, TTL_SEMI_STABLE, async_cached_result
 from app.core.uow import unit_of_work
+from app.utils.pagination import MAX_PAGE_SIZE
+
+
+def _parse_iso_date(val) -> date | None:
+    if not val:
+        return None
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    s = str(val).strip()
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        return None
 
 
 # --- Dashboard Queries (migrated from dashboard_repository) ---
@@ -300,13 +317,13 @@ async def _build_dashboard_snapshot(today: str, db: AsyncSession) -> dict:
 
 
 def _qty_in_kg_expr(unit_col, qty_col):
-    unit_lower = func.lower(func.coalesce(unit_col, "kg"))
+    unit_lower = func.lower(func.trim(func.coalesce(unit_col, "kg")))
     extracted = func.nullif(func.substring(func.coalesce(unit_col, ""), r"([0-9]+(?:\.[0-9]+)?)"), "")
     sac_multiplier = func.coalesce(func.nullif(extracted.cast(Numeric), 0), 50)
     return case(
         (unit_lower.like("sac%"), qty_col * sac_multiplier),
         (unit_lower.in_(["qt", "quintal"]), qty_col * 100),
-        (unit_lower.in_(["t", "tonne", "tonnes"]), qty_col * 1000),
+        (unit_lower.in_(["t", "ton", "tonne", "tonnes"]), qty_col * 1000),
         else_=qty_col,
     )
 
@@ -362,8 +379,9 @@ async def _build_debt_by_client(db: AsyncSession) -> list:
             .order_by(literal_column("balance").desc())
             .limit(10)
         )
-        res = await db.execute(mv_query)
-        return [dict(r._mapping) for r in res.all()]
+        async with db.begin_nested():
+            res = await db.execute(mv_query)
+            return [dict(r._mapping) for r in res.all()]
     except Exception as exc:
         logging.getLogger("fabouanes").debug("mv_client_balances fallback triggered: %s", exc)
 
@@ -435,10 +453,12 @@ async def refresh_client_balances_view(db: AsyncSession | None = None) -> None:
             delay = 10.0 - (now - _LAST_REFRESH_TIME_IN_MEM) + 0.1
 
             async def delayed_refresh():
-                await asyncio.sleep(delay)
                 global _REFRESH_PENDING
-                _REFRESH_PENDING = False
-                await refresh_client_balances_view()
+                try:
+                    await asyncio.sleep(delay)
+                    await refresh_client_balances_view()
+                finally:
+                    _REFRESH_PENDING = False
 
             try:
                 loop = asyncio.get_running_loop()
@@ -666,6 +686,9 @@ async def _list_recent_operations_impl(
     page_size: int,
     db: AsyncSession,
 ) -> tuple[list[dict], int]:
+    page = max(1, int(page))
+    page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
+
     # finished sales
     s1 = (
         select(
@@ -691,7 +714,7 @@ async def _list_recent_operations_impl(
             RawSale.id.label("row_id"),
             RawSale.sale_date.label("event_date"),
             func.coalesce(Client.name, "Comptoir").label("partner_name"),
-            RawMaterial.name.label("item_name"),
+            func.coalesce(func.nullif(RawSale.custom_item_name, ""), RawMaterial.name).label("item_name"),
             RawSale.notes,
             RawSale.total.label("amount"),
             RawSale.balance_due.label("balance_due"),
@@ -728,7 +751,7 @@ async def _list_recent_operations_impl(
             func.coalesce(Supplier.name, "Sans fournisseur").label("partner_name"),
             case(
                 (Purchase.finished_product_id.is_not(None), FinishedProduct.name),
-                else_=RawMaterial.name,
+                else_=func.coalesce(func.nullif(Purchase.custom_item_name, ""), RawMaterial.name),
             ).label("item_name"),
             Purchase.notes,
             Purchase.total.label("amount"),
@@ -776,27 +799,38 @@ async def _list_recent_operations_impl(
             ).like(search_pat.lower())
         )
 
-    if date_from:
-        d_from = date_from if isinstance(date_from, date) else date.fromisoformat(str(date_from).strip())
+    d_from = _parse_iso_date(date_from)
+    if d_from:
         stmt = stmt.where(union_stmt.c.event_date >= d_from)
-    if date_to:
-        d_to = date_to if isinstance(date_to, date) else date.fromisoformat(str(date_to).strip())
+    d_to = _parse_iso_date(date_to)
+    if d_to:
         stmt = stmt.where(union_stmt.c.event_date <= d_to)
     if kind in {"sale", "payment", "purchase", "production"}:
         stmt = stmt.where(union_stmt.c.operation_type == kind)
 
-    stmt = stmt.add_columns(func.count().over().label("_total_count"))
+    base_stmt = stmt
+    stmt = base_stmt.add_columns(func.count().over().label("_total_count"))
 
-    # Order by event_date desc, row_id desc
+    # Order by event_date desc, operation_type desc, row_id desc
     stmt = (
-        stmt.order_by(union_stmt.c.event_date.desc(), union_stmt.c.row_id.desc())
+        stmt.order_by(
+            union_stmt.c.event_date.desc(),
+            union_stmt.c.operation_type.desc(),
+            union_stmt.c.row_id.desc(),
+        )
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
 
     res = await db.execute(stmt)
     rows = [dict(row._mapping) for row in res.fetchall()]
-    total = int(rows[0]["_total_count"]) if rows else 0
+    if rows:
+        total = int(rows[0]["_total_count"])
+    elif page > 1:
+        count_res = await db.execute(select(func.count()).select_from(base_stmt.subquery()))
+        total = int(count_res.scalar() or 0)
+    else:
+        total = 0
     return rows, total
 
 

@@ -60,11 +60,20 @@ def start_audit_worker() -> None:
 
 
 async def stop_audit_worker() -> None:
-    global _AUDIT_TASK
+    global _AUDIT_TASK, _AUDIT_LOOP
     if _AUDIT_TASK is None:
         return
 
-    # Drain ENTIRE remaining queue in batches of 200 before cancelling to prevent log loss
+    task = _AUDIT_TASK
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    _AUDIT_TASK = None
+    _AUDIT_LOOP = None
+
+    # Drain ENTIRE remaining queue in batches of 200 after stopping flusher to prevent races/log loss
     queue = _get_audit_queue()
     while not queue.empty():
         batch = []
@@ -79,68 +88,7 @@ async def stop_audit_worker() -> None:
             async with get_async_sessionmaker()() as session:
                 for row in batch:
                     try:
-                        await session.execute(
-                            text("""
-                            INSERT INTO audit_logs (
-                                actor_user_id, actor_username, actor_role, source,
-                                action, entity_type, entity_id, status,
-                                ip_address, user_agent, request_id,
-                                before_json, after_json, meta_json, created_at
-                            ) VALUES (:actor_user_id, :actor_username, :actor_role, :source,
-                                     :action, :entity_type, :entity_id, :status,
-                                     :ip_address, :user_agent, :request_id,
-                                     :before_json, :after_json, :meta_json, CURRENT_TIMESTAMP)
-                            """),
-                            {
-                                "actor_user_id": row[0],
-                                "actor_username": row[1],
-                                "actor_role": row[2],
-                                "source": row[3],
-                                "action": row[4],
-                                "entity_type": row[5],
-                                "entity_id": row[6],
-                                "status": row[7],
-                                "ip_address": row[8],
-                                "user_agent": row[9],
-                                "request_id": row[10],
-                                "before_json": row[11],
-                                "after_json": row[12],
-                                "meta_json": row[13],
-                            },
-                        )
-                    except Exception:  # noqa: S110
-                        _logger.warning("Audit: échec écriture d'un événement, ignoré", exc_info=True)
-                    finally:
-                        queue.task_done()
-                await session.commit()
-        except Exception:
-            _logger.warning("Audit: échec du flush de shutdown, %d événements perdus", len(batch), exc_info=True)
-            break
-
-    _AUDIT_TASK.cancel()
-    try:
-        await _AUDIT_TASK
-    except asyncio.CancelledError:
-        pass
-    _AUDIT_TASK = None
-
-
-async def _audit_flusher_task() -> None:
-    queue = _get_audit_queue()
-    while True:
-        try:
-            item = await queue.get()
-            batch = [item]
-            while not queue.empty() and len(batch) < 50:
-                try:
-                    batch.append(queue.get_nowait())
-                except asyncio.QueueEmpty:
-                    break
-
-            try:
-                async with get_async_sessionmaker()() as session:
-                    for row in batch:
-                        try:
+                        async with session.begin_nested():
                             await session.execute(
                                 text("""
                                 INSERT INTO audit_logs (
@@ -170,6 +118,62 @@ async def _audit_flusher_task() -> None:
                                     "meta_json": row[13],
                                 },
                             )
+                    except Exception:  # noqa: S110
+                        _logger.warning("Audit: échec écriture d'un événement, ignoré", exc_info=True)
+                await session.commit()
+        except Exception:
+            _logger.warning("Audit: échec du flush de shutdown, %d événements perdus", len(batch), exc_info=True)
+        finally:
+            for _ in batch:
+                queue.task_done()
+
+
+async def _audit_flusher_task() -> None:
+    queue = _get_audit_queue()
+    while True:
+        try:
+            item = await queue.get()
+            batch = [item]
+            while not queue.empty() and len(batch) < 50:
+                try:
+                    batch.append(queue.get_nowait())
+                except asyncio.QueueEmpty:
+                    break
+
+            try:
+                async with get_async_sessionmaker()() as session:
+                    for row in batch:
+                        try:
+                            async with session.begin_nested():
+                                await session.execute(
+                                    text("""
+                                    INSERT INTO audit_logs (
+                                        actor_user_id, actor_username, actor_role, source,
+                                        action, entity_type, entity_id, status,
+                                        ip_address, user_agent, request_id,
+                                        before_json, after_json, meta_json, created_at
+                                    ) VALUES (:actor_user_id, :actor_username, :actor_role, :source,
+                                             :action, :entity_type, :entity_id, :status,
+                                             :ip_address, :user_agent, :request_id,
+                                             :before_json, :after_json, :meta_json, CURRENT_TIMESTAMP)
+                                    """),
+                                    {
+                                        "actor_user_id": row[0],
+                                        "actor_username": row[1],
+                                        "actor_role": row[2],
+                                        "source": row[3],
+                                        "action": row[4],
+                                        "entity_type": row[5],
+                                        "entity_id": row[6],
+                                        "status": row[7],
+                                        "ip_address": row[8],
+                                        "user_agent": row[9],
+                                        "request_id": row[10],
+                                        "before_json": row[11],
+                                        "after_json": row[12],
+                                        "meta_json": row[13],
+                                    },
+                                )
                         except Exception:
                             _logger.exception("Unable to execute audit log row statement")
                     await session.commit()
@@ -430,8 +434,18 @@ def audit_event(
                 running_loop = asyncio.get_running_loop()
             except RuntimeError:
                 running_loop = None
+            def _safe_enqueue() -> None:
+                global _AUDIT_DROPPED
+                try:
+                    queue.put_nowait(params)
+                except asyncio.QueueFull:
+                    _AUDIT_DROPPED += 1
+                    _logger.error(
+                        "Audit log queue is full! Dropped event. Total dropped = %d", _AUDIT_DROPPED
+                    )
+
             if _AUDIT_LOOP is not None and not _AUDIT_LOOP.is_closed() and running_loop is not _AUDIT_LOOP:
-                _AUDIT_LOOP.call_soon_threadsafe(queue.put_nowait, params)
+                _AUDIT_LOOP.call_soon_threadsafe(_safe_enqueue)
             else:
                 queue.put_nowait(params)
         except (asyncio.QueueFull, Exception) as exc:

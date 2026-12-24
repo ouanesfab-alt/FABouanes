@@ -65,10 +65,12 @@ async def add_expense(
 
 async def modify_expense(
     db: AsyncSession, expense_id: int, date: Any, category: str, description: str, amount: Decimal | float, method: str = "cash"
-) -> None:
+) -> bool:
     valid_amount = _validate_expense_amount(amount)
     before = await get_expense_by_id(db, expense_id)
-    before_dict = before.model_dump() if before else None
+    if before is None:
+        return False
+    before_dict = before.model_dump()
     await _db_update(db, expense_id, date, category, description, valid_amount, method)
     after = await get_expense_by_id(db, expense_id)
     after_dict = after.model_dump() if after else None
@@ -83,6 +85,7 @@ async def modify_expense(
         )
     )
     invalidate_cache_domains("dashboard")
+    return True
 
 
 async def remove_expense(db: AsyncSession, expense_id: int) -> bool:

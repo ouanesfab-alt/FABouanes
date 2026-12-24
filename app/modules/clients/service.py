@@ -157,7 +157,9 @@ class ClientService:
         total = int(rows[0]["_total_count"]) if rows else 0
         return rows, total
 
-    async def create_client(self, schema: ClientCreateSchema) -> Client:
+    async def create_client(
+        self, schema: ClientCreateSchema, *, _pending_events: list[DomainEvent] | None = None
+    ) -> Client:
         """Create and persist a new client."""
         existing = await self.repo.find_by_name(schema.name)
         if existing:
@@ -188,22 +190,30 @@ class ClientService:
         decrypted = await self._decrypt_client(updated)
 
         # Publish domain event for auditing/logging
-        emit(
-            DomainEvent(
-                "create",
-                "client",
-                decrypted.id,
-                f"Nouveau client créé: {decrypted.name}",
-                after=decrypted.model_dump(),
-            )
+        event = DomainEvent(
+            "create",
+            "client",
+            decrypted.id,
+            f"Nouveau client créé: {decrypted.name}",
+            after=decrypted.model_dump(),
         )
+        if _pending_events is not None:
+            _pending_events.append(event)
+        else:
+            emit(event)
         return decrypted
 
-    async def update_client(self, client_id: int, schema: ClientUpdateSchema) -> Client | None:
+    async def update_client(
+        self, client_id: int, schema: ClientUpdateSchema, *, _pending_events: list[DomainEvent] | None = None
+    ) -> Client | None:
         """Update properties of an existing client."""
         client = await self.repo.get_by_id(client_id)
         if not client:
             return None
+
+        existing = await self.repo.find_by_name(schema.name)
+        if existing and existing.id != client_id:
+            raise ConflictError(f"Un client nommé '{schema.name}' existe déjà.")
 
         # Fetch key
         stmt_key = select(ClientKey.client_id, ClientKey.encryption_key).where(ClientKey.client_id == client.id)
@@ -242,21 +252,24 @@ class ClientService:
         updated = await self.repo.update(client)
 
         # Invalidate cache for this specific client
-        invalidate_client_cache(client_id)
+        if _pending_events is None:
+            invalidate_client_cache(client_id)
 
         decrypted_after = await self._decrypt_client(updated)
 
         # Publish domain event for auditing/logging
-        emit(
-            DomainEvent(
-                "update",
-                "client",
-                decrypted_after.id,
-                f"Client mis à jour: {decrypted_after.name}",
-                before=before_dump,
-                after=decrypted_after.model_dump(),
-            )
+        event = DomainEvent(
+            "update",
+            "client",
+            decrypted_after.id,
+            f"Client mis à jour: {decrypted_after.name}",
+            before=before_dump,
+            after=decrypted_after.model_dump(),
         )
+        if _pending_events is not None:
+            _pending_events.append(event)
+        else:
+            emit(event)
         return decrypted_after
 
     async def delete_client(self, client_id: int) -> bool:
@@ -273,6 +286,7 @@ class ClientService:
         before_dump = client.model_dump()
 
         try:
+            await self.repo.session.execute(delete(ClientKey).where(ClientKey.client_id == client_id))
             success = await self.repo.delete(client_id)
         except IntegrityError as exc:
             raise ValidationError(
@@ -606,6 +620,7 @@ class ClientService:
         created = 0
         updated = 0
         errors = []
+        pending_events: list[DomainEvent] = []
         try:
             # Pre-load all existing clients in one query to avoid N calls.
             stmt = select(Client)
@@ -639,7 +654,7 @@ class ClientService:
                         notes=existing.notes or "",
                         opening_credit=safe_opening,
                     )
-                    await self.update_client(existing_id, schema)
+                    await self.update_client(existing_id, schema, _pending_events=pending_events)
                     updated += 1
                     client_id = existing_id
                 else:
@@ -651,7 +666,7 @@ class ClientService:
                         notes="",
                         opening_credit=safe_opening,
                     )
-                    created_client = await self.create_client(schema)
+                    created_client = await self.create_client(schema, _pending_events=pending_events)
                     created += 1
                     client_id = created_client.id
 
@@ -692,11 +707,16 @@ class ClientService:
             await self.repo.session.commit()
         except Exception as exc:
             await self.repo.session.rollback()
+            pending_events.clear()
             errors.append(f"Import annule: {exc}")
             created = 0
             updated = 0
 
         if not errors:
+            for event in pending_events:
+                if event.action == "update" and event.entity_id is not None:
+                    invalidate_client_cache(event.entity_id)
+                emit(event)
             from app.infra.storage import mark_backup_needed
 
             mark_backup_needed("import_excel")
@@ -784,8 +804,21 @@ class ClientService:
         client_to_update = await self.repo.get_by_id(client_id)
         if client_to_update:
             client_to_update.opening_credit = opening_credit
-            if excel_phone and not client_to_update.phone:
-                client_to_update.phone = excel_phone
+            stmt_key = select(ClientKey.client_id, ClientKey.encryption_key).where(
+                ClientKey.client_id == client_to_update.id
+            )
+            res_key = await self.repo.session.execute(stmt_key)
+            key_row = res_key.mappings().first()
+            key = base64.b64decode(key_row["encryption_key"]) if key_row and key_row.get("encryption_key") else None
+            if not key:
+                key = os.urandom(32)
+                b64_key = base64.b64encode(key).decode("utf-8")
+                self.repo.session.add(ClientKey(client_id=client_to_update.id, encryption_key=b64_key))
+                await self.repo.session.flush()
+            existing_phone = decrypt_val(client_to_update.phone, key) if client_to_update.phone else ""
+            if excel_phone and not str(existing_phone or "").strip():
+                normalized_phone = normalize_phone_number(excel_phone)
+                client_to_update.phone = encrypt_val(normalized_phone, key)
             self.repo.session.add(client_to_update)
 
         # 5. Insérer en lot les nouvelles lignes dans client_history (batch INSERT)
@@ -796,19 +829,22 @@ class ClientService:
             for r in rows:
                 dt_val = r["date"]
                 if isinstance(dt_val, str):
+                    cleaned_dt = dt_val.strip()
                     try:
-                        op_date = date.fromisoformat(dt_val.strip())
+                        op_date = date.fromisoformat(cleaned_dt)
                     except ValueError:
                         try:
-                            op_date = datetime.strptime(dt_val.strip(), "%Y-%m-%d").date()
-                        except Exception:
-                            op_date = date.today()
+                            op_date = datetime.strptime(cleaned_dt, "%Y-%m-%d").date()
+                        except ValueError as exc:
+                            raise ValueError(f"Date d'historique invalide: {dt_val!r}") from exc
                 elif isinstance(dt_val, datetime):
                     op_date = dt_val.date()
                 elif isinstance(dt_val, date):
                     op_date = dt_val
+                elif dt_val is None:
+                    raise ValueError("Date d'historique manquante dans le fichier Excel.")
                 else:
-                    op_date = date.today()
+                    raise ValueError(f"Date d'historique invalide: {dt_val!r}")
 
                 history_objs.append(
                     ClientHistory(
@@ -828,6 +864,22 @@ class ClientService:
         await self.repo.session.commit()
 
         solde_final = rows[-1]["solde_cumule"] if rows else opening_credit
+        invalidate_client_cache(client_id)
+        emit(
+            DomainEvent(
+                "update",
+                "client",
+                client_id,
+                f"Historique Excel importé pour {client_name} ({len(rows)} lignes)",
+                after={
+                    "client_id": client_id,
+                    "client_name": client_name,
+                    "opening_credit": opening_credit,
+                    "nb_lignes": len(rows),
+                    "solde_final": solde_final,
+                },
+            )
+        )
         return {
             "client_id": client_id,
             "client_name": client_name,

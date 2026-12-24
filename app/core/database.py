@@ -140,6 +140,53 @@ def _clean_params(params):
     return tuple(cleaned) if isinstance(params, tuple) else cleaned
 
 
+def _extract_sqlstate(exc: BaseException) -> str:
+    for candidate in (exc, getattr(exc, "orig", None)):
+        if candidate is None:
+            continue
+        for attr in ("pgcode", "sqlstate"):
+            val = getattr(candidate, attr, None)
+            if val:
+                return str(val).upper()
+        args = getattr(candidate, "args", None)
+        if args and isinstance(args[0], dict):
+            code = args[0].get("C")
+            if code:
+                return str(code).upper()
+    return ""
+
+
+def _is_disconnect_error(exc: BaseException) -> bool:
+    sqlstate = _extract_sqlstate(exc)
+    if sqlstate.startswith("25P"):
+        return False
+    if sqlstate.startswith("08") or sqlstate == "57P01":
+        return True
+    if isinstance(exc, (OSError, BrokenPipeError)):
+        return True
+
+    from sqlalchemy.exc import DBAPIError, OperationalError
+
+    error_types: list[type[BaseException]] = [OperationalError, DBAPIError]
+    try:
+        from pg8000.exceptions import DatabaseError as PgDatabaseError
+        from pg8000.exceptions import InterfaceError as PgInterfaceError
+
+        error_types.extend([PgInterfaceError, PgDatabaseError])
+    except Exception as import_exc:
+        logger.debug("pg8000 exception classes unavailable: %s", import_exc)
+
+    exc_msg = str(exc).lower()
+    return isinstance(exc, tuple(error_types)) and (
+        "closed" in exc_msg
+        or "connection" in exc_msg
+        or "broken pipe" in exc_msg
+        or "network" in exc_msg
+        or "reset by peer" in exc_msg
+        or "eof" in exc_msg
+    )
+
+
 class CompatConnection:
     def __init__(
         self,
@@ -153,36 +200,31 @@ class CompatConnection:
         self._on_close = on_close
         self._reconnect = reconnect
         self._closed = False
+        self._lock = threading.Lock()
 
     def execute(self, query: str, params: tuple = ()):
         if not isinstance(query, str):
             query = str(query)
         retried = False
         cleaned_params = _clean_params(params)
-        while True:
-            cur = self.conn.cursor()
-            try:
-                cur.execute(query, cleaned_params)
-                return CompatCursor(cur)
-            except Exception as exc:
-                # Never roll back or silently retry 25p02 — preserve parent transaction atomicity.
+        with self._lock:
+            while True:
+                cur = self.conn.cursor()
                 try:
-                    cur.close()
-                except Exception as close_exc:
-                    logger.debug("CompatConnection cursor close error: %s", close_exc)
-                exc_msg = str(exc).lower()
-                in_tx = int(getattr(get_request_state(), "db_tx_depth", 0) or 0) > 0
-                if not retried and self._reconnect is not None and not in_tx:
-                    from sqlalchemy.exc import DBAPIError, OperationalError
-
-                    if (
-                        isinstance(exc, (OperationalError, DBAPIError))
-                        and ("closed" in exc_msg or "connection" in exc_msg or "broken pipe" in exc_msg)
-                    ):
+                    cur.execute(query, cleaned_params)
+                    return CompatCursor(cur)
+                except Exception as exc:
+                    # Never roll back or silently retry 25p02 — preserve parent transaction atomicity.
+                    try:
+                        cur.close()
+                    except Exception as close_exc:
+                        logger.debug("CompatConnection cursor close error: %s", close_exc)
+                    in_tx = int(getattr(get_request_state(), "db_tx_depth", 0) or 0) > 0
+                    if not retried and self._reconnect is not None and not in_tx and _is_disconnect_error(exc):
                         self._reset_postgres_connection()
                         retried = True
                         continue
-                raise
+                    raise
 
     def executescript(self, script: str):
         for statement in split_sql_script(script):
@@ -191,19 +233,23 @@ class CompatConnection:
         return None
 
     def commit(self):
-        self.conn.commit()
+        with self._lock:
+            self.conn.commit()
 
     def rollback(self):
-        self.conn.rollback()
+        with self._lock:
+            self.conn.rollback()
 
     def close(self):
-        if self._closed:
-            return
-        self._closed = True
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            conn = self.conn
         if self._on_close is not None:
-            self._on_close(self.conn)
+            self._on_close(conn)
             return
-        self.conn.close()
+        conn.close()
 
     def _reset_postgres_connection(self) -> None:
         if self._reconnect is None:
@@ -378,24 +424,47 @@ class DatabaseManager:
                 self._engines[raw_url] = engine
             return engine
 
+    def _apply_statement_timeout(self, conn, database_url: str) -> None:
+        if "sqlite" in str(database_url or "").lower():
+            return
+        timeout_ms = int(os.environ.get("FAB_PG_STATEMENT_TIMEOUT_MS", "30000") or "30000")
+        cursor = conn.cursor()
+        try:
+            cursor.execute(f"SET statement_timeout = {timeout_ms}")
+        finally:
+            cursor.close()
+
+    def _open_configured_connection(self, engine: Engine, database_url: str):
+        conn = engine.raw_connection()
+        try:
+            self._apply_statement_timeout(conn, database_url)
+            return conn
+        except Exception:
+            try:
+                conn.close()
+            except Exception as close_exc:
+                logger.debug("Failed to close raw connection after setup error: %s", close_exc)
+            raise
+
     def connect_database(self, database_url: str) -> CompatConnection:
         raw_url = str(database_url or "").strip()
         for attempt in range(2):
             try:
                 engine = self.get_database_engine(raw_url)
+                conn = None
                 try:
                     conn = engine.raw_connection()
-                    timeout_ms = int(os.environ.get("FAB_PG_STATEMENT_TIMEOUT_MS", "30000") or "30000")
-                    cursor = conn.cursor()
-                    try:
-                        cursor.execute(f"SET statement_timeout = {timeout_ms}")
-                    finally:
-                        cursor.close()
+                    self._apply_statement_timeout(conn, raw_url)
                     return CompatConnection(
                         conn,
-                        reconnect=lambda: self.get_database_engine(raw_url).raw_connection(),
+                        reconnect=lambda: self._open_configured_connection(self.get_database_engine(raw_url), raw_url),
                     )
                 except Exception as conn_exc:
+                    if conn is not None:
+                        try:
+                            conn.close()
+                        except Exception as close_exc:
+                            logger.debug("Failed to close raw connection before engine dispose: %s", close_exc)
                     err_str = str(conn_exc).lower()
                     with self._engine_lock:
                         old_engine = self._engines.pop(raw_url, None)
@@ -446,18 +515,21 @@ class DatabaseManager:
                         future=True,
                         isolation_level="AUTOCOMMIT",
                     )
-                    with pg_engine.connect() as admin_conn:
-                        quoted_db = pg_engine.dialect.identifier_preparer.quote(database)
-                        admin_conn.execute(text(f"CREATE DATABASE {quoted_db}"))
-                    pg_engine.dispose()
+                    try:
+                        with pg_engine.connect() as admin_conn:
+                            quoted_db = pg_engine.dialect.identifier_preparer.quote(database)
+                            admin_conn.execute(text(f"CREATE DATABASE {quoted_db}"))
+                    finally:
+                        pg_engine.dispose()
                     with self._engine_lock:
                         self._engines.pop(raw_url, None)
                     recreated_engine = self.get_database_engine(raw_url)
+                    recreated_conn = self._open_configured_connection(recreated_engine, raw_url)
                     return CompatConnection(
-                        recreated_engine.raw_connection(),
+                        recreated_conn,
                         dialect="postgres",
                         on_close=lambda c: c.close(),
-                        reconnect=lambda eng=recreated_engine: eng.raw_connection(),
+                        reconnect=lambda eng=recreated_engine: self._open_configured_connection(eng, raw_url),
                     )
                 elif "authentification" in err_msg or "password authentication failed" in err_msg or "28p01" in err_msg:
                     raise RuntimeError(
@@ -467,7 +539,7 @@ class DatabaseManager:
                     raise RuntimeError(f"Impossible de se connecter a la base de donnees PostgreSQL: {e}") from e
 
         def _reconnect():
-            return engine.raw_connection()
+            return self._open_configured_connection(engine, raw_url)
 
         return CompatConnection(
             conn,
@@ -630,12 +702,14 @@ class DatabaseManager:
                 if is_transient and attempt == 0 and self._tx_depth() == 0:
                     logger.warning("Transient DB error on query_db (attempt %d), retrying: %s", attempt + 1, exc)
                     state = get_request_state()
-                    if state is not None and getattr(state, "read_db", None) is not None:
-                        try:
-                            state.read_db.close()
-                        except Exception as close_exc:
-                            logger.debug("read_db close error: %s", close_exc)
-                        state.read_db = None
+                    if state is not None:
+                        for attr in ("read_db", "db"):
+                            if getattr(state, attr, None) is db:
+                                try:
+                                    db.close()
+                                except Exception as close_exc:
+                                    logger.debug("%s close error: %s", attr, close_exc)
+                                setattr(state, attr, None)
                     continue
                 raise
 
@@ -650,17 +724,19 @@ class DatabaseManager:
             try:
                 cur = db.execute(query, params)
                 last_id = None
-                if has_returning:
-                    try:
-                        row = cur.fetchone()
-                        last_id = row[0] if row else None
-                    except Exception:
-                        logger.debug("Could not fetch RETURNING result", exc_info=True)
-                else:
-                    last_id = cur.lastrowid
+                try:
+                    if has_returning:
+                        try:
+                            row = cur.fetchone()
+                            last_id = row[0] if row else None
+                        except Exception:
+                            logger.debug("Could not fetch RETURNING result", exc_info=True)
+                    else:
+                        last_id = cur.lastrowid
+                finally:
+                    cur.close()
                 if self._tx_depth() == 0:
                     db.commit()
-                cur.close()
             except Exception as exc:
                 exc_msg = str(exc).lower()
                 is_transient = "connection" in exc_msg or "57p01" in exc_msg or "08006" in exc_msg or "08001" in exc_msg
@@ -698,12 +774,31 @@ class DatabaseManager:
         table = match.group(1)
         if table in {"app_settings", "schema_migrations", "idempotent_requests", "client_keys", "rate_limit_events"}:
             return 0
+        use_savepoint = self._tx_depth() > 0
+        savepoint_created = False
         try:
+            if use_savepoint:
+                sp_cur = db.execute("SAVEPOINT sp_last_id")
+                sp_cur.close()
+                savepoint_created = True
             cur = db.execute("SELECT currval(pg_get_serial_sequence(%s, 'id')) AS id", (table,))
-            row = cur.fetchone()
-            cur.close()
-            return int(row["id"] if row else 0)
+            try:
+                row = cur.fetchone()
+            finally:
+                cur.close()
+            if savepoint_created:
+                rel_cur = db.execute("RELEASE SAVEPOINT sp_last_id")
+                rel_cur.close()
+            return int(row["id"] if row and row["id"] is not None else 0)
         except Exception as e:
+            if savepoint_created:
+                try:
+                    rb_cur = db.execute("ROLLBACK TO SAVEPOINT sp_last_id")
+                    rb_cur.close()
+                    rel_cur = db.execute("RELEASE SAVEPOINT sp_last_id")
+                    rel_cur.close()
+                except Exception as rb_exc:
+                    logger.debug("Ignored sp_last_id rollback error: %s", rb_exc, exc_info=False)
             logger.debug("Ignored error: %s", e, exc_info=False)
             return 0
 
@@ -1097,15 +1192,10 @@ def initial_admin_password() -> str:
 
 
 def _exec(conn, query: str, params: tuple = ()):
-    if hasattr(conn, "execute"):
-        try:
-            return conn.execute(query, params)
-        except Exception:
-            if hasattr(conn, "exec_driver_sql"):
-                return conn.exec_driver_sql(query, params)
-            raise
     if hasattr(conn, "exec_driver_sql"):
         return conn.exec_driver_sql(query, params)
+    if hasattr(conn, "execute"):
+        return conn.execute(query, params)
     return conn.cursor().execute(query, params)
 
 
@@ -1225,7 +1315,7 @@ def _seed_other_operation(conn) -> None:
     )
 
 
-def seed_default_data(conn) -> None:
+def seed_default_data(conn) -> bool:
     """Seeds initial administrative user, application settings, and system constants."""
     try:
         _seed_default_admin(conn)
@@ -1233,8 +1323,15 @@ def seed_default_data(conn) -> None:
         _seed_other_operation(conn)
         if hasattr(conn, "commit"):
             conn.commit()
+        return True
     except Exception as exc:
+        if hasattr(conn, "rollback"):
+            try:
+                conn.rollback()
+            except Exception as rb_exc:
+                logger.debug("Notice during seed rollback: %s", rb_exc)
         logger.warning("Notice during default data seeding: %s", exc)
+        return False
 
 
 def bootstrap_and_migrate() -> None:
@@ -1247,13 +1344,15 @@ def bootstrap_and_migrate() -> None:
         run_alembic_upgrade()
 
         engine = get_database_engine(settings.database_url)
+        seeded = False
         try:
             with engine.connect() as conn:
-                seed_default_data(conn)
+                seeded = bool(seed_default_data(conn))
         except Exception as exc:
             logger.warning("Database seeding post-migration warning: %s", exc)
 
-        _BOOTSTRAPPED = True
+        if seeded:
+            _BOOTSTRAPPED = True
 
 
 def healthcheck() -> bool:

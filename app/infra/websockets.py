@@ -3,13 +3,17 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import uuid
 
 from fastapi import WebSocket
 
 logger = logging.getLogger("fabouanes.websockets")
 
-WORKER_ID = uuid.uuid4().hex
+
+def _get_worker_id() -> str:
+    # Lazy import avoids circular import with app.core.events
+    from app.core.events import WORKER_ID
+
+    return WORKER_ID
 
 
 class ConnectionManager:
@@ -25,15 +29,14 @@ class ConnectionManager:
             pass
 
     def shutdown(self):
-        pass
+        self.loop = None
 
     async def connect(self, websocket: WebSocket, user_id: int | None = None):
         await websocket.accept()
         self.active_connections.append(websocket)
         if user_id:
             self.user_connections.setdefault(user_id, []).append(websocket)
-        if self.loop is None:
-            self.loop = asyncio.get_running_loop()
+        self.loop = asyncio.get_running_loop()
 
     def disconnect(self, websocket: WebSocket, user_id: int | None = None):
         if websocket in self.active_connections:
@@ -78,11 +81,16 @@ class ConnectionManager:
         try:
             from app.core.database import execute_db
 
-            payload = json.dumps({"type": "global", "message": message, "sender_id": WORKER_ID})
+            worker_id = _get_worker_id()
+            payload = json.dumps({"type": "global", "message": message, "sender_id": worker_id})
             execute_db(
                 "INSERT INTO pubsub_events (channel, payload, sender_worker_id) VALUES (%s, %s, %s)",
-                ("fabouanes:ws_broadcast", payload, WORKER_ID),
+                ("fabouanes:ws_broadcast", payload, worker_id),
             )
+            try:
+                execute_db("NOTIFY fabouanes_events")
+            except Exception as notify_exc:
+                logger.debug("NOTIFY fabouanes_events best-effort skipped: %s", notify_exc)
         except Exception as e:
             logger.warning("DB pubsub websocket publish failed: %s", e)
 
@@ -94,11 +102,16 @@ class ConnectionManager:
         try:
             from app.core.async_db import execute_sql_async
 
-            payload = json.dumps({"type": "global", "message": message, "sender_id": WORKER_ID})
+            worker_id = _get_worker_id()
+            payload = json.dumps({"type": "global", "message": message, "sender_id": worker_id})
             await execute_sql_async(
                 "INSERT INTO pubsub_events (channel, payload, sender_worker_id) VALUES (:channel, :payload, :sender_worker_id)",
-                {"channel": "fabouanes:ws_broadcast", "payload": payload, "sender_worker_id": WORKER_ID},
+                {"channel": "fabouanes:ws_broadcast", "payload": payload, "sender_worker_id": worker_id},
             )
+            try:
+                await execute_sql_async("NOTIFY fabouanes_events")
+            except Exception as notify_exc:
+                logger.debug("NOTIFY fabouanes_events best-effort skipped: %s", notify_exc)
         except Exception as e:
             logger.warning("DB pubsub websocket publish async failed: %s", e)
 
@@ -109,11 +122,16 @@ class ConnectionManager:
         try:
             from app.core.database import execute_db
 
-            payload = json.dumps({"type": "user", "user_id": user_id, "message": message, "sender_id": WORKER_ID})
+            worker_id = _get_worker_id()
+            payload = json.dumps({"type": "user", "user_id": user_id, "message": message, "sender_id": worker_id})
             execute_db(
                 "INSERT INTO pubsub_events (channel, payload, sender_worker_id) VALUES (%s, %s, %s)",
-                ("fabouanes:ws_broadcast", payload, WORKER_ID),
+                ("fabouanes:ws_broadcast", payload, worker_id),
             )
+            try:
+                execute_db("NOTIFY fabouanes_events")
+            except Exception as notify_exc:
+                logger.debug("NOTIFY fabouanes_events best-effort skipped: %s", notify_exc)
         except Exception as e:
             logger.warning("DB pubsub websocket user publish failed: %s", e)
 
@@ -125,11 +143,16 @@ class ConnectionManager:
         try:
             from app.core.async_db import execute_sql_async
 
-            payload = json.dumps({"type": "user", "user_id": user_id, "message": message, "sender_id": WORKER_ID})
+            worker_id = _get_worker_id()
+            payload = json.dumps({"type": "user", "user_id": user_id, "message": message, "sender_id": worker_id})
             await execute_sql_async(
                 "INSERT INTO pubsub_events (channel, payload, sender_worker_id) VALUES (:channel, :payload, :sender_worker_id)",
-                {"channel": "fabouanes:ws_broadcast", "payload": payload, "sender_worker_id": WORKER_ID},
+                {"channel": "fabouanes:ws_broadcast", "payload": payload, "sender_worker_id": worker_id},
             )
+            try:
+                await execute_sql_async("NOTIFY fabouanes_events")
+            except Exception as notify_exc:
+                logger.debug("NOTIFY fabouanes_events best-effort skipped: %s", notify_exc)
         except Exception as e:
             logger.warning("DB pubsub websocket user publish async failed: %s", e)
 

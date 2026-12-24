@@ -97,8 +97,12 @@ class AccountingService:
         return await reconcile_scf_balance(db)
 
     @staticmethod
-    async def reconcile_financial_system(db: AsyncSession | None = None) -> dict:
-        return await reconcile_financial_system(db)
+    async def reconcile_financial_system(
+        db: AsyncSession | None = None,
+        *,
+        clients_report: dict | None = None,
+    ) -> dict:
+        return await reconcile_financial_system(db, clients_report=clients_report)
 
 
 async def transactions_context(
@@ -592,7 +596,7 @@ async def reconcile_scf_balance(db: AsyncSession | None = None) -> dict:
     try:
         async with unit_of_work(db) as session:
             async with session.begin_nested():
-                balance = await SCFService.get_balance_generale(db=session, include_counterpart=True)
+                balance = await SCFService.get_balance_generale(db=session, include_counterpart=False)
             total_debiteur_dec = sum(
                 (Decimal(str(acc.get("solde_debiteur") or 0)) for acc in balance), Decimal("0.00")
             )
@@ -628,7 +632,11 @@ async def reconcile_scf_balance(db: AsyncSession | None = None) -> dict:
 
 
 
-async def reconcile_financial_system(db: AsyncSession | None = None) -> dict:
+async def reconcile_financial_system(
+    db: AsyncSession | None = None,
+    *,
+    clients_report: dict | None = None,
+) -> dict:
     """
     Exécute un audit financier global à 360° :
     1. Soldes et créances clients
@@ -640,7 +648,8 @@ async def reconcile_financial_system(db: AsyncSession | None = None) -> dict:
     from app.modules.admin.system_service import reconcile_client_balances as rcb
 
     async with unit_of_work(db) as session:
-        clients_report = await rcb(session)
+        if clients_report is None:
+            clients_report = await rcb(session)
         suppliers_report = await reconcile_supplier_balances(session)
         stock_report = await reconcile_stock_balance(session)
         scf_report = await reconcile_scf_balance(session)

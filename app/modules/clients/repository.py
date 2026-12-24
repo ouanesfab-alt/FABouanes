@@ -7,6 +7,7 @@ from sqlmodel import case, func, literal, literal_column, or_, select, text, uni
 
 from app.core.base_repository import AsyncRepository
 from app.core.models import Client, ClientHistory, FinishedProduct, Payment, RawMaterial, RawSale, Sale
+from app.utils.pagination import MAX_PAGE_SIZE
 
 
 class ClientRepository(AsyncRepository[Client]):
@@ -23,6 +24,8 @@ class ClientRepository(AsyncRepository[Client]):
         self, search: str | None = None, page: int = 1, page_size: int = 25
     ) -> Tuple[List[Client], int]:
         """Fetch paginated clients with optional search filter."""
+        page = max(1, int(page))
+        page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
         offset = (page - 1) * page_size
         statement = select(Client)
 
@@ -177,6 +180,8 @@ class ClientRepository(AsyncRepository[Client]):
         self, client_id: int, page: int = 1, page_size: int = 15
     ) -> Tuple[List[Dict[str, Any]], int]:
         """Get paginated client history entries."""
+        page = max(1, int(page))
+        page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
         offset = (page - 1) * page_size
 
         # Count total

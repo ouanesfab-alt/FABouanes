@@ -127,12 +127,13 @@ class ReportsRepository:
         date_from_val = _parse_iso_date(date_from)
         date_to_val = _parse_iso_date(date_to)
         # Finished products subquery
+        sale_qty_kg = self._qty_in_kg_expr(Sale.unit, Sale.quantity)
         stmt_f = (
             select(
                 FinishedProduct.name.label("name"),
                 func.sum(Sale.total).label("revenue"),
                 func.sum(Sale.profit_amount).label("profit"),
-                func.sum(Sale.quantity).label("qty"),
+                func.sum(sale_qty_kg).label("qty"),
             )
             .select_from(Sale)
             .join(FinishedProduct, FinishedProduct.id == Sale.finished_product_id)
@@ -145,12 +146,13 @@ class ReportsRepository:
         stmt_f = stmt_f.group_by(FinishedProduct.name)
 
         # Raw materials subquery
+        raw_qty_kg = self._qty_in_kg_expr(RawSale.unit, RawSale.quantity)
         stmt_r = (
             select(
                 func.coalesce(func.nullif(RawSale.custom_item_name, ""), RawMaterial.name).label("name"),
                 func.sum(RawSale.total).label("revenue"),
                 func.sum(RawSale.profit_amount).label("profit"),
-                func.sum(RawSale.quantity).label("qty"),
+                func.sum(raw_qty_kg).label("qty"),
             )
             .select_from(RawSale)
             .join(RawMaterial, RawMaterial.id == RawSale.raw_material_id)
@@ -359,8 +361,9 @@ class ReportsRepository:
                 .limit(months)
             )
 
-            res = await self.session.execute(stmt)
-            return [dict(row) for row in res.mappings().all()]
+            async with self.session.begin_nested():
+                res = await self.session.execute(stmt)
+                return [dict(row) for row in res.mappings().all()]
         except Exception:
             return []
 
@@ -374,19 +377,20 @@ class ReportsRepository:
             if date_to_val:
                 stmt = stmt.where(Expense.date <= date_to_val)
 
-            return float(await self._scalar_value(stmt, 0.0))
+            async with self.session.begin_nested():
+                return float(await self._scalar_value(stmt, 0.0))
         except Exception:
             return 0.0
 
     @staticmethod
     def _qty_in_kg_expr(unit_col, qty_col):
-        unit_lower = func.lower(func.coalesce(unit_col, "kg"))
+        unit_lower = func.lower(func.trim(func.coalesce(unit_col, "kg")))
         extracted_num = func.nullif(func.substring(func.coalesce(unit_col, ""), r"([0-9]+(?:\.[0-9]+)?)"), "")
         sac_multiplier = func.coalesce(func.nullif(cast(extracted_num, Numeric), 0), 50)
         return case(
             (unit_lower.like("sac%"), qty_col * sac_multiplier),
             (unit_lower.in_(["qt", "quintal"]), qty_col * 100),
-            (unit_lower.in_(["t", "tonne", "tonnes"]), qty_col * 1000),
+            (unit_lower.in_(["t", "ton", "tonne", "tonnes"]), qty_col * 1000),
             else_=qty_col,
         )
 
@@ -432,8 +436,9 @@ class ReportsRepository:
                 stmt = stmt.where(Expense.date <= date_to_val)
             stmt = stmt.group_by(Expense.category).order_by(literal_column("total").desc())
 
-            res = await self.session.execute(stmt)
-            return [dict(row) for row in res.mappings().all()]
+            async with self.session.begin_nested():
+                res = await self.session.execute(stmt)
+                return [dict(row) for row in res.mappings().all()]
         except Exception:
             return []
 
@@ -471,20 +476,29 @@ class ReportsRepository:
         """Extrait toutes les écritures pour le Livre Journal ordonnées chronologiquement."""
         stmt_sales = select(
             Sale.sale_date.label("tx_date"),
+            Sale.id.label("tx_id"),
             func.concat("Vente #", cast(Sale.id, String)).label("tx_ref"),
-            func.concat("Vente client ID ", cast(Sale.client_id, String)).label("label"),
+            case(
+                (Sale.client_id.is_(None), "Vente Comptoir"),
+                else_=func.concat("Vente client ID ", cast(Sale.client_id, String)),
+            ).label("label"),
             func.coalesce(Sale.total, 0.0).label("debit"),
             literal_column("0.0").label("credit"),
         )
         stmt_raw_sales = select(
             RawSale.sale_date.label("tx_date"),
+            RawSale.id.label("tx_id"),
             func.concat("Vente matière #", cast(RawSale.id, String)).label("tx_ref"),
-            func.concat("Vente matière client ID ", cast(RawSale.client_id, String)).label("label"),
+            case(
+                (RawSale.client_id.is_(None), "Vente Comptoir"),
+                else_=func.concat("Vente matière client ID ", cast(RawSale.client_id, String)),
+            ).label("label"),
             func.coalesce(RawSale.total, 0.0).label("debit"),
             literal_column("0.0").label("credit"),
         )
         stmt_purchases = select(
             Purchase.purchase_date.label("tx_date"),
+            Purchase.id.label("tx_id"),
             func.concat("Achat #", cast(Purchase.id, String)).label("tx_ref"),
             func.concat("Achat fourn. ID ", cast(func.coalesce(Purchase.supplier_id, 0), String)).label("label"),
             literal_column("0.0").label("debit"),
@@ -492,6 +506,7 @@ class ReportsRepository:
         )
         stmt_payments = select(
             Payment.payment_date.label("tx_date"),
+            Payment.id.label("tx_id"),
             func.concat("Versement #", cast(Payment.id, String)).label("tx_ref"),
             func.concat("Règlement client ID ", cast(Payment.client_id, String)).label("label"),
             literal_column("0.0").label("debit"),
@@ -499,6 +514,7 @@ class ReportsRepository:
         )
         stmt_expenses = select(
             Expense.date.label("tx_date"),
+            Expense.id.label("tx_id"),
             func.concat("Dépense #", cast(Expense.id, String)).label("tx_ref"),
             func.concat(func.coalesce(Expense.category, "Autre"), " : ", func.coalesce(Expense.description, "")).label(
                 "label"
@@ -509,7 +525,7 @@ class ReportsRepository:
         u = union_all(stmt_sales, stmt_raw_sales, stmt_purchases, stmt_payments, stmt_expenses).subquery()
         stmt = (
             select(u.c.tx_date, u.c.tx_ref, u.c.label, u.c.debit, u.c.credit)
-            .order_by(u.c.tx_date.desc(), u.c.tx_ref.desc())
+            .order_by(u.c.tx_date.desc(), u.c.tx_id.desc(), u.c.tx_ref.desc())
             .limit(limit)
         )
         res = await self.session.execute(stmt)

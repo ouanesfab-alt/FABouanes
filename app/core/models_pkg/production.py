@@ -35,6 +35,7 @@ class ProductionBatch(SQLModel, table=True):
     yield_rate: Decimal = Field(default=Decimal("100.00"), sa_column=Column(Numeric(6, 2), nullable=True))
     production_date: date
     notes: str | None = Field(default=None)
+    created_at: datetime | None = Field(default_factory=_now)
 
     # Relationships
     finished_product: FinishedProduct | None = Relationship(sa_relationship=relationship("FinishedProduct"))

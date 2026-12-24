@@ -31,13 +31,22 @@ async def handle_tools(
         return {"note": create_user_note(title, content, color)}
 
     elif func_name == "save_user_note":
-        from app.utils.tool_pages import save_user_note
+        from app.utils.tool_pages import get_user_note, save_user_note
 
         note_id = func_args.get("note_id", "")
+        existing = get_user_note(note_id) if note_id else None
         title = func_args.get("title", "")
         content = func_args.get("content", "")
-        color = func_args.get("color", "yellow")
-        pinned = bool(func_args.get("pinned", False))
+        color = (
+            func_args.get("color")
+            if "color" in func_args and func_args.get("color") is not None
+            else ((existing or {}).get("color") or "yellow")
+        )
+        pinned = (
+            bool(func_args.get("pinned"))
+            if "pinned" in func_args and func_args.get("pinned") is not None
+            else bool((existing or {}).get("pinned", False))
+        )
         return {"note": save_user_note(note_id, title, content, color, pinned)}
 
     elif func_name == "delete_user_note":

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from decimal import Decimal
 
 from sqlalchemy import func, select, text
@@ -8,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.admin.activity_service import log_activity
 from app.core.audit import audit_event
 from app.core.exceptions import ValidationError
-from app.core.models import Purchase, PurchaseDocument, Supplier
+from app.core.models import ClientKey, Purchase, PurchaseDocument, Supplier
+from app.core.security import decrypt_val
 from app.infra.perf_cache import async_cached_result, invalidate_cache_domains
 from app.infra.storage import backup_database
 from app.core.uow import unit_of_work
@@ -59,22 +61,48 @@ async def _build_contacts_context(filter_type: str, filter_name: str, raw_filter
             FROM clients c
             UNION ALL
             SELECT 'Fournisseur' AS contact_type, s.id, s.name, s.phone, s.address, s.notes,
-                   0 AS current_balance,
+                   COALESCE((SELECT SUM(total) FROM purchases p WHERE p.supplier_id = s.id), 0)
+                   - COALESCE((SELECT SUM(amount) FROM supplier_payments sp WHERE sp.supplier_id = s.id), 0) AS current_balance,
                    COALESCE((SELECT SUM(total) FROM purchases p WHERE p.supplier_id = s.id), 0) AS total_amount,
-                   0 AS total_paid,
+                   COALESCE((SELECT SUM(amount) FROM supplier_payments sp WHERE sp.supplier_id = s.id), 0) AS total_paid,
                    0 AS total_advance
             FROM suppliers s
         ) x ORDER BY contact_type, name
         """)
     )
     rows = res.all()
-    filtered_rows = []
+    row_dicts = []
     for row in rows:
         row_dict = dict(row._mapping)
         if filter_type == "client" and row_dict["contact_type"] != "Client":
             continue
         if filter_type == "supplier" and row_dict["contact_type"] != "Fournisseur":
             continue
+        row_dicts.append(row_dict)
+
+    client_ids = [r["id"] for r in row_dicts if r["contact_type"] == "Client" and r.get("id") is not None]
+    keys_map: dict[int, bytes] = {}
+    if client_ids:
+        stmt_keys = select(ClientKey.client_id, ClientKey.encryption_key).where(ClientKey.client_id.in_(client_ids))
+        res_keys = await db.execute(stmt_keys)
+        for key_row in res_keys.all():
+            mapping = getattr(key_row, "_mapping", None)
+            if mapping is not None and "client_id" in mapping and "encryption_key" in mapping:
+                cid, enc_k = mapping["client_id"], mapping["encryption_key"]
+            else:
+                try:
+                    cid, enc_k = key_row[0], key_row[1]
+                except (IndexError, TypeError, KeyError):
+                    continue
+            if isinstance(cid, int) and isinstance(enc_k, (str, bytes)) and enc_k:
+                keys_map[cid] = base64.b64decode(enc_k)
+
+    filtered_rows = []
+    for row_dict in row_dicts:
+        if row_dict["contact_type"] == "Client":
+            key = keys_map.get(row_dict["id"])
+            row_dict["phone"] = decrypt_val(row_dict["phone"], key)
+            row_dict["address"] = decrypt_val(row_dict["address"], key)
         haystack = f"{row_dict['name']} {row_dict['phone'] or ''} {row_dict['address'] or ''}".lower()
         if filter_name and filter_name not in haystack:
             continue
@@ -87,13 +115,17 @@ async def _build_contacts_context(filter_type: str, filter_name: str, raw_filter
 
 
 async def create_supplier_from_form(form, db: AsyncSession | None = None) -> int:
+    name = str(form["name"]).strip()
     async with unit_of_work(db, auto_commit=True) as session:
-        supplier_id = await _create_supplier_from_form_impl(form, session)
+        supplier_id, created = await _create_supplier_from_form_impl(form, session)
+    log_activity("create_supplier", "supplier", supplier_id, name)
+    audit_event("create_supplier", "supplier", supplier_id, after=created)
+    backup_database("create_supplier")
     invalidate_cache_domains("contacts_context", "supplier_detail_context", "supplier", "clients")
     return supplier_id
 
 
-async def _create_supplier_from_form_impl(form, db: AsyncSession) -> int:
+async def _create_supplier_from_form_impl(form, db: AsyncSession) -> tuple[int, dict | None]:
     name = str(form["name"]).strip()
     new_supplier = Supplier(
         name=name,
@@ -106,10 +138,7 @@ async def _create_supplier_from_form_impl(form, db: AsyncSession) -> int:
 
     supplier_id = new_supplier.id
     created = await _get_supplier_impl(supplier_id, db)
-    log_activity("create_supplier", "supplier", supplier_id, name)
-    audit_event("create_supplier", "supplier", supplier_id, after=created)
-    backup_database("create_supplier")
-    return supplier_id
+    return supplier_id, created
 
 
 async def get_supplier(supplier_id: int, db: AsyncSession | None = None):
@@ -126,11 +155,15 @@ async def _get_supplier_impl(supplier_id: int, db: AsyncSession):
 
 async def update_supplier_from_form(supplier_id: int, form, db: AsyncSession | None = None) -> None:
     async with unit_of_work(db, auto_commit=True) as session:
-        await _update_supplier_from_form_impl(supplier_id, form, session)
+        before, updated = await _update_supplier_from_form_impl(supplier_id, form, session)
+    if before is not None:
+        log_activity("update_supplier", "supplier", supplier_id, str(form["name"]).strip())
+        audit_event("update_supplier", "supplier", supplier_id, before=before, after=updated)
+        backup_database("update_supplier")
     invalidate_cache_domains("contacts_context", "supplier_detail_context", "supplier", "clients")
 
 
-async def _update_supplier_from_form_impl(supplier_id: int, form, db: AsyncSession) -> None:
+async def _update_supplier_from_form_impl(supplier_id: int, form, db: AsyncSession) -> tuple[dict | None, dict | None]:
     before = await _get_supplier_impl(supplier_id, db)
 
     stmt = select(Supplier).where(Supplier.id == supplier_id)
@@ -144,9 +177,7 @@ async def _update_supplier_from_form_impl(supplier_id: int, form, db: AsyncSessi
         db.add(supplier)
 
     updated = await _get_supplier_impl(supplier_id, db)
-    log_activity("update_supplier", "supplier", supplier_id, str(form["name"]).strip())
-    audit_event("update_supplier", "supplier", supplier_id, before=before, after=updated)
-    backup_database("update_supplier")
+    return before, updated
 
 
 async def has_supplier_operations(supplier_id: int, db: AsyncSession | None = None) -> bool:
@@ -168,11 +199,15 @@ async def _has_supplier_operations_impl(supplier_id: int, db: AsyncSession) -> b
 
 async def delete_supplier_by_id(supplier_id: int, db: AsyncSession | None = None) -> None:
     async with unit_of_work(db, auto_commit=True) as session:
-        await _delete_supplier_by_id_impl(supplier_id, session)
+        before = await _delete_supplier_by_id_impl(supplier_id, session)
+    if before is not None:
+        log_activity("delete_supplier", "supplier", supplier_id, "Suppression fournisseur")
+        audit_event("delete_supplier", "supplier", supplier_id, before=before, after=None)
+        backup_database("delete_supplier")
     invalidate_cache_domains("contacts_context", "supplier_detail_context", "supplier", "clients")
 
 
-async def _delete_supplier_by_id_impl(supplier_id: int, db: AsyncSession) -> None:
+async def _delete_supplier_by_id_impl(supplier_id: int, db: AsyncSession) -> dict | None:
     if await _has_supplier_operations_impl(supplier_id, db):
         raise ValidationError("Impossible de supprimer ce fournisseur car il possède des achats associés.")
 
@@ -184,9 +219,7 @@ async def _delete_supplier_by_id_impl(supplier_id: int, db: AsyncSession) -> Non
     if supplier:
         await db.delete(supplier)
 
-    log_activity("delete_supplier", "supplier", supplier_id, "Suppression fournisseur")
-    audit_event("delete_supplier", "supplier", supplier_id, before=before, after=None)
-    backup_database("delete_supplier")
+    return before
 
 
 async def get_supplier_detail_context(

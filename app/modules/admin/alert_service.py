@@ -35,7 +35,7 @@ async def check_overdue_clients(
 
 
 async def _check_overdue_clients_impl(overdue_days: int, db: AsyncSession) -> list[dict]:
-    cutoff = (date.today() - timedelta(days=overdue_days)).isoformat()
+    cutoff = date.today() - timedelta(days=overdue_days)
     res = await db.execute(
         text("""
         SELECT

@@ -400,7 +400,7 @@ async def notes_api_save(request: Request):
         title = str(form.get("title", "") or "").strip()
         content = str(form.get("content", "") or "")
         color = str(form.get("color", "yellow") or "yellow").strip()
-        pinned = form.get("pinned") == "true" or form.get("pinned") == "1"
+        pinned = str(form.get("pinned", "") or "").lower() in ("true", "1", "on")
 
         note = save_user_note(note_id, title, content, color, pinned)
         return JSONResponse({"success": True, "note": note})

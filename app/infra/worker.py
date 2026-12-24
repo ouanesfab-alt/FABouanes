@@ -105,8 +105,10 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
     from sqlalchemy import text as sa_text
 
     from app.core.async_db import get_async_sessionmaker
+    from app.core.uow import _post_commit_hooks, execute_post_commit_hooks
 
     events_processed = 0
+    pending_hooks: list[Callable[..., Any]] = []
     try:
         async with get_async_sessionmaker()() as session:
             cur = await session.execute(
@@ -131,16 +133,26 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
                 res = _deserialize_event(payload_str)
                 success = True
                 error_msg = ""
+                local_hooks: list[Callable[..., Any]] = []
 
                 if res:
                     event, _sender_id = res
 
-                    # 1. Run local default handlers off the event loop
+                    # 1. Run local default handlers off the event loop and capture post-commit hooks
+                    #    so async hooks execute on the active event loop after commit.
+                    def _run_handlers(ev=event, hooks=local_hooks) -> None:
+                        token = _post_commit_hooks.set(hooks)
+                        try:
+                            _trigger_local_handlers(ev, skip_default=False, raise_on_error=True)
+                        finally:
+                            _post_commit_hooks.reset(token)
+
                     try:
-                        await asyncio.to_thread(_trigger_local_handlers, event, skip_default=False)
+                        await asyncio.to_thread(_run_handlers)
                     except Exception as e:
                         success = False
                         error_msg = str(e)
+                        local_hooks.clear()
                         logger.error(
                             "Failed to run local handlers for outbox event", event_id=event_id, error=error_msg
                         )
@@ -174,6 +186,7 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
                         sa_text("UPDATE outbox_events SET processed_at = CURRENT_TIMESTAMP WHERE id = :id"),
                         {"id": event_id},
                     )
+                    pending_hooks.extend(local_hooks)
                     events_processed += 1
                 else:
                     new_retry_cnt = retry_cnt + 1
@@ -199,6 +212,8 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
                         )
 
             await session.commit()
+        if pending_hooks:
+            await execute_post_commit_hooks(pending_hooks)
     except Exception as exc:
         logger.error("Error in dispatch_outbox_events_task", error=str(exc))
 
@@ -416,27 +431,36 @@ async def process_offline_staging_task(ctx: dict[str, Any]) -> int:
                 payload_str = r["payload"]
 
                 if idempotency_key:
-                    cached_res = await check_idempotency(idempotency_key)
+                    cached_res = await check_idempotency(idempotency_key, db=session)
                     if cached_res is not None:
-                        await execute_sql_async(
-                            "UPDATE offline_sales_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id",
+                        await session.execute(
+                            sa_text(
+                                "UPDATE offline_sales_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id"
+                            ),
                             {"id": staging_id},
                         )
+                        await session.commit()
                         continue
 
                 try:
                     payload = json.loads(payload_str)
                     validated = SaleFormSchema(**payload)
                     await sales_service.create_sale_from_form(validated)
-                    await session.commit()
 
                     if idempotency_key:
-                        await save_idempotency(idempotency_key, {"content": {"ok": True}, "status_code": 200})
+                        await save_idempotency(
+                            idempotency_key,
+                            {"content": {"ok": True}, "status_code": 200},
+                            db=session,
+                        )
 
-                    await execute_sql_async(
-                        "UPDATE offline_sales_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id",
+                    await session.execute(
+                        sa_text(
+                            "UPDATE offline_sales_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id"
+                        ),
                         {"id": staging_id},
                     )
+                    await session.commit()
                     processed_count += 1
                 except Exception as exc:
                     await session.rollback()
@@ -475,12 +499,15 @@ async def process_offline_staging_task(ctx: dict[str, Any]) -> int:
                 payload_str = r["payload"]
 
                 if idempotency_key:
-                    cached_res = await check_idempotency(idempotency_key)
+                    cached_res = await check_idempotency(idempotency_key, db=session)
                     if cached_res is not None:
-                        await execute_sql_async(
-                            "UPDATE offline_payments_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id",
+                        await session.execute(
+                            sa_text(
+                                "UPDATE offline_payments_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id"
+                            ),
                             {"id": staging_id},
                         )
+                        await session.commit()
                         continue
 
                 try:
@@ -488,15 +515,21 @@ async def process_offline_staging_task(ctx: dict[str, Any]) -> int:
                     from app.modules.payments.schemas import PaymentFormSchema
                     validated_payment = PaymentFormSchema.model_validate(payload)
                     await payments_service.create_payment_from_form(validated_payment)
-                    await session.commit()
 
                     if idempotency_key:
-                        await save_idempotency(idempotency_key, {"content": {"ok": True}, "status_code": 200})
+                        await save_idempotency(
+                            idempotency_key,
+                            {"content": {"ok": True}, "status_code": 200},
+                            db=session,
+                        )
 
-                    await execute_sql_async(
-                        "UPDATE offline_payments_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id",
+                    await session.execute(
+                        sa_text(
+                            "UPDATE offline_payments_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id"
+                        ),
                         {"id": staging_id},
                     )
+                    await session.commit()
                     processed_count += 1
                 except Exception as exc:
                     await session.rollback()
@@ -657,124 +690,138 @@ def _worker_poll_loop():
 
     last_cleanup = 0
 
-    while _worker_running:
-        try:
-            now_ts = time.time()
-            if now_ts - last_cleanup > 300:
-                cleanup_background_jobs()
-                try:
-                    from app.modules.admin.backup_service import trigger_nightly_snapshot_if_due
-
-                    asyncio.run(trigger_nightly_snapshot_if_due())
-                except Exception:
-                    logger.debug("Nightly snapshot trigger skipped (import or execution error)")
-                last_cleanup = now_ts
-
-            job = None
+    try:
+        while _worker_running:
             try:
-                with db_transaction() as conn:
-                    cur = conn.execute(
-                        """
-                        UPDATE background_jobs
-                        SET status = 'running', locked_by = %s, started_at = CURRENT_TIMESTAMP
-                        WHERE id = (
-                            SELECT id FROM background_jobs
-                            WHERE status = 'pending' AND run_at <= CURRENT_TIMESTAMP
-                            ORDER BY priority DESC, created_at ASC
-                            FOR UPDATE SKIP LOCKED
-                            LIMIT 1
-                        )
-                        RETURNING id, task_name, payload;
-                        """,
-                        (WORKER_ID,),
-                    )
-                    job = cur.fetchone()
-                    conn.commit()
-            except Exception as e:
-                err_str = str(e)
-                # Code 42P01 = relation does not exist.
-                # La table background_jobs est manquante dans cette base de donnees :
-                # elle a ete creee apres le premier bootstrap, ou le commit a echoue.
-                # On la cree ici pour auto-reparer sans intervention manuelle.
-                if "42P01" in err_str or "background_jobs" in err_str.lower():
+                now_ts = time.time()
+                if now_ts - last_cleanup > 300:
+                    cleanup_background_jobs()
                     try:
-                        from app.core.database import execute_db
+                        from app.core.async_db import dispose_current_loop_engine
+                        from app.modules.admin.backup_service import trigger_nightly_snapshot_if_due
 
-                        execute_db("""
-                            CREATE TABLE IF NOT EXISTS background_jobs (
-                                id BIGSERIAL PRIMARY KEY,
-                                task_name VARCHAR(255) NOT NULL,
-                                payload TEXT NOT NULL,
-                                status VARCHAR(50) DEFAULT 'pending',
-                                priority INTEGER DEFAULT 0,
-                                run_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-                                locked_by VARCHAR(255),
-                                started_at TIMESTAMPTZ,
-                                completed_at TIMESTAMPTZ,
-                                error_message TEXT,
-                                created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-                            )
-                        """)
-                        execute_db("""
-                            CREATE INDEX IF NOT EXISTS idx_background_jobs_status_run_at
-                            ON background_jobs(status, run_at)
-                        """)
-                        logger.info("background_jobs table created automatically by worker self-healing")
-                    except Exception as create_err:
-                        logger.warning("Could not auto-create background_jobs table: %s", create_err)
-                else:
-                    logger.error("DB error polling jobs: %s", e)
-                job = None
-
-            if job:
-                try:
-                    from app.core.async_db import dispose_current_loop_engine
-
-                    async def _run_job_and_cleanup(current_job: dict = job) -> None:
-                        try:
-                            await execute_job(current_job["id"], current_job["task_name"], current_job["payload"])
-                        finally:
-                            await dispose_current_loop_engine()
-
-                    loop = asyncio.new_event_loop()
-                    try:
-                        loop.run_until_complete(_run_job_and_cleanup())
-                    finally:
-                        loop.close()
-                except Exception as ex:
-                    logger.error("Worker runner error: %s", ex)
-                continue
-
-            if listen_fileno is not None:
-                try:
-                    readable, _, _ = select.select([listen_fileno], [], [], 5.0)
-                    if readable:
-                        try:
-                            listen_conn.commit()
-                        except Exception:
-                            logger.debug("LISTEN connection commit failed, will reconnect")
+                        async def _run_nightly_and_dispose() -> None:
                             try:
-                                if listen_conn is not None:
-                                    listen_conn.close()
-                            except Exception:
-                                pass
-                            listen_conn = None
-                            listen_fileno = None
-                            time.sleep(1.0)
-                except (OSError, ValueError):
-                    try:
-                        if listen_conn is not None:
-                            listen_conn.close()
+                                await trigger_nightly_snapshot_if_due()
+                            finally:
+                                await dispose_current_loop_engine()
+
+                        asyncio.run(_run_nightly_and_dispose())
                     except Exception:
-                        pass
-                    listen_conn = None
-                    listen_fileno = None
+                        logger.debug("Nightly snapshot trigger skipped (import or execution error)")
+                    last_cleanup = now_ts
+
+                job = None
+                try:
+                    with db_transaction() as conn:
+                        cur = conn.execute(
+                            """
+                            UPDATE background_jobs
+                            SET status = 'running', locked_by = %s, started_at = CURRENT_TIMESTAMP
+                            WHERE id = (
+                                SELECT id FROM background_jobs
+                                WHERE status = 'pending' AND run_at <= CURRENT_TIMESTAMP
+                                ORDER BY priority DESC, created_at ASC
+                                FOR UPDATE SKIP LOCKED
+                                LIMIT 1
+                            )
+                            RETURNING id, task_name, payload;
+                            """,
+                            (WORKER_ID,),
+                        )
+                        job = cur.fetchone()
+                        conn.commit()
+                except Exception as e:
+                    err_str = str(e)
+                    # Code 42P01 = relation does not exist.
+                    # La table background_jobs est manquante dans cette base de donnees :
+                    # elle a ete creee apres le premier bootstrap, ou le commit a echoue.
+                    # On la cree ici pour auto-reparer sans intervention manuelle.
+                    if "42P01" in err_str or "background_jobs" in err_str.lower():
+                        try:
+                            from app.core.database import execute_db
+
+                            execute_db("""
+                                CREATE TABLE IF NOT EXISTS background_jobs (
+                                    id BIGSERIAL PRIMARY KEY,
+                                    task_name VARCHAR(255) NOT NULL,
+                                    payload TEXT NOT NULL,
+                                    status VARCHAR(50) DEFAULT 'pending',
+                                    priority INTEGER DEFAULT 0,
+                                    run_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                                    locked_by VARCHAR(255),
+                                    started_at TIMESTAMPTZ,
+                                    completed_at TIMESTAMPTZ,
+                                    error_message TEXT,
+                                    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                                )
+                            """)
+                            execute_db("""
+                                CREATE INDEX IF NOT EXISTS idx_background_jobs_status_run_at
+                                ON background_jobs(status, run_at)
+                            """)
+                            logger.info("background_jobs table created automatically by worker self-healing")
+                        except Exception as create_err:
+                            logger.warning("Could not auto-create background_jobs table: %s", create_err)
+                    else:
+                        logger.error("DB error polling jobs: %s", e)
+                    job = None
+
+                if job:
+                    try:
+                        from app.core.async_db import dispose_current_loop_engine
+
+                        async def _run_job_and_cleanup(current_job: dict = job) -> None:
+                            try:
+                                await execute_job(current_job["id"], current_job["task_name"], current_job["payload"])
+                            finally:
+                                await dispose_current_loop_engine()
+
+                        loop = asyncio.new_event_loop()
+                        try:
+                            loop.run_until_complete(_run_job_and_cleanup())
+                        finally:
+                            loop.close()
+                    except Exception as ex:
+                        logger.error("Worker runner error: %s", ex)
+                    continue
+
+                if listen_fileno is not None:
+                    try:
+                        readable, _, _ = select.select([listen_fileno], [], [], 5.0)
+                        if readable:
+                            try:
+                                listen_conn.commit()
+                            except Exception:
+                                logger.debug("LISTEN connection commit failed, will reconnect")
+                                try:
+                                    if listen_conn is not None:
+                                        listen_conn.close()
+                                except Exception:
+                                    pass
+                                listen_conn = None
+                                listen_fileno = None
+                                time.sleep(1.0)
+                    except (OSError, ValueError):
+                        try:
+                            if listen_conn is not None:
+                                listen_conn.close()
+                        except Exception:
+                            pass
+                        listen_conn = None
+                        listen_fileno = None
+                        time.sleep(5.0)
+                else:
                     time.sleep(5.0)
-            else:
+            except Exception as exc:
+                logger.error("Error in background worker loop: %s", exc)
                 time.sleep(5.0)
-        except Exception as exc:
-            logger.error("Error in background worker loop: %s", exc)
-            time.sleep(5.0)
+    finally:
+        if listen_conn is not None:
+            try:
+                listen_conn.close()
+            except Exception:
+                logger.debug("Worker LISTEN connection close error")
 
 
 def start_worker():
@@ -788,6 +835,9 @@ def start_worker():
 
 
 def stop_worker():
-    global _worker_running
+    global _worker_running, _worker_thread
     _worker_running = False
+    if _worker_thread is not None and _worker_thread.is_alive():
+        _worker_thread.join(timeout=5.0)
+    _worker_thread = None
     logger.info("Background jobs worker stop requested")
