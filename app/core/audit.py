@@ -30,10 +30,6 @@ _last_warned_ts = 0.0
 def _get_audit_queue() -> asyncio.Queue:
     global _AUDIT_QUEUE
     if _AUDIT_QUEUE is None:
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            pass
         _AUDIT_QUEUE = asyncio.Queue(maxsize=50000)
     return _AUDIT_QUEUE
 
@@ -54,91 +50,44 @@ def start_audit_worker() -> None:
     try:
         loop = asyncio.get_running_loop()
         _AUDIT_LOOP = loop
-        _AUDIT_TASK = loop.create_task(_audit_flusher_task())
+        _AUDIT_TASK = loop.create_task(_audit_flusher_task(_get_audit_queue()))
     except RuntimeError:
         pass
 
 
 async def stop_audit_worker() -> None:
-    global _AUDIT_TASK, _AUDIT_LOOP
-    if _AUDIT_TASK is None:
+    global _AUDIT_TASK, _AUDIT_LOOP, _AUDIT_QUEUE
+    task = _AUDIT_TASK
+    if task is None:
         return
 
-    task = _AUDIT_TASK
-    task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass
-    _AUDIT_TASK = None
+    queue = _get_audit_queue()
+    _AUDIT_QUEUE = None
     _AUDIT_LOOP = None
-
-    # Drain ENTIRE remaining queue in batches of 200 after stopping flusher to prevent races/log loss
-    queue = _get_audit_queue()
-    while not queue.empty():
-        batch = []
-        while not queue.empty() and len(batch) < 200:
-            try:
-                batch.append(queue.get_nowait())
-            except Exception:
-                break
-        if not batch:
-            break
-        try:
-            async with get_async_sessionmaker()() as session:
-                for row in batch:
-                    try:
-                        async with session.begin_nested():
-                            await session.execute(
-                                text("""
-                                INSERT INTO audit_logs (
-                                    actor_user_id, actor_username, actor_role, source,
-                                    action, entity_type, entity_id, status,
-                                    ip_address, user_agent, request_id,
-                                    before_json, after_json, meta_json, created_at
-                                ) VALUES (:actor_user_id, :actor_username, :actor_role, :source,
-                                         :action, :entity_type, :entity_id, :status,
-                                         :ip_address, :user_agent, :request_id,
-                                         :before_json, :after_json, :meta_json, CURRENT_TIMESTAMP)
-                                """),
-                                {
-                                    "actor_user_id": row[0],
-                                    "actor_username": row[1],
-                                    "actor_role": row[2],
-                                    "source": row[3],
-                                    "action": row[4],
-                                    "entity_type": row[5],
-                                    "entity_id": row[6],
-                                    "status": row[7],
-                                    "ip_address": row[8],
-                                    "user_agent": row[9],
-                                    "request_id": row[10],
-                                    "before_json": row[11],
-                                    "after_json": row[12],
-                                    "meta_json": row[13],
-                                },
-                            )
-                    except Exception:  # noqa: S110
-                        _logger.warning("Audit: échec écriture d'un événement, ignoré", exc_info=True)
-                await session.commit()
-        except Exception:
-            _logger.warning("Audit: échec du flush de shutdown, %d événements perdus", len(batch), exc_info=True)
-        finally:
-            for _ in batch:
-                queue.task_done()
+    try:
+        if not task.done():
+            await queue.put(None)
+        await task
+    finally:
+        _AUDIT_TASK = None
 
 
-async def _audit_flusher_task() -> None:
-    queue = _get_audit_queue()
-    while True:
+async def _audit_flusher_task(queue: asyncio.Queue) -> None:
+    stopping = False
+    while not stopping:
         try:
             item = await queue.get()
+            if item is None:
+                queue.task_done()
+                return
             batch = [item]
             while not queue.empty() and len(batch) < 50:
-                try:
-                    batch.append(queue.get_nowait())
-                except asyncio.QueueEmpty:
+                item = queue.get_nowait()
+                if item is None:
+                    queue.task_done()
+                    stopping = True
                     break
+                batch.append(item)
 
             try:
                 async with get_async_sessionmaker()() as session:

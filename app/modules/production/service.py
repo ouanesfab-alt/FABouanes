@@ -24,7 +24,7 @@ from app.core.models import (
 from app.infra.perf_cache import async_cached_result
 from app.core.request_state import get_state_value
 from app.infra.storage import mark_backup_needed
-from app.core.uow import load_for_update, unit_of_work
+from app.core.uow import load_for_update, register_post_commit_hook, unit_of_work
 from app.modules.production.repository import (
     ProductionBatchItemRepository,
     ProductionBatchRepository,
@@ -239,7 +239,7 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
             line["material"], line["qty"], "production", batch_id, "create_production", db=db
         )
 
-    await apply_finished_production(product, output_qty, total_cost, batch_id, db=db)
+    await apply_finished_production(product, output_qty, total_cost, batch_id, db=db, batch=batch)
 
     recipe_id = None
     if save_recipe_flag:
@@ -251,26 +251,25 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
     batch_obj = batch_res.scalar_one_or_none()
     batch_dict = batch_obj.model_dump() if batch_obj else None
 
-    log_activity(
-        "create_production", "production", batch_id, f"produit #{finished_id} sortie={output_qty}kg cout={total_cost}"
-    )
-    audit_event(
-        "create_production",
-        "production",
-        batch_id,
-        after=batch_dict,
-        meta={
-            "recipe_id": recipe_id,
-            "lines": [{"raw_material_id": line["material"]["id"], "quantity": line["qty"]} for line in recipe_lines],
-        },
-    )
+    recipe_dict = None
     if recipe_id:
         recipe_res = await db.execute(select(SavedRecipe).where(SavedRecipe.id == recipe_id))
         recipe_obj = recipe_res.scalar_one_or_none()
         recipe_dict = recipe_obj.model_dump() if recipe_obj else None
-        audit_event("save_recipe", "recipe", recipe_id, after=recipe_dict)
 
-    mark_backup_needed("create_production")
+    def publish_creation() -> None:
+        log_activity(
+            "create_production", "production", batch_id, f"produit #{finished_id} sortie={output_qty}kg cout={total_cost}"
+        )
+        audit_event("create_production", "production", batch_id, after=batch_dict, meta={
+            "recipe_id": recipe_id,
+            "lines": [{"raw_material_id": line["material"]["id"], "quantity": line["qty"]} for line in recipe_lines],
+        })
+        if recipe_id:
+            audit_event("save_recipe", "recipe", recipe_id, after=recipe_dict)
+        mark_backup_needed("create_production")
+
+    register_post_commit_hook(publish_creation)
     remainder = output_qty - total_recipe_qty
     return {
         "batch_id": batch_id,
@@ -298,9 +297,12 @@ async def _delete_production_by_id_impl(batch_id: int, db: AsyncSession) -> bool
 
     ok = await reverse_production(batch_id, db=db)
     if ok:
-        log_activity("delete_production", "production", batch_id, "Suppression production")
-        audit_event("delete_production", "production", batch_id, before=batch_dict, after=None)
-        mark_backup_needed("delete_production")
+        def publish_deletion() -> None:
+            log_activity("delete_production", "production", batch_id, "Suppression production")
+            audit_event("delete_production", "production", batch_id, before=batch_dict, after=None)
+            mark_backup_needed("delete_production")
+
+        register_post_commit_hook(publish_deletion)
     return ok
 
 

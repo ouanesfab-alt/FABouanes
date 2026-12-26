@@ -7,7 +7,8 @@ import pytest
 from sqlalchemy import select
 
 from app.core.async_db import get_async_engine, get_async_sessionmaker
-from app.core.models import FinishedProduct, Purchase, PurchaseDocument, RawMaterial, StockMovement
+from app.core.exceptions import ConflictError
+from app.core.models import FinishedProduct, Purchase, PurchaseDocument, RawMaterial, StockMovement, Supplier, SupplierPayment
 from app.modules.catalog import stock_service
 from app.modules.purchases.schemas import PurchaseFormSchema
 from app.modules.purchases.service import PurchaseService
@@ -79,6 +80,46 @@ async def test_other_purchase_uses_recorded_unit_for_both_movements(catalog):
                                      .where(StockMovement.reference_type == "purchase", StockMovement.reference_id == identifier)
                                      .order_by(StockMovement.id))
         assert rows.all() == [("in", 2, "unite"), ("out", 2, "unite")]
+
+
+@pytest.mark.parametrize("operation", ["change_supplier", "reverse_service", "reverse_catalog"])
+async def test_payment_on_document_protects_supplier_and_stock(operation):
+    async with get_async_engine().connect() as connection:
+        await connection.begin()
+        async with get_async_sessionmaker()(bind=connection, join_transaction_mode="create_savepoint") as session:
+            owner = Supplier(name=uuid4().hex)
+            other = Supplier(name=uuid4().hex)
+            item = RawMaterial(name=uuid4().hex, stock_qty=2, avg_cost=10)
+            session.add_all([owner, other, item])
+            await session.flush()
+            service = PurchaseService(session)
+            document_id = await service._insert_purchase_document(owner.id, date.today(), "Original")
+            purchase_id = await service.create_purchase_record(
+                owner.id, "raw", item.id, 2, "kg", 20, date.today(), "", document_id=document_id
+            )
+            payment = SupplierPayment(supplier_id=owner.id, purchase_document_id=document_id, amount=40, payment_date=date.today())
+            session.add(payment)
+            await session.flush()
+            with pytest.raises(ConflictError, match="paiement"):
+                if operation == "change_supplier":
+                    replacement = PurchaseFormSchema(supplier_id=other.id, lines=[
+                        {"raw_material_id": f"raw:{item.id}", "quantity": 3, "unit_price": 25}
+                    ])
+                    await service.edit_purchase_document_from_form(document_id, replacement)
+                elif operation == "reverse_service":
+                    await service.reverse_purchase(purchase_id)
+                else:
+                    await stock_service.reverse_purchase(purchase_id, db=session)
+            await session.refresh(item)
+            await session.refresh(payment)
+            document = await session.get(PurchaseDocument, document_id)
+            assert document.supplier_id == payment.supplier_id == owner.id
+            assert document.total == payment.amount == 40
+            assert (item.stock_qty, item.avg_cost) == (4, 15)
+            movements = await session.scalars(select(StockMovement.direction).where(
+                StockMovement.item_kind == "raw", StockMovement.item_id == item.id
+            ))
+            assert movements.all() == ["in"]
 
 
 async def test_replacing_two_lines_uses_original_cost():

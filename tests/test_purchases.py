@@ -6,6 +6,8 @@ Conforme à la Règle 4 de GEMINI.md.
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 from unittest import mock
@@ -17,7 +19,8 @@ from sqlalchemy import delete, select
 
 from app.core.async_db import get_async_engine, get_async_sessionmaker
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
-from app.core.models import FinishedProduct, Purchase, RawMaterial, StockMovement, Supplier, SupplierPayment
+from app.core.models import FinishedProduct, Purchase, PurchaseDocument, RawMaterial, StockMovement, Supplier, SupplierPayment
+from app.core.uow import unit_of_work
 from app.modules.assistant.tool_actions_operations import handle_operations
 from app.modules.catalog import stock_service
 from app.modules.purchases.schemas import (
@@ -69,6 +72,17 @@ def test_purchase_form_schema_future_date_rejected():
             purchase_date=tomorrow,
             lines=[PurchaseLineSchema(raw_material_id="raw:1", quantity=1, unit_price=10)],
         )
+
+
+@pytest.mark.parametrize("supplier_id", ["inconnu", "0", "-1", "9223372036854775808", True, 1.5])
+def test_invalid_supplier_is_not_treated_as_anonymous_purchase(supplier_id):
+    with pytest.raises(ValueError, match="supplier_id"):
+        PurchaseFormSchema.model_validate({"supplier_id": supplier_id})
+
+
+@pytest.mark.parametrize("supplier_id", ["", None])
+def test_optional_supplier_can_be_cleared(supplier_id):
+    assert PurchaseFormSchema.model_validate({"supplier_id": supplier_id}).supplier_id is None
 
 
 def test_purchase_form_schema_multipart_parsing():
@@ -221,6 +235,55 @@ async def test_two_sessions_reversing_one_purchase_restore_stock_once():
             await cleanup.execute(delete(StockMovement).where(*movement_filter))
             await cleanup.execute(delete(Purchase).where(Purchase.id == purchase_id))
             await cleanup.execute(delete(RawMaterial).where(RawMaterial.id == material_id))
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("prefix", ["/operations/purchases", "/purchases"])
+def test_invalid_purchase_edit_preserves_both_lines(erp_client, prefix):
+    async def setup():
+        async with unit_of_work() as session:
+            material = RawMaterial(name=uuid4().hex, stock_qty=3, avg_cost=10)
+            document = PurchaseDocument(doc_number=uuid4().hex, total=30, purchase_date=date.today(), notes="Initial")
+            session.add_all([material, document])
+            await session.flush()
+            session.add(Purchase(document_id=document.id, raw_material_id=material.id, quantity=3,
+                                 unit_price=10, total=30, purchase_date=date.today()))
+            return document.id, material.id
+
+    document_id, material_id = erp_client.portal.call(setup)
+
+    async def check_and_cleanup():
+        async with unit_of_work() as session:
+            document = await session.get(PurchaseDocument, document_id)
+            item = await session.get(RawMaterial, material_id)
+            state = document.total, document.notes, item.stock_qty, item.avg_cost
+            await session.execute(delete(Purchase).where(Purchase.document_id == document_id))
+            await session.delete(document)
+            await session.delete(item)
+            return state
+
+    try:
+        path = f"/document/{document_id}/edit"
+        page = erp_client.get("/operations/purchases" + path)
+        csrf = re.search(r'name="csrf_token" value="([^"]+)"', page.text)
+        assert csrf
+        response = erp_client.post(prefix + path, data={
+            "csrf_token": csrf.group(1), "purchase_date": date.today().isoformat(), "notes": "Deux lignes à corriger",
+            "raw_material_id[]": [f"raw:{material_id}", f"raw:{material_id}"],
+            "quantity[]": ["-1", "2,50"], "unit[]": ["kg", "kg"],
+            "unit_price[]": ["12,30", "5,004"], "custom_item_name[]": ["", ""],
+        })
+        assert response.status_code == 422
+        assert "Deux lignes à corriger" in response.text
+        values = re.search(r"const initialLines = (.*?);\s*\n", response.text)
+        assert values
+        lines = json.loads(values.group(1))
+        assert [(line["raw_material_id"], line["quantity"], line["unit_price"]) for line in lines] == [
+            (str(material_id), "-1", "12,30"), (str(material_id), "2,50", "5,004")
+        ]
+    finally:
+        state = erp_client.portal.call(check_and_cleanup)
+    assert state == (30, "Initial", 3, 10)
 
 
 @pytest.mark.asyncio

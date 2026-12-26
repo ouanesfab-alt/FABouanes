@@ -234,12 +234,15 @@ async def export_scf_excel(
     actif_rows = [
         ("Stocks de matières & produits", bilan["actif"]["stocks"]),
         ("Créances Clients", bilan["actif"]["creances_clients"]),
+        ("Avances fournisseurs", bilan["actif"]["avances_fournisseurs"]),
         ("Trésorerie & Caisse", bilan["actif"]["tresorerie_caisse"]),
     ]
     passif_rows = [
         ("Capitaux Propres", bilan["passif"]["capitaux_propres"]),
         ("Résultat Net de l'Exercice", bilan["passif"]["resultat_exercice"]),
         ("Dettes Fournisseurs", bilan["passif"]["dettes_fournisseurs"]),
+        ("Avances clients", bilan["passif"]["avances_clients"]),
+        ("Découvert de caisse", bilan["passif"]["decouvert_caisse"]),
     ]
 
     for i in range(max(len(actif_rows), len(passif_rows))):

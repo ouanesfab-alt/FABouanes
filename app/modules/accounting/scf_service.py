@@ -75,13 +75,15 @@ class SCFService:
             raw_credit = ligne.get("credit", 0)
 
             try:
-                debit = Decimal(str(raw_debit or 0)).quantize(Decimal("0.01"))
-                credit = Decimal(str(raw_credit or 0)).quantize(Decimal("0.01"))
-            except Exception as e:
-                raise ValidationError(f"Ligne #{idx} : Montant invalide ({e}).") from e
+                debit = Decimal(str(raw_debit or 0))
+                credit = Decimal(str(raw_credit or 0))
+                if not debit.is_finite() or not credit.is_finite():
+                    raise ValidationError(f"Ligne #{idx} : Montant non fini.")
+                if debit != debit.quantize(_CENT) or credit != credit.quantize(_CENT):
+                    raise ValidationError(f"Ligne #{idx} : Montant limité à deux décimales.")
+            except InvalidOperation as exc:
+                raise ValidationError(f"Ligne #{idx} : Montant invalide.") from exc
 
-            if not debit.is_finite() or not credit.is_finite():
-                raise ValidationError(f"Ligne #{idx} : Montant non fini.")
             if debit < Decimal("0.00") or credit < Decimal("0.00"):
                 raise ValidationError(f"Ligne #{idx} : Les montants de débit et crédit ne peuvent pas être négatifs.")
 
@@ -379,7 +381,8 @@ class SCFService:
         stocks = sum((_to_dec(a["solde_debiteur"]) for a in balance if a["code"].startswith("3")), _ZERO)
         creances = sum((_to_dec(a["solde_debiteur"]) for a in balance if a["code"] == "411"), _ZERO)
         trésorerie = sum((_to_dec(a["solde_debiteur"]) for a in balance if a["code"] == "530"), _ZERO)
-        total_actif = stocks + creances + trésorerie
+        avances_fournisseurs = sum((_to_dec(a["solde_debiteur"]) for a in balance if a["code"] == "401"), _ZERO)
+        total_actif = stocks + creances + trésorerie + avances_fournisseurs
 
         # Passif & Capitaux Propres (inclut dettes fournisseurs 401, avances clients 411 créditeur, découvert 530 créditeur)
         tcr = await SCFService.get_tcr(balance=balance, db=db)
@@ -394,6 +397,7 @@ class SCFService:
             "actif": {
                 "stocks": stocks.quantize(_CENT, rounding=ROUND_HALF_UP),
                 "creances_clients": creances.quantize(_CENT, rounding=ROUND_HALF_UP),
+                "avances_fournisseurs": avances_fournisseurs,
                 "tresorerie_caisse": trésorerie.quantize(_CENT, rounding=ROUND_HALF_UP),
                 "total": total_actif.quantize(_CENT, rounding=ROUND_HALF_UP),
             },
@@ -401,6 +405,8 @@ class SCFService:
                 "capitaux_propres": capitaux_propres.quantize(_CENT, rounding=ROUND_HALF_UP),
                 "resultat_exercice": resultat.quantize(_CENT, rounding=ROUND_HALF_UP),
                 "dettes_fournisseurs": fournisseurs.quantize(_CENT, rounding=ROUND_HALF_UP),
+                "avances_clients": avances_clients,
+                "decouvert_caisse": decouvert_caisse,
                 "total": total_passif.quantize(_CENT, rounding=ROUND_HALF_UP),
             },
         }

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events import DomainEvent, emit
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
-from app.core.uow import load_for_update, unit_of_work
+from app.core.uow import load_for_update, register_post_commit_hook, unit_of_work
 from app.core.models import (
     FinishedProduct,
     Payment,
@@ -783,7 +783,11 @@ async def reverse_purchase(purchase_id: int, db: AsyncSession | None = None) -> 
 async def load_reversible_purchase(db: AsyncSession, purchase_id: int) -> Purchase | None:
     row = await load_for_update(db, Purchase, purchase_id)
     if row is not None:
-        payment = await db.scalar(select(SupplierPayment.id).where(SupplierPayment.purchase_id == purchase_id).limit(1))
+        linked_payment = SupplierPayment.purchase_id == purchase_id
+        if row.document_id is not None:
+            await load_for_update(db, PurchaseDocument, row.document_id)
+            linked_payment = linked_payment | (SupplierPayment.purchase_document_id == row.document_id)
+        payment = await db.scalar(select(SupplierPayment.id).where(linked_payment).limit(1))
         if payment is not None:
             raise ConflictError("Un paiement fournisseur est lié à cet achat. Annulation impossible.")
     return row
@@ -944,18 +948,19 @@ async def _apply_raw_material_consumption_impl(
 
 
 async def apply_finished_production(
-    product, output_qty: Decimal | float, total_cost: Decimal | float, reference_id: int, db: AsyncSession | None = None
+    product, output_qty: Decimal | float, total_cost: Decimal | float, reference_id: int,
+    db: AsyncSession | None = None, *, batch: ProductionBatch | None = None,
 ) -> None:
     async with unit_of_work(db, auto_commit=True) as session:
-        await _apply_finished_production_impl(product, output_qty, total_cost, reference_id, session)
+        await _apply_finished_production_impl(product, output_qty, total_cost, reference_id, session, batch)
 
 
 async def _apply_finished_production_impl(
-    product, output_qty: Decimal | float, total_cost: Decimal | float, reference_id: int, db: AsyncSession
+    product, output_qty: Decimal | float, total_cost: Decimal | float, reference_id: int, db: AsyncSession,
+    batch: ProductionBatch | None = None,
 ) -> None:
     product_id = int(product["id"] if isinstance(product, dict) else getattr(product, "id", product))
-    db_product_res = await db.execute(select(FinishedProduct).where(FinishedProduct.id == product_id).with_for_update())
-    db_product = db_product_res.scalar_one_or_none()
+    db_product = await load_for_update(db, FinishedProduct, product_id)
     if not db_product:
         raise ValueError(f"Produit fini introuvable: {product_id}")
     stock_before = Decimal(str(db_product.stock_qty or 0))
@@ -972,6 +977,12 @@ async def _apply_finished_production_impl(
     current_sale_price = Decimal(str(db_product.sale_price or 0))
     sale_price = round(current_sale_price if current_sale_price > Decimal("0") else new_avg * Decimal("1.15"), 2)
 
+    if batch is not None:
+        if batch.id != reference_id or batch.finished_product_id != product_id:
+            raise ValidationError("Le lot ne correspond pas au produit fabriqué.")
+        batch.stock_qty_before = stock_before
+        batch.avg_cost_before = Decimal(str(db_product.avg_cost or 0))
+        batch.avg_cost_after = new_avg
     db_product.stock_qty = stock_after
     db_product.avg_cost = new_avg
     db_product.sale_price = sale_price
@@ -1051,7 +1062,10 @@ async def _reverse_production_impl(batch_id: int, db: AsyncSession) -> bool:
     current_value = prod_stock_before * Decimal(str(product.avg_cost or 0))
     removed_value = Decimal(str(batch.production_cost or 0))
     restored_value = current_value - removed_value
-    if prod_stock_after > Decimal("0") and restored_value > Decimal("0"):
+    if (batch.stock_qty_before == prod_stock_after and batch.avg_cost_after == product.avg_cost
+            and batch.avg_cost_before is not None):
+        avg_cost_restored = batch.avg_cost_before
+    elif prod_stock_after > Decimal("0") and restored_value > Decimal("0"):
         avg_cost_restored = round(restored_value / prod_stock_after, 4)
     else:
         avg_cost_restored = Decimal(str(product.avg_cost or 0))
@@ -1076,12 +1090,9 @@ async def _reverse_production_impl(batch_id: int, db: AsyncSession) -> bool:
     await db.flush()
 
     invalidate_cache_domains("finished", "raw", "sales_sellable_items", "productions_context", "dashboard", "stock")
-    emit(
-        DomainEvent(
-            "delete",
-            "production",
-            batch_id,
-            f"Annulation production #{batch_id} - produit #{batch.finished_product_id} (-{prod_output_qty}kg)",
-        )
+    event = DomainEvent(
+        "delete", "production", batch_id,
+        f"Annulation production #{batch_id} - produit #{batch.finished_product_id} (-{prod_output_qty}kg)",
     )
+    register_post_commit_hook(lambda: emit(event))
     return True
