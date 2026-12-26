@@ -4,6 +4,7 @@
   @media (max-width: 767px) {
     .scf-switcher {
       display: flex !important;
+      flex-wrap: nowrap !important;
       overflow-x: auto !important;
       white-space: nowrap !important;
       scrollbar-width: none !important;
@@ -11,12 +12,15 @@
       padding: 4px !important;
       border-radius: 14px !important;
       width: 100% !important;
+      gap: 4px !important;
     }
     .scf-switcher::-webkit-scrollbar { display: none; }
     .scf-switcher .glass-tab-btn {
       flex: 0 0 auto !important;
+      width: auto !important;
       font-size: 0.8rem !important;
       padding: 8px 12px !important;
+      white-space: nowrap !important;
     }
     .page-hero .d-flex.gap-2 {
       overflow-x: auto;

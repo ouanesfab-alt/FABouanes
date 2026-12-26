@@ -685,7 +685,7 @@
     }, 10000); // vérification toutes les 10 secondes
   })();
 
-  // Frameless Windows PyWebView keyboard shortcuts & navbar drag/maximize
+  // Frameless Windows PyWebView: drag navbar & double-click for fullscreen
   (function initDesktopWindowControls() {
     let bound = false;
 
@@ -693,38 +693,7 @@
       if (!window.pywebview || !window.pywebview.api || bound) return;
       bound = true;
 
-      document.addEventListener('keydown', (e) => {
-        const api = window.pywebview && window.pywebview.api;
-        if (!api) return;
-        const key = (e.key || '').toLowerCase();
-        const isCtrl = (e.ctrlKey || e.metaKey) && !e.altKey;
-
-        // Ctrl + M : Minimize window
-        if (isCtrl && !e.shiftKey && key === 'm') {
-          e.preventDefault();
-          api.minimize && api.minimize();
-          return;
-        }
-        // Alt + F10 : Toggle maximize / restore
-        if (e.altKey && !e.ctrlKey && e.key === 'F10') {
-          e.preventDefault();
-          api.toggle_maximize && api.toggle_maximize();
-          return;
-        }
-        // F11 : Toggle fullscreen
-        if (!e.ctrlKey && !e.altKey && e.key === 'F11') {
-          e.preventDefault();
-          api.toggle_fullscreen && api.toggle_fullscreen();
-          return;
-        }
-        // Alt + F4 or Ctrl + Q : Close window
-        if ((e.altKey && !e.ctrlKey && e.key === 'F4') || (isCtrl && !e.shiftKey && key === 'q')) {
-          e.preventDefault();
-          api.close_window && api.close_window();
-        }
-      });
-
-      const isInteractive = (el) => el.closest('a, button, input, select, textarea, .dropdown-menu, #navClock, .nav-btn, .nav-link-menu, .network-pill');
+      const isInteractive = (el) => el.closest('a, button, input, select, textarea, label, .dropdown-menu, #navClock, .nav-btn, .nav-link-menu, .network-pill, .login-card, .card, form');
       document.addEventListener('mousedown', (e) => {
         if (e.button !== 0 || !e.target.closest('#appNavbar') || isInteractive(e.target)) return;
         const api = window.pywebview && window.pywebview.api;
@@ -733,10 +702,12 @@
         }
       });
       document.addEventListener('dblclick', (e) => {
-        if (!e.target.closest('#appNavbar') || isInteractive(e.target)) return;
+        const onNavbar = Boolean(e.target.closest('#appNavbar'));
+        const onLoginBg = Boolean(e.target.closest('.login-page'));
+        if ((!onNavbar && !onLoginBg) || isInteractive(e.target)) return;
         const api = window.pywebview && window.pywebview.api;
-        if (api && typeof api.toggle_maximize === 'function') {
-          api.toggle_maximize();
+        if (api && typeof api.toggle_fullscreen === 'function') {
+          api.toggle_fullscreen();
         }
       });
     }
