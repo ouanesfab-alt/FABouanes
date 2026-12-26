@@ -243,7 +243,7 @@ async def _fetch_client_history(client_id: int, page: int, page_size: int, db: A
         elif m_achat == 0 and m_verse > 0:
             type_op = "versement"
         elif m_achat > 0 and m_verse > 0:
-            if abs(m_achat - m_verse) < 0.01:
+            if r.montant_achat == r.montant_verse:
                 type_op = "immediat"
             else:
                 type_op = "mixte"

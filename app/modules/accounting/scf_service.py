@@ -18,7 +18,6 @@ from app.core.models import (
     Expense,
     FinishedProduct,
     Payment,
-    Purchase,
     RawMaterial,
     RawSale,
     Sale,
@@ -28,6 +27,28 @@ from app.core.models import (
 
 _ZERO = Decimal("0.00")
 _CENT = Decimal("0.01")
+
+_CUSTOMER_BALANCES = """
+    SELECT COALESCE(SUM(GREATEST(current_debt, 0)), 0) AS receivables,
+           COALESCE(SUM(GREATEST(-current_debt, 0)), 0) AS advances
+    FROM clients_with_stats
+"""
+
+_SUPPLIER_BALANCES = """
+    WITH movements AS (
+        SELECT supplier_id, total AS purchases, 0 AS paid FROM purchases
+        UNION ALL
+        SELECT supplier_id, 0, amount FROM supplier_payments
+    ), balances AS (
+        SELECT supplier_id, SUM(purchases) AS purchased, SUM(paid) AS paid
+        FROM movements GROUP BY supplier_id
+    )
+    SELECT COALESCE(SUM(purchased), 0) AS purchased,
+           COALESCE(SUM(paid), 0) AS paid,
+           COALESCE(SUM(GREATEST(purchased - paid, 0)), 0) AS payables,
+           COALESCE(SUM(GREATEST(paid - purchased, 0)), 0) AS advances
+    FROM balances
+"""
 
 
 def _to_dec(val: Any) -> Decimal:
@@ -137,6 +158,8 @@ class SCFService:
         total_ventes_prod: Decimal | float,
         total_ventes_raw: Decimal | float,
         solde_fournisseurs: Decimal | float = _ZERO,
+        avances_clients: Decimal = _ZERO,
+        avances_fournisseurs: Decimal = _ZERO,
         include_counterpart: bool = False,
     ) -> List[Dict[str, Any]]:
         d_raw = _to_dec(val_stock_raw)
@@ -154,14 +177,14 @@ class SCFService:
             {
                 "code": "401",
                 "label": "Fournisseurs et comptes rattachés",
-                "debit": abs(d_fou) if d_fou < _ZERO else _ZERO,
+                "debit": avances_fournisseurs + max(-d_fou, _ZERO),
                 "credit": d_fou if d_fou >= _ZERO else _ZERO,
             },
             {
                 "code": "411",
                 "label": "Clients — Créances d'exploitation",
                 "debit": d_cli if d_cli >= _ZERO else _ZERO,
-                "credit": abs(d_cli) if d_cli < _ZERO else _ZERO,
+                "credit": avances_clients + max(-d_cli, _ZERO),
             },
             {
                 "code": "530",
@@ -191,6 +214,10 @@ class SCFService:
 
         # Calcul des soldes débiteurs et créditeurs en Decimal
         for acc in accounts:
+            if acc["code"] in {"401", "411"}:
+                acc["solde_debiteur"] = acc["debit"]
+                acc["solde_crediteur"] = acc["credit"]
+                continue
             net = (acc["debit"] - acc["credit"]).quantize(_CENT, rounding=ROUND_HALF_UP)
             acc["solde_debiteur"] = net if net > _ZERO else _ZERO
             acc["solde_crediteur"] = abs(net) if net < _ZERO else _ZERO
@@ -210,8 +237,8 @@ class SCFService:
         total_ventes_raw = _safe_float(ventes_raw_res.scalar())
 
         # 2. Ventilation des Achats (Compte 600)
-        achats_res = await session.execute(select(func.coalesce(func.sum(Purchase.total), 0)))
-        total_achats = _safe_float(achats_res.scalar())
+        suppliers = (await session.execute(text(_SUPPLIER_BALANCES))).mappings().one()
+        total_achats = _to_dec(suppliers["purchased"])
 
         # 3. Encaisse et Caisse (Compte 530):
         #    Encaissements = tous les Payment + ventes au comptant (sans ligne Payment)
@@ -232,19 +259,10 @@ class SCFService:
         expenses_res = await session.execute(select(func.coalesce(func.sum(Expense.amount), 0)))
         total_depenses = _safe_float(expenses_res.scalar())
 
-        from app.core.models import SupplierPayment
-
-        sp_res = await session.execute(select(func.coalesce(func.sum(SupplierPayment.amount), 0)))
-        total_paiements_fournisseurs = _safe_float(sp_res.scalar())
-
-        solde_caisse = total_encaisse - total_depenses - total_paiements_fournisseurs
-        solde_fournisseurs = total_achats - total_paiements_fournisseurs
+        solde_caisse = total_encaisse - total_depenses - _to_dec(suppliers["paid"])
 
         # 4. Solde Clients (Compte 411) depuis la vue clients_with_stats
-        clients_res = await session.execute(
-            select(func.coalesce(func.sum(text("current_debt")), 0)).select_from(text("clients_with_stats"))
-        )
-        solde_clients = _safe_float(clients_res.scalar())
+        customers = (await session.execute(text(_CUSTOMER_BALANCES))).mappings().one()
 
         # 5. Stocks (Compte 300 & 355)
         raw_res = await session.execute(
@@ -260,13 +278,15 @@ class SCFService:
         return SCFService._build_balance_accounts(
             val_stock_raw=val_stock_raw,
             val_stock_fin=val_stock_fin,
-            solde_clients=solde_clients,
+            solde_clients=_to_dec(customers["receivables"]),
+            avances_clients=_to_dec(customers["advances"]),
             solde_caisse=solde_caisse,
             total_achats=total_achats,
             total_depenses=total_depenses,
             total_ventes_prod=total_ventes_prod,
             total_ventes_raw=total_ventes_raw,
-            solde_fournisseurs=solde_fournisseurs,
+            solde_fournisseurs=_to_dec(suppliers["payables"]),
+            avances_fournisseurs=_to_dec(suppliers["advances"]),
             include_counterpart=include_counterpart,
         )
 
@@ -278,26 +298,21 @@ class SCFService:
         total_ventes_prod = _safe_float(sales_row["total"]) if sales_row else _ZERO
         total_ventes_raw = _safe_float(raw_sales_row["total"]) if raw_sales_row else _ZERO
 
-        purchases_row = query_db("SELECT COALESCE(SUM(total), 0) as total FROM purchases", one=True)
-        total_achats = _safe_float(purchases_row["total"]) if purchases_row else _ZERO
+        suppliers = query_db(_SUPPLIER_BALANCES, one=True)
+        total_achats = _to_dec(suppliers["purchased"])
 
         payments_row = query_db("SELECT COALESCE(SUM(amount), 0) as total FROM payments", one=True)
         cash_sales_row = query_db("SELECT COALESCE(SUM(amount_paid), 0) as total FROM sales WHERE sale_type = 'cash'", one=True)
         cash_raw_row = query_db("SELECT COALESCE(SUM(amount_paid), 0) as total FROM raw_sales WHERE sale_type = 'cash'", one=True)
         expenses_row = query_db("SELECT COALESCE(SUM(amount), 0) as total FROM expenses", one=True)
-        sp_row = query_db("SELECT COALESCE(SUM(amount), 0) as total FROM supplier_payments", one=True)
         total_encaisse = (
             (_safe_float(payments_row["total"]) if payments_row else _ZERO)
             + (_safe_float(cash_sales_row["total"]) if cash_sales_row else _ZERO)
             + (_safe_float(cash_raw_row["total"]) if cash_raw_row else _ZERO)
         )
         total_depenses = _safe_float(expenses_row["total"]) if expenses_row else _ZERO
-        total_sp = _safe_float(sp_row["total"]) if sp_row else _ZERO
-        solde_caisse = total_encaisse - total_depenses - total_sp
-        solde_fournisseurs = total_achats - total_sp
-
-        clients_row = query_db("SELECT COALESCE(SUM(current_debt), 0) as total_debt FROM clients_with_stats", one=True)
-        solde_clients = _safe_float(clients_row["total_debt"]) if clients_row else _ZERO
+        solde_caisse = total_encaisse - total_depenses - _to_dec(suppliers["paid"])
+        customers = query_db(_CUSTOMER_BALANCES, one=True)
 
         raw_stock_row = query_db("SELECT COALESCE(SUM(stock_qty * avg_cost), 0) as val FROM raw_materials", one=True)
         fin_stock_row = query_db(
@@ -309,13 +324,15 @@ class SCFService:
         return SCFService._build_balance_accounts(
             val_stock_raw=val_stock_raw,
             val_stock_fin=val_stock_fin,
-            solde_clients=solde_clients,
+            solde_clients=_to_dec(customers["receivables"]),
+            avances_clients=_to_dec(customers["advances"]),
             solde_caisse=solde_caisse,
             total_achats=total_achats,
             total_depenses=total_depenses,
             total_ventes_prod=total_ventes_prod,
             total_ventes_raw=total_ventes_raw,
-            solde_fournisseurs=solde_fournisseurs,
+            solde_fournisseurs=_to_dec(suppliers["payables"]),
+            avances_fournisseurs=_to_dec(suppliers["advances"]),
             include_counterpart=include_counterpart,
         )
 

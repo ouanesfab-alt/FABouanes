@@ -1,5 +1,5 @@
 import asyncio
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -52,6 +52,24 @@ async def test_return_after_restock_restores_sold_value(kind, model, sale_model,
             StockMovement.item_kind == kind, StockMovement.item_id == item.id
         ).order_by(StockMovement.id))
         assert movements.all() == [5, 10, 15]
+
+
+async def test_opening_credit_uses_algiers_midnight_in_daily_and_history():
+    async with get_async_sessionmaker()() as session:
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        midnight_utc = datetime.combine(yesterday, time(23))
+        prior = await _build_kpis_for_date(yesterday.isoformat(), session)
+        _, before = await _build_kpi_history("receivables", session, days=2)
+        session.add_all([
+            Client(name=uuid4().hex, opening_credit=7, created_at=midnight_utc - timedelta(seconds=1)),
+            Client(name=uuid4().hex, opening_credit=20, created_at=midnight_utc),
+        ])
+        await session.flush()
+        daily = await _build_kpis_for_date(yesterday.isoformat(), session)
+        _, history = await _build_kpi_history("receivables", session, days=2)
+        assert daily["receivables"] - prior["receivables"] == 7
+        assert history == [before[0] + 7, before[1] + 27]
 
 
 async def test_trade_totals_reconcile_without_materialized_refresh():

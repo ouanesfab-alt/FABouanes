@@ -22,6 +22,7 @@ from app.core.database import connect_database
 logger = logging.getLogger("fabouanes")
 
 SCHEDULER_LOCK_ID = 48216731
+NIGHTLY_SNAPSHOT_LOCK_ID = 48216732
 BACKGROUND_STATE = {
     "started": False,
     "thread": None,
@@ -202,7 +203,8 @@ async def _save_backup_configuration_impl(payload: dict[str, Any], db: AsyncSess
         "pg_dump_path": str(payload.get("pg_dump_path", "") or "").strip(),
     }
     for key, value in fields.items():
-        await _set_setting_db(key, value, db)
+        if key in payload:
+            await _set_setting_db(key, value, db)
 
 
 async def enqueue_backup_upload(
@@ -475,12 +477,8 @@ async def run_pending_backup_jobs(limit: int = 3) -> int:
                 )
                 await session.commit()
 
-                with BACKGROUND_LOCK:
-                    BACKGROUND_STATE["last_backup_ts"] = time.time()
-                await _apply_local_retention(str(job["backup_type"] or "event"), session)
-                await _apply_sync_folder_retention(str(job["backup_type"] or "event"), session)
-
             except Exception as exc:
+                await session.rollback()
                 await session.execute(
                     text("""
                     UPDATE backup_jobs
@@ -497,6 +495,18 @@ async def run_pending_backup_jobs(limit: int = 3) -> int:
                 await _record_backup_run(job["id"], "failed", details=str(exc), db=session)
                 await session.commit()
                 logger.exception("Backup job %s failed", job["id"])
+                continue
+
+            with BACKGROUND_LOCK:
+                BACKGROUND_STATE["last_backup_ts"] = time.time()
+            try:
+                backup_type = str(job["backup_type"] or "event")
+                await _apply_local_retention(backup_type, session)
+                await _apply_sync_folder_retention(backup_type, session)
+            except Exception:
+                logger.exception("Retention failed after successful backup job %s", job["id"])
+            finally:
+                await session.rollback()
 
     return processed
 
@@ -506,9 +516,11 @@ async def run_deferred_event_backup(*, force: bool = False, reason: str = "defer
         capture_local_backup_snapshot,
         clear_backup_needed,
         get_pending_backup_marker,
+        read_backup_marker_value,
     )
 
-    marker = await asyncio.to_thread(get_pending_backup_marker)
+    marker_value = await asyncio.to_thread(read_backup_marker_value)
+    marker = get_pending_backup_marker(marker_value)
     if not marker:
         return None
     marked_at_raw = str(marker.get("marked_at") or "")
@@ -539,7 +551,7 @@ async def run_deferred_event_backup(*, force: bool = False, reason: str = "defer
         )
         await session.commit()
 
-    await asyncio.to_thread(clear_backup_needed)
+    await asyncio.to_thread(clear_backup_needed, marker_value)
     audit_event(
         action="backup_deferred_event",
         entity_type="backup",
@@ -571,6 +583,12 @@ def _acquire_postgres_scheduler_lock():
 
 async def trigger_nightly_snapshot_if_due() -> bool:
     async with get_async_sessionmaker()() as session:
+        if session.get_bind().dialect.name == "postgresql":
+            acquired = await session.scalar(
+                text("SELECT pg_try_advisory_xact_lock(:lock_id)"), {"lock_id": NIGHTLY_SNAPSHOT_LOCK_ID}
+            )
+            if not acquired:
+                return False
         settings = await _get_backup_settings_impl(session)
         snapshot_time = str(settings["backup_snapshot_time"] or "02:00")
         try:
@@ -583,17 +601,16 @@ async def trigger_nightly_snapshot_if_due() -> bool:
             return False
         if (now.hour, now.minute) < (hour, minute):
             return False
-        from app.infra.storage import capture_local_backup_snapshot
+        from app.infra.storage import capture_local_backup_snapshot, clear_backup_needed, read_backup_marker_value
 
+        marker_value = await asyncio.to_thread(read_backup_marker_value)
         backup_path = await asyncio.to_thread(capture_local_backup_snapshot, "nightly_snapshot")
         await _enqueue_backup_upload_impl(
             "nightly_snapshot", "nightly", backup_path, None, {"scheduled": True}, db=session
         )
-        from app.infra.storage import clear_backup_needed
-
-        await asyncio.to_thread(clear_backup_needed)
         await _set_setting_db("backup_last_nightly_date", today, session)
         await session.commit()
+        await asyncio.to_thread(clear_backup_needed, marker_value)
 
     audit_event(
         action="backup_schedule_run",

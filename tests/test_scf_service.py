@@ -19,21 +19,19 @@ def test_get_plan_comptable():
 def test_get_balance_generale_raw_fallback():
     def mock_query_db(sql: str, one: bool = True):
         if "supplier_payments" in sql:
-            return {"total": 300.0}
+            return {"purchased": 3000, "paid": 300, "payables": 2800, "advances": 100}
         if "sale_type = 'cash'" in sql:
             return {"total": 0.0}
         if "sales" in sql and "raw_sales" not in sql:
             return {"total": 5000.0}
         if "raw_sales" in sql:
             return {"total": 2000.0}
-        if "purchases" in sql:
-            return {"total": 3000.0}
         if "payments" in sql:
             return {"total": 4000.0}
         if "expenses" in sql:
             return {"total": 500.0}
         if "clients_with_stats" in sql:
-            return {"total_debt": 1500.0}
+            return {"receivables": 1700, "advances": 200}
         if "raw_materials" in sql:
             return {"val": 1000.0}
         if "finished_products" in sql:
@@ -49,7 +47,10 @@ def test_get_balance_generale_raw_fallback():
         assert codes["700"]["credit"] == 5000.0
         assert codes["707"]["credit"] == 2000.0
         assert codes["600"]["debit"] == 3000.0
-        assert codes["401"]["credit"] == 2700.0  # 3000 achats - 300 paiements fournisseurs
+        assert codes["401"]["credit"] == 2800
+        assert codes["401"]["debit"] == 100
+        assert codes["411"]["solde_debiteur"] == 1700
+        assert codes["411"]["solde_crediteur"] == 200
         assert codes["530"]["debit"] == 3200.0  # 4000 encaisse - 500 depenses - 300 fournisseurs
 
 
@@ -118,6 +119,45 @@ async def test_get_balance_generale_orm():
             "530": 5 + 24 - 15 - Decimal("3.55"), "600": 40, "629": Decimal("3.55"),
             "700": -18, "707": -24,
         }
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_bilan_keeps_opposite_balances_of_distinct_parties():
+    from datetime import date
+    from decimal import Decimal
+    from uuid import uuid4
+
+    from app.core.async_db import get_async_sessionmaker
+    from app.core.models import Client, Payment, RawMaterial, Supplier, SupplierPayment
+    from app.core.models_pkg.payments import PaymentType
+    from app.modules.purchases.service import PurchaseService
+
+    async with get_async_sessionmaker()() as session:
+        before = await SCFService.get_bilan(db=session)
+        debtor = Client(name=uuid4().hex, opening_credit=Decimal("13.25"))
+        customer = Client(name=uuid4().hex)
+        vendor = Supplier(name=uuid4().hex)
+        prepaid = Supplier(name=uuid4().hex)
+        material = RawMaterial(name=uuid4().hex)
+        session.add_all([debtor, customer, vendor, prepaid, material])
+        await session.flush()
+        today = date.today()
+        await PurchaseService(session).create_purchase_record(vendor.id, "raw", material.id, 10, "kg", 4, today, "")
+        session.add_all([
+            Payment(client_id=customer.id, payment_date=today, amount=Decimal("5.03"), payment_type=PaymentType.AVANCE),
+            SupplierPayment(supplier_id=vendor.id, payment_date=today, amount=15),
+            SupplierPayment(supplier_id=prepaid.id, payment_date=today, amount=Decimal("12.51")),
+        ])
+        await session.flush()
+        after = await SCFService.get_bilan(db=session)
+        for side, field, expected in (
+            ("actif", "creances_clients", "13.25"),
+            ("passif", "avances_clients", "5.03"),
+            ("passif", "dettes_fournisseurs", "25.00"),
+            ("actif", "avances_fournisseurs", "12.51"),
+        ):
+            assert after[side][field] - before[side][field] == Decimal(expected), field
 
 
 @pytest.mark.asyncio

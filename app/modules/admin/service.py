@@ -20,6 +20,7 @@ from app.infra.storage import (
     clear_backup_needed,
     list_restore_backups,
     mark_backup_needed,
+    read_backup_marker_value,
     resolve_backup_path,
     restore_database_from,
 )
@@ -191,20 +192,14 @@ async def delete_user_account(user_id: int, db: AsyncSession | None = None):
         }
 
 
-async def save_backup_settings_from_form(form_data: dict[str, str], db: AsyncSession | None = None):
+async def save_backup_settings_from_form(form_data: dict[str, str | int], db: AsyncSession | None = None):
     await save_backup_configuration(form_data, db=db)
     log_activity("update_backup_settings", "settings", None, "Mise à jour des paramètres de sauvegarde")
     audit_event(
         "update_backup_settings",
         "settings",
         "backup",
-        after={
-            "gdrive_backup_dir": form_data.get("gdrive_backup_dir", ""),
-            "backup_snapshot_time": form_data.get("backup_snapshot_time", "02:00"),
-            "backup_local_retention": form_data.get("backup_local_retention", "30"),
-            "backup_event_retention": form_data.get("backup_event_retention", "100"),
-            "pg_dump_path": form_data.get("pg_dump_path", ""),
-        },
+        after=dict(form_data),
     )
     return {"ok": True, "message": "Paramètres de sauvegarde enregistrés."}
 
@@ -221,10 +216,11 @@ async def restore_backup_by_value(backup_value: str):
     if backup_path is None or not backup_path.exists():
         return {"ok": False, "message": "Sauvegarde introuvable."}
     try:
+        marker_value = await asyncio.to_thread(read_backup_marker_value)
         safety_path = await asyncio.to_thread(capture_local_backup_snapshot, "before_restore")
         try:
             await enqueue_backup_upload("before_restore", "manual", safety_path)
-            clear_backup_needed()
+            await asyncio.to_thread(clear_backup_needed, marker_value)
         except Exception as enqueue_exc:
             logger.warning("Could not enqueue before_restore backup upload: %s", enqueue_exc)
         await asyncio.to_thread(restore_database_from, str(backup_path))

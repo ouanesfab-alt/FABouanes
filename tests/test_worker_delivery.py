@@ -40,6 +40,30 @@ async def test_invalid_job_never_invokes_handler(queues, payload):
     assert row.status == "failed" and row.error_message and row.completed_at is not None
 
 
+@pytest.mark.parametrize("late_failure", [False, True])
+async def test_late_worker_result_preserves_timeout(queues, late_failure):
+    job = await queues.scalar(text("""
+        INSERT INTO background_jobs(task_name, status, payload, started_at)
+        VALUES ('slow', 'running', '{}', now() - interval '3 hours') RETURNING id
+    """))
+
+    async def slow_task(context):
+        assert context["job_id"] == str(job)
+
+        def expire(connection):
+            with patch("app.core.database.execute_db", connection.exec_driver_sql):
+                worker.cleanup_background_jobs()
+
+        await queues.run_sync(expire)
+        if late_failure:
+            raise RuntimeError("late result")
+
+    with patch.dict(worker.TASK_MAPPING, {"slow": slow_task}):
+        await worker.execute_job(job, "slow", "{}")
+    row = (await queues.execute(text("SELECT status, error_message FROM background_jobs"))).one()
+    assert tuple(row) == ("failed", "Job timed out or worker crashed")
+
+
 async def test_cleanup_dates_timed_out_jobs_and_respects_retention(queues):
     await queues.execute(text("CREATE TEMP TABLE idempotent_requests (created_at timestamptz)"))
     await queues.execute(text("""

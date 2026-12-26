@@ -833,18 +833,23 @@ class DatabaseManager:
     def db_transaction(self):
         db = self.get_write_db()
         previous_depth = self._tx_depth()
-        self._set_tx_depth(previous_depth + 1)
         savepoint_name = f"sp_depth_{previous_depth}"
         if previous_depth > 0:
             cur = db.execute(f"SAVEPOINT {savepoint_name}")
             cur.close()
+        self._set_tx_depth(previous_depth + 1)
         try:
             yield db
-        except Exception:
+            if previous_depth > 0:
+                db.execute(f"RELEASE SAVEPOINT {savepoint_name}").close()
+            else:
+                db.commit()
+        except BaseException:
             if previous_depth > 0:
                 try:
                     cur = db.execute(f"ROLLBACK TO SAVEPOINT {savepoint_name}")
                     cur.close()
+                    db.execute(f"RELEASE SAVEPOINT {savepoint_name}").close()
                 except Exception as e2:
                     logger.debug("Ignored savepoint rollback error: %s", e2, exc_info=False)
             else:
@@ -853,15 +858,6 @@ class DatabaseManager:
                 except Exception as e2:
                     logger.debug("Ignored error: %s", e2, exc_info=False)
             raise
-        else:
-            if previous_depth > 0:
-                try:
-                    cur = db.execute(f"RELEASE SAVEPOINT {savepoint_name}")
-                    cur.close()
-                except Exception as e2:
-                    logger.debug("Ignored savepoint release error: %s", e2, exc_info=False)
-            else:
-                db.commit()
         finally:
             self._set_tx_depth(previous_depth)
 

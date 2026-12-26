@@ -85,6 +85,7 @@ pythonpath = ["."]
 
 [tool.coverage.run]
 source = ["app"]
+concurrency = ["thread", "greenlet"]
 
 [tool.coverage.report]
 precision = 2

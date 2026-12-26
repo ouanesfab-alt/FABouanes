@@ -513,7 +513,8 @@ async def execute_job(job_id: int, task_name: str, payload_str: str) -> None:
     if not func:
         logger.error("Task not found in mapping", task=task_name, job_id=job_id)
         await execute_sql_async(
-            "UPDATE background_jobs SET status = 'failed', error_message = :err, completed_at = CURRENT_TIMESTAMP WHERE id = :job_id",
+            "UPDATE background_jobs SET status = 'failed', error_message = :err, completed_at = CURRENT_TIMESTAMP "
+            "WHERE id = :job_id AND status IN ('pending', 'running')",
             {"err": "Task not found in mapping", "job_id": job_id},
         )
         return
@@ -538,16 +539,21 @@ async def execute_job(job_id: int, task_name: str, payload_str: str) -> None:
         else:
             func(ctx, *args, **kwargs)
 
-        await execute_sql_async(
-            "UPDATE background_jobs SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = :job_id",
+        updated = await execute_sql_async(
+            "UPDATE background_jobs SET status = 'completed', completed_at = CURRENT_TIMESTAMP "
+            "WHERE id = :job_id AND status IN ('pending', 'running')",
             {"job_id": job_id},
         )
-        logger.info("Successfully completed background job", job_id=job_id, task=task_name)
+        if updated:
+            logger.info("Successfully completed background job", job_id=job_id, task=task_name)
+        else:
+            logger.warning("Ignoring late job result", job_id=job_id, task=task_name)
     except Exception as exc:
         error_msg = str(exc)
         logger.exception("Failed executing background job", job_id=job_id, task=task_name)
         await execute_sql_async(
-            "UPDATE background_jobs SET status = 'failed', error_message = :err, completed_at = CURRENT_TIMESTAMP WHERE id = :job_id",
+            "UPDATE background_jobs SET status = 'failed', error_message = :err, completed_at = CURRENT_TIMESTAMP "
+            "WHERE id = :job_id AND status IN ('pending', 'running')",
             {"err": error_msg, "job_id": job_id},
         )
 
