@@ -312,13 +312,19 @@ async function fetchAllPages(endpoint, opts) {
   return { authError: false, ok: true, items: all };
 }
 
-/** Met en cache les données de référence (clients, catalogue) */
-export async function cacheReferenceData() {
-  if (!navigator.onLine) return;
+/** Met en cache les données de référence (clients, catalogue) si un contexte Bearer API explicite est fourni */
+export async function cacheReferenceData(options = {}) {
+  if (!navigator.onLine) return { skipped: true, reason: 'offline' };
   // Ne pas tenter de mettre en cache si l'utilisateur n'est pas connecté (évite les erreurs 401 dans la console)
-  if (document.body && document.body.classList.contains('auth-page')) return;
+  if (typeof document !== 'undefined' && document.body && document.body.classList.contains('auth-page')) {
+    return { skipped: true, reason: 'auth-page' };
+  }
+  const authHeader = options && typeof options.authorization === 'string' ? options.authorization.trim() : '';
+  if (!/^bearer\s+\S+/i.test(authHeader)) {
+    return { skipped: true, reason: 'no-bearer-token' };
+  }
   try {
-    const opts = { credentials: 'include' };
+    const opts = { credentials: 'include', headers: { Authorization: authHeader } };
     const [clientsRes, catalogRes, suppliersRes, rawMaterialsRes] = await Promise.all([
       fetchAllPages('/api/v1/clients', opts),
       fetch('/api/v1/sellable-items', opts),

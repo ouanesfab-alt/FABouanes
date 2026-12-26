@@ -71,6 +71,56 @@ function bindFormEventListeners() {
   bindCounterKeyboardShortcuts();
 }
 
+function parseDecimalParts(value) {
+  const cleaned = String(value ?? '0')
+    .trim()
+    .replace(/[\s\u00a0\u202f]/g, '')
+    .replace(',', '.');
+  if (!cleaned) return null;
+  const match = cleaned.match(/^([+-]?)(\d+)(?:\.(\d+))?$/);
+  if (!match) return null;
+  const sign = match[1] === '-' ? -1n : 1n;
+  const frac = match[3] || '';
+  const absDigits = BigInt(match[2] + frac);
+  return { sign, digits: absDigits < 0n ? -absDigits : absDigits, scale: frac.length };
+}
+
+function roundScaledToCentsHalfEven(sign, absDigits, scale) {
+  if (absDigits === 0n) return 0;
+  let cents;
+  if (scale <= 2) {
+    cents = absDigits * (10n ** BigInt(2 - scale));
+  } else {
+    const divisor = 10n ** BigInt(scale - 2);
+    const quotient = absDigits / divisor;
+    const remainder = absDigits % divisor;
+    const twiceRem = remainder * 2n;
+    if (twiceRem > divisor) {
+      cents = quotient + 1n;
+    } else if (twiceRem === divisor) {
+      cents = (quotient % 2n === 1n) ? quotient + 1n : quotient;
+    } else {
+      cents = quotient;
+    }
+  }
+  return Number(sign * cents);
+}
+
+/** Arrondit un nombre décimal au centime selon ROUND_HALF_EVEN (demi au pair). */
+export function toCentsHalfEven(value) {
+  const parsed = parseDecimalParts(value);
+  if (!parsed) return 0;
+  return roundScaledToCentsHalfEven(parsed.sign, parsed.digits, parsed.scale);
+}
+
+/** Calcule le produit exact quantité × prix unitaire puis arrondit la ligne en centimes (ROUND_HALF_EVEN). */
+export function lineTotalCents(quantity, unitPrice) {
+  const q = parseDecimalParts(quantity);
+  const p = parseDecimalParts(unitPrice);
+  if (!q || !p) return 0;
+  return roundScaledToCentsHalfEven(q.sign * p.sign, q.digits * p.digits, q.scale + p.scale);
+}
+
 export function updateClientCreditStatus(clientSelectEl) {
   if (!clientSelectEl) return;
   const form = clientSelectEl.closest('form');
@@ -89,30 +139,36 @@ export function updateClientCreditStatus(clientSelectEl) {
     return;
   }
 
-  const toCents = value => Math.round(Number(value || 0) * 100);
-  const limitCents = toCents(opt.dataset.creditLimit);
+  const limitCents = toCentsHalfEven(opt.dataset.creditLimit);
   const limit = limitCents > 0 ? limitCents / 100 : null;
 
   const totalEl = scope.querySelector('#saleDocumentTotal');
-  const previous = totalEl?.dataset.originalClient === opt.value ? toCents(totalEl.dataset.originalDebt) : 0;
-  const balanceCents = toCents(opt.dataset.balance) - previous;
+  const previous = totalEl?.dataset.originalClient === opt.value ? toCentsHalfEven(totalEl.dataset.originalDebt) : 0;
+  const balanceCents = toCentsHalfEven(opt.dataset.balance) - previous;
   const balance = balanceCents / 100;
-  let currentSaleTotal = 0;
+  let currentSaleTotalCents = 0;
   if (totalEl) {
-    const rawTxt = totalEl.value || totalEl.textContent || '0';
-    currentSaleTotal = parseFloat(rawTxt.replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
+    if (totalEl.dataset?.totalCents !== undefined && totalEl.dataset.totalCents !== '') {
+      const parsedInt = Number.parseInt(totalEl.dataset.totalCents, 10);
+      currentSaleTotalCents = Number.isFinite(parsedInt) ? parsedInt : 0;
+    } else {
+      const rawTxt = totalEl.value || totalEl.textContent || '0';
+      currentSaleTotalCents = toCentsHalfEven(rawTxt.replace(/[^\d.,-]/g, ''));
+    }
   }
+  const currentSaleTotal = currentSaleTotalCents / 100;
 
   const saleTypeEl = form
     ? form.querySelector('select[name="sale_type"]')
     : (document.getElementById('saleTypeSelect') || document.getElementById('saleEditTypeSelect'));
   const isCredit = saleTypeEl ? (saleTypeEl.value === 'credit' || saleTypeEl.value === 'dette') : true;
 
-  const newProjected = (balanceCents + (isCredit ? toCents(currentSaleTotal) : 0)) / 100;
+  const newProjectedCents = balanceCents + (isCredit ? currentSaleTotalCents : 0);
+  const newProjected = newProjectedCents / 100;
 
   badge.style.display = 'block';
 
-  if (limit !== null && isCredit && newProjected > limit) {
+  if (limit !== null && isCredit && newProjectedCents > limitCents) {
     badge.className = 'client-credit-badge alert alert-danger p-2 mt-2 mb-0 small';
     badge.innerHTML = `
       <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Plafond de crédit dépassé !</div>
@@ -225,6 +281,11 @@ export function initFormsModule() {
 
   bindFormEventListeners();
   resetSubmittingButtons();
+  document.querySelectorAll('select[name="client_id"]').forEach(selectEl => {
+    if (selectEl.value && selectEl.closest('form')?.querySelector('#saleDocumentTotal')) {
+      updateClientCreditStatus(selectEl);
+    }
+  });
 }
 
 export function resetSubmittingButtons(root) {

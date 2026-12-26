@@ -1,6 +1,9 @@
 {% extends 'base.html' %}
 {% import 'partials/macros.html' as macros %}
 {% block content %}
+{% set submitted = submitted|default({}) %}
+{% set errors = errors|default({}) %}
+{% set submitted_sale = submitted if submitted.get('mode') == 'vente' else {} %}
 <style nonce="{{ csp_nonce }}">
   /* Unique layout styles for operation lines */
   .doc-lines-shell {
@@ -158,25 +161,30 @@
     <div class="card entity-form-card" id="section-sale" style="display: none;">
       <form method="post" class="entity-form-grid" id="sale-form" action="/operations/sales/new">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% if errors and submitted_sale %}
+        <div class="span-12 alert alert-danger mb-0" id="saleErrors" role="alert" tabindex="-1" autofocus>
+          {% for message in errors.values() %}<div>{{ message }}</div>{% endfor %}
+        </div>
+        {% endif %}
         <div class="span-4">
           <label for="clientSelect" class="form-label mb-1">Client</label>
-          {{ macros.render_client_select(clients, id='clientSelect', placeholder='Comptoir (cash)') }}
+          {{ macros.render_client_select(clients, selected_id=submitted_sale.get('client_id'), id='clientSelect', placeholder='Comptoir (cash)') }}
           {{ macros.render_client_credit_badge('clientCreditBadge') }}
         </div>
         <div class="span-4">
           <label for="saleTypeSelect" class="form-label mb-1">Règlement</label>
           <select name="sale_type" class="form-select" id="saleTypeSelect">
-            <option value="cash" id="optSaleCash">Au comptant (payé)</option>
-            <option value="credit" id="optSaleCredit">À crédit (dette)</option>
+            <option value="cash" id="optSaleCash" {% if submitted_sale.get('sale_type') == 'cash' %}selected{% endif %}>Au comptant (payé)</option>
+            <option value="credit" id="optSaleCredit" {% if submitted_sale.get('sale_type') == 'credit' %}selected{% endif %}>À crédit (dette)</option>
           </select>
         </div>
         <div class="span-4">
           <label for="saleDate" class="form-label mb-1">Date de vente</label>
-          <input name="sale_date" type="date" class="form-control" id="saleDate">
+          <input name="sale_date" type="date" class="form-control" id="saleDate" value="{{ submitted_sale.get('sale_date', '') }}">
         </div>
         <div class="span-12">
           <label for="saleNotes" class="form-label mb-1">Notes (Observation globale de la facture)</label>
-          <textarea name="notes" id="saleNotes" class="form-control" rows="2" placeholder="Optionnel"></textarea>
+          <textarea name="notes" id="saleNotes" class="form-control" rows="2" placeholder="Optionnel">{{ submitted_sale.get('notes', '') }}</textarea>
         </div>
 
         <div class="span-12 doc-lines-shell">
@@ -195,7 +203,7 @@
 
         <div class="span-6 entity-form-inline">
           <div class="form-check mb-2">
-            <input class="form-check-input" type="checkbox" id="salePrint" name="print_after" value="1" checked>
+            <input class="form-check-input" type="checkbox" id="salePrint" name="print_after" value="1" {% if (not submitted_sale) or submitted_sale.get('print_after') == '1' %}checked{% endif %}>
             <label class="form-check-label" for="salePrint">Ouvrir la facture après enregistrement</label>
           </div>
         </div>
@@ -437,7 +445,8 @@
   });
 </script>
 
-<script nonce="{{ csp_nonce }}">
+<script type="module" nonce="{{ csp_nonce }}">
+  import { lineTotalCents } from '/static/js/modules/forms.js';
   // --- ACHAT DYNAMIC SCRIPT ---
   (function () {
     const linesHost = document.getElementById('purchaseLines');
@@ -474,11 +483,15 @@
     }
 
     function updateDocumentTotal() {
-      let total = 0;
+      let totalCents = 0;
       linesHost.querySelectorAll('.doc-line-card').forEach((row) => {
-        total += parseNum(row.querySelector('.purchase-qty')?.value) * parseNum(row.querySelector('.purchase-price')?.value);
+        totalCents += lineTotalCents(
+          row.querySelector('.purchase-qty')?.value,
+          row.querySelector('.purchase-price')?.value
+        );
       });
-      totalNode.textContent = fmtMoney(total);
+      totalNode.dataset.totalCents = String(totalCents);
+      totalNode.textContent = fmtMoney(totalCents / 100);
     }
 
     function syncCustomField(row) {
@@ -523,9 +536,12 @@
     }
 
     function updateLineTotal(row) {
-      const qty = parseNum(row.querySelector('.purchase-qty')?.value);
-      const price = parseNum(row.querySelector('.purchase-price')?.value);
-      row.querySelector('.purchase-total').value = qty > 0 && price > 0 ? fmtMoney(qty * price) : '';
+      const qtyRaw = row.querySelector('.purchase-qty')?.value;
+      const priceRaw = row.querySelector('.purchase-price')?.value;
+      const qty = parseNum(qtyRaw);
+      const price = parseNum(priceRaw);
+      const lineCents = lineTotalCents(qtyRaw, priceRaw);
+      row.querySelector('.purchase-total').value = qty > 0 && price > 0 ? fmtMoney(lineCents / 100) : '';
       updateDocumentTotal();
     }
 
@@ -582,7 +598,8 @@
   })();
 </script>
 
-<script nonce="{{ csp_nonce }}">
+<script type="module" nonce="{{ csp_nonce }}">
+  import { lineTotalCents } from '/static/js/modules/forms.js';
   // --- VENTE DYNAMIC SCRIPT ---
   (function () {
     const linesHost = document.getElementById('saleLines');
@@ -590,6 +607,8 @@
     const addLineBtn = document.getElementById('addSaleLine');
     const totalNode = document.getElementById('saleDocumentTotal');
     const saleDateInput = document.getElementById('saleDate');
+    const submittedSale = {{ submitted_sale|tojson }};
+    const initialSaleLines = Array.isArray(submittedSale.lines) ? submittedSale.lines : [];
 
     function unitFactor(unit) {
       unit = (unit || 'kg').toLowerCase();
@@ -608,12 +627,15 @@
     if (saleDateInput) {
       const _localToday = window.getLocalDateISO ? window.getLocalDateISO() : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
       saleDateInput.max = _localToday;
-      saleDateInput.value = _localToday;
+      if (!saleDateInput.value) saleDateInput.value = _localToday;
     }
 
     const clientSelect = document.getElementById('clientSelect');
     const saleTypeSelect = document.getElementById('saleTypeSelect');
     const optSaleCredit = document.getElementById('optSaleCredit');
+    if (submittedSale.sale_type && saleTypeSelect) {
+      saleTypeSelect.dataset.touched = '1';
+    }
     if (clientSelect && saleTypeSelect) {
       function syncSaleType() {
         if (!clientSelect.value) {
@@ -644,11 +666,15 @@
     }
 
     function updateDocumentTotal() {
-      let total = 0;
+      let totalCents = 0;
       linesHost.querySelectorAll('.doc-line-card').forEach((row) => {
-        total += parseNum(row.querySelector('.sale-qty')?.value) * parseNum(row.querySelector('.sale-price')?.value);
+        totalCents += lineTotalCents(
+          row.querySelector('.sale-qty')?.value,
+          row.querySelector('.sale-price')?.value
+        );
       });
-      totalNode.textContent = fmtMoney(total);
+      totalNode.dataset.totalCents = String(totalCents);
+      totalNode.textContent = fmtMoney(totalCents / 100);
       totalNode.dispatchEvent(new Event('fab:sale-total', { bubbles: true }));
     }
 
@@ -694,13 +720,16 @@
     }
 
     function updateLineTotal(row) {
-      const qty = parseNum(row.querySelector('.sale-qty')?.value);
-      const price = parseNum(row.querySelector('.sale-price')?.value);
-      row.querySelector('.sale-total').value = qty > 0 && price > 0 ? fmtMoney(qty * price) : '';
+      const qtyRaw = row.querySelector('.sale-qty')?.value;
+      const priceRaw = row.querySelector('.sale-price')?.value;
+      const qty = parseNum(qtyRaw);
+      const price = parseNum(priceRaw);
+      const lineCents = lineTotalCents(qtyRaw, priceRaw);
+      row.querySelector('.sale-total').value = qty > 0 && price > 0 ? fmtMoney(lineCents / 100) : '';
       updateDocumentTotal();
     }
 
-    function attachLine(row) {
+    function attachLine(row, hasPrefill = false) {
       const itemSelect = row.querySelector('.sale-item');
       const unitSelect = row.querySelector('.sale-unit');
       const qtyInput = row.querySelector('.sale-qty');
@@ -737,19 +766,58 @@
         renumberLines();
         updateDocumentTotal();
       });
-      syncLine(row, true);
+      syncLine(row, !hasPrefill);
     }
 
-    function addLine() {
+    function addLine(prefill = null) {
       const fragment = lineTemplate.content.cloneNode(true);
       const row = fragment.querySelector('.doc-line-card');
       linesHost.appendChild(row);
-      attachLine(row);
+      if (prefill) {
+        const itemSelect = row.querySelector('.sale-item');
+        const unitSelect = row.querySelector('.sale-unit');
+        const qtyInput = row.querySelector('.sale-qty');
+        const priceInput = row.querySelector('.sale-price');
+        const customInput = row.querySelector('.sale-custom-name');
+        if (prefill.item_key && [...itemSelect.options].some(o => o.value === prefill.item_key)) {
+          itemSelect.value = prefill.item_key;
+        }
+        if (prefill.unit && ![...unitSelect.options].some(o => o.value === prefill.unit)) {
+          const opt = document.createElement('option');
+          opt.value = prefill.unit;
+          opt.textContent = prefill.unit;
+          unitSelect.appendChild(opt);
+        }
+        if (prefill.unit) {
+          unitSelect.value = prefill.unit;
+          unitSelect.dataset.touched = '1';
+        }
+        qtyInput.value = prefill.quantity ?? '';
+        priceInput.value = prefill.unit_price ?? '';
+        priceInput.dataset.prefilled = '1';
+        customInput.value = prefill.custom_item_name ?? '';
+      }
+      attachLine(row, Boolean(prefill));
       renumberLines();
+      if (prefill) updateLineTotal(row);
     }
 
-    addLineBtn.addEventListener('click', addLine);
-    addLine();
+    addLineBtn.addEventListener('click', () => addLine());
+    if (initialSaleLines.length) {
+      initialSaleLines.forEach(line => addLine(line));
+    } else {
+      addLine();
+    }
+    if (submittedSale.allow_overlimit === '1' || document.getElementById('saleErrors')) {
+      document.addEventListener('DOMContentLoaded', () => {
+        if (submittedSale.allow_overlimit === '1') {
+          const overlimitCheck = document.getElementById('allowOverlimitCheck');
+          if (overlimitCheck) overlimitCheck.checked = true;
+        }
+        const errBox = document.getElementById('saleErrors');
+        if (errBox) errBox.focus();
+      }, { once: true });
+    }
   })();
 </script>
 
@@ -930,7 +998,7 @@
 
     if (purchaseDate) purchaseDate.value = dateParam || todayStr;
     const saleDate = document.getElementById('saleDate');
-    if (saleDate) saleDate.value = dateParam || todayStr;
+    if (saleDate && (dateParam || !saleDate.value)) saleDate.value = dateParam || todayStr;
     const paymentDate = document.getElementById('paymentDate');
     if (paymentDate) paymentDate.value = dateParam || todayStr;
 

@@ -123,9 +123,11 @@
       padding-top: 0 !important;
       background: #ffffff !important;
     }
+    body.print-route .app-content,
     .app-content {
       padding: 0 !important;
       margin: 0 !important;
+      min-width: 0 !important;
       max-width: none !important;
       height: auto !important;
       min-height: 0 !important;
@@ -188,6 +190,14 @@
       break-inside: avoid-page;
       page-break-inside: avoid;
     }
+  }
+  @media print and (max-width: 560px){
+    .print-doc-header{padding:4mm !important;}
+    .print-doc-table-wrap,.print-doc-bottom-grid,.print-doc-signatures,.print-doc-footer{padding-left:4mm !important;padding-right:4mm !important;}
+    .print-doc-top-grid,.print-doc-bottom-grid,.print-doc-signatures{grid-template-columns:minmax(0,1fr);gap:4mm;}
+    .print-doc-signatures{gap:8mm;}
+    .print-doc-signature-line{width:100%;max-width:58mm;}
+    .print-doc-refrow{grid-template-columns:minmax(0,auto) minmax(0,1fr);}
   }
 </style>
 
