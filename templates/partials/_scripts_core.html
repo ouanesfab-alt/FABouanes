@@ -701,12 +701,15 @@
           api.start_drag();
         }
       });
+      // Frameless Windows PyWebView: double-click to maximize (keeps taskbar visible)
       document.addEventListener('dblclick', (e) => {
         const onNavbar = Boolean(e.target.closest('#appNavbar'));
         const onLoginBg = Boolean(e.target.closest('.login-page'));
         if ((!onNavbar && !onLoginBg) || isInteractive(e.target)) return;
         const api = window.pywebview && window.pywebview.api;
-        if (api && typeof api.toggle_fullscreen === 'function') {
+        if (api && typeof api.toggle_maximize === 'function') {
+          api.toggle_maximize();
+        } else if (api && typeof api.toggle_fullscreen === 'function') {
           api.toggle_fullscreen();
         }
       });

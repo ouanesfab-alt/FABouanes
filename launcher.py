@@ -1325,7 +1325,7 @@ def _apply_windows_icon(window, icon_path: Path | None) -> None:
             return
         # 1. WinForms Form.Icon (controls taskbar button + Alt-Tab icon)
         try:
-            from System import Func, Type
+            from System import Action
             from System.Drawing import Icon as NetIcon
 
             def _set_net_icon():
@@ -1335,7 +1335,7 @@ def _apply_windows_icon(window, icon_path: Path | None) -> None:
                     pass
 
             if getattr(win, "InvokeRequired", False):
-                win.Invoke(Func[Type](_set_net_icon))
+                win.Invoke(Action(_set_net_icon))
             else:
                 _set_net_icon()
         except Exception:
@@ -1373,18 +1373,21 @@ def _apply_frameless_maximized_bounds(window) -> None:
         win = window.native
         if win is None:
             return
-        from System import Func, Type
+        from System import Action
+        from System.Drawing import Rectangle
         import System.Windows.Forms as WinForms
 
         def _set_bounds():
             try:
                 screen = WinForms.Screen.FromHandle(win.Handle)
-                win.MaximizedBounds = screen.WorkingArea
+                wa = screen.WorkingArea
+                sb = screen.Bounds
+                win.MaximizedBounds = Rectangle(wa.X - sb.X, wa.Y - sb.Y, wa.Width, wa.Height)
             except Exception:
                 pass
 
         if getattr(win, "InvokeRequired", False):
-            win.Invoke(Func[Type](_set_bounds))
+            win.Invoke(Action(_set_bounds))
         else:
             _set_bounds()
     except Exception:
