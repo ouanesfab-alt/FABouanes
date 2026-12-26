@@ -137,24 +137,38 @@
       width: 100%;
     }
 
+    .transactions-table th,
+    .transactions-table td {
+      padding: 8px 5px;
+    }
+
+    .transactions-table {
+      table-layout: fixed;
+    }
+
     .transactions-table .col-partner {
-      width: 55%;
-      min-width: 140px;
+      width: 52%;
+      min-width: 0;
     }
 
     .transactions-table .col-total {
-      width: 35%;
+      width: 24%;
       text-align: right;
       white-space: nowrap;
     }
 
     .transactions-table .col-actions {
-      width: 10%;
+      width: 24%;
       text-align: right;
+      white-space: nowrap;
     }
 
     .transactions-table .partner-text {
-      font-size: 0.9rem;
+      display: block;
+      font-size: 0.82rem;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
   }
 </style>
@@ -250,7 +264,7 @@
           <tr>
             <th class="col-date hide-mobile">Date</th>
             <th class="col-type hide-mobile">Type</th>
-            <th class="col-partner">Opération & Partenaire</th>
+            <th class="col-partner"><span class="d-none d-md-inline">Opération &amp; </span>Partenaire</th>
             <th class="col-designation hide-mobile">Désignation</th>
             <th class="col-qty hide-mobile">Qté</th>
             <th class="col-money hide-mobile">PU</th>

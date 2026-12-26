@@ -109,14 +109,14 @@
     text-align: center;
   }
 
-  /* Cadre logo raffiné */
+  /* Cadre logo raffiné (fond blanc net pour préserver la lisibilité du logo PNG en clair comme en sombre) */
   .login-logo-frame {
     display: inline-flex;
-    padding: 18px 32px;
+    padding: 14px 26px;
     border-radius: 16px;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    background: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
     transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s ease;
   }
 
@@ -124,7 +124,7 @@
   html[data-theme="windows"] .login-logo-frame {
     background: #ffffff;
     border-color: rgba(0, 0, 0, 0.06);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.04);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.06);
   }
 
   .login-logo-frame:hover {
@@ -137,6 +137,7 @@
     height: 100px;
     width: auto;
     object-fit: contain;
+    border-radius: 8px;
   }
 
   .login-alert {
@@ -335,11 +336,54 @@
   }
 
   .remember-check input {
-    width: 16px;
-    height: 16px;
-    accent-color: #6366f1;
+    appearance: none;
+    -webkit-appearance: none;
+    width: 17px;
+    height: 17px;
+    margin: 0;
     cursor: pointer;
-    border-radius: 4px;
+    border-radius: 5px;
+    border: 1.5px solid rgba(255, 255, 255, 0.32);
+    background: rgba(255, 255, 255, 0.08);
+    display: inline-grid;
+    place-content: center;
+    transition: background-color 0.16s ease, border-color 0.16s ease;
+  }
+
+  .remember-check input::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    transform: scale(0);
+    transition: transform 0.12s ease-in-out;
+    box-shadow: inset 1em 1em #ffffff;
+    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+  }
+
+  .remember-check input:checked {
+    background: #6366f1;
+    border-color: #6366f1;
+  }
+
+  .remember-check input:checked::before {
+    transform: scale(1);
+  }
+
+  .remember-check input:focus-visible {
+    outline: 2px solid #818cf8;
+    outline-offset: 2px;
+  }
+
+  html[data-theme="light"] .remember-check input,
+  html[data-theme="windows"] .remember-check input {
+    border-color: rgba(15, 23, 42, 0.28);
+    background: rgba(255, 255, 255, 0.9);
+  }
+
+  html[data-theme="light"] .remember-check input:checked,
+  html[data-theme="windows"] .remember-check input:checked {
+    background: #4f46e5;
+    border-color: #4f46e5;
   }
 
   /* Bouton d'action sublimé */
