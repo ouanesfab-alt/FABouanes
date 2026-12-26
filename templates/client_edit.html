@@ -15,27 +15,27 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="span-6">
           <label for="inputName" class="form-label mb-1">Nom</label>
-          <input name="name" id="inputName" value="{{ client.name }}" class="form-control" required>
+          <input name="name" id="inputName" value="{{ client.name|default('', true) }}" class="form-control" required>
         </div>
         <div class="span-6">
           <label for="inputPhone" class="form-label mb-1">Téléphone</label>
-          <input name="phone" id="inputPhone" type="tel" inputmode="tel" value="{{ client.phone }}" class="form-control">
+          <input name="phone" id="inputPhone" type="tel" inputmode="tel" value="{{ client.phone|default('', true) }}" class="form-control">
         </div>
         <div class="span-12">
           <label for="inputAddress" class="form-label mb-1">Adresse</label>
-          <input name="address" id="inputAddress" value="{{ client.address }}" class="form-control">
+          <input name="address" id="inputAddress" value="{{ client.address|default('', true) }}" class="form-control">
         </div>
         <div class="span-6">
           <label for="inputCredit" class="form-label mb-1">Crédit initial (DA)</label>
-          <input name="opening_credit" id="inputCredit" value="{{ "%.2f"|format(client.opening_credit|float) }}" type="number" inputmode="decimal" step="0.01" class="form-control">
+          <input name="opening_credit" id="inputCredit" value="{{ "%.2f"|format(client.opening_credit|default(0, true)|float) }}" type="number" inputmode="decimal" step="0.01" class="form-control">
         </div>
         <div class="span-6">
           <label for="inputCreditLimit" class="form-label mb-1">Plafond de crédit autorisé (DA)</label>
-          <input name="credit_limit" id="inputCreditLimit" value="{{ "%.2f"|format(client.credit_limit|float) if client.credit_limit else '' }}" type="number" inputmode="decimal" step="0.01" class="form-control" placeholder="Illimité si vide">
+          <input name="credit_limit" id="inputCreditLimit" value="{{ "%.2f"|format(client.credit_limit|float) if client.credit_limit|default(none) else '' }}" type="number" inputmode="decimal" step="0.01" class="form-control" placeholder="Illimité si vide">
         </div>
         <div class="span-12">
           <label for="inputNotes" class="form-label mb-1">Notes</label>
-          <textarea name="notes" id="inputNotes" class="form-control" rows="3">{{ client.notes }}</textarea>
+          <textarea name="notes" id="inputNotes" class="form-control" rows="3">{{ client.notes|default('', true) }}</textarea>
         </div>
         <div class="span-12 entity-form-actions">
           <button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Enregistrer</button>
