@@ -12,9 +12,9 @@ from app.utils.pagination import MAX_PAGE_SIZE
 
 def client_history_order():
     """Keep Excel rows in file order, then follow recalc_client_history_balances."""
-    imported = ClientHistory.source == "import_excel"
+    imported = ClientHistory.source == literal_column("'import_excel'")
     return (
-        case((imported, 0), else_=1),
+        case((imported, literal_column("0")), else_=literal_column("1")),
         case((imported, None), else_=ClientHistory.operation_date),
         ClientHistory.ordre_import,
         ClientHistory.id,

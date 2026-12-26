@@ -936,17 +936,6 @@ async def run_ollama_agent_generator(
     yield {"type": "error", "error": "La requête Ollama a dépassé la limite de tours sans retourner de réponse."}
 
 
-async def run_ollama_agent(messages: List[Dict[str, Any]], schema_text: str) -> str:
-    """Boucle d'agent synchrone pour Ollama (rétrocompatibilité)."""
-    final_text = ""
-    async for event in run_ollama_agent_generator(messages):
-        if event.get("type") == "final_response":
-            final_text = event.get("text", "")
-        elif event.get("type") == "error":
-            return event.get("error", "")
-    return final_text
-
-
 async def run_assistant_agent_generator(
     messages: List[Dict[str, Any]], api_key: str, confirmed_query: str | None = None, user_role: str = "operator"
 ):

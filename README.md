@@ -271,7 +271,7 @@ Le profil exige `FASTAPI_ENV=production`, `FAB_PASSWORD_MODE=password`, `SESSION
 
 Le résultat JSON contient `ok`, `errors` et `database`. Le code de sortie est 0 si les contrôles demandés passent, 1 sinon. Sans option, `not_checked` signifie qu’aucune connexion n’a été tentée. Avec `--database`, la comparaison en lecture seule des révisions Alembic renvoie `current` (à jour), `unversioned` (aucune révision), `mismatch` (révisions différentes) ou `unavailable` (contrôle impossible). Ce contrôle ne vérifie ni la structure de chaque table ni la configuration TLS du proxy.
 
-Le test Chromium démarre un serveur Uvicorn local sur un port temporaire, utilise un compte de test puis soumet le formulaire de modification d’un paiement à 360 et 1 280 pixels. Il vérifie les libellés, les décalages au chargement, l’absence de débordement horizontal et la conservation des valeurs après refus. Il ne couvre pas les autres pages ni les autres moteurs de navigateur.
+Le test Chromium démarre un serveur Uvicorn sur un port temporaire et utilise un compte de test à 360 et 1 280 pixels. Il vérifie le formulaire de paiement, la conservation des valeurs après refus, les décalages au chargement et les débordements horizontaux. Il contrôle aussi la navigation entre fiche client et historique, les centimes du relevé et la génération du PDF.
 
 ### Reprise des événements différés
 
@@ -286,7 +286,7 @@ Avant de relancer, vérifier la cause de l’échec et les effets déjà appliqu
 - Pour `GET /api/v1/payments`, omettre les filtres inutilisés. Utiliser les dates `YYYY-MM-DD` dans `date_from` et `date_to`, et `versement` ou `avance` dans `kind`. Les filtres invalides et périodes inversées renvoient HTTP 422.
 - Les créations et modifications de paiements exigent un montant positif avec deux décimales au maximum et refusent les dates futures. Les erreurs de validation JSON contiennent les champs `loc`, `type` et `msg` sans renvoyer les valeurs soumises.
 
-Le [registre de recette du 26 décembre 2026](docs/recette_erp.md) détaille les mesures et les limites de la simulation. Pour inventorier les modèles, les fonctions et les déclarations de routes sans démarrer le serveur, exécuter `python scripts/erp_inventory.py`.
+Pour inventorier les modèles, les fonctions et les déclarations de routes sans démarrer le serveur, exécuter `python scripts/erp_inventory.py`.
 
 ## Production, stock et contrôle financier
 

@@ -289,6 +289,8 @@ def test_dashboard_web_smart_summary_tonne_and_raw_sales_real_db():
     from app.modules.reports import dashboard_web as dw
 
     assert dw._money(12345) == "12 345 DA"
+    assert dw._money("12345.50") == "12 345,50 DA"
+    assert dw._money("-0.01") == "-0,01 DA"
     assert dw._money("bad") == "0 DA"
 
     def _make_req(path: str, qs: str = "") -> Request:

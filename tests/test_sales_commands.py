@@ -333,67 +333,34 @@ class TestSalesCommandsAsync:
         session.execute.return_value = mock_res
         assert await SalesCommands(session).reverse_sale("raw", 888) is False
 
-    async def test_reverse_finished_restores_stock(self):
+    @pytest.mark.integration
+    @pytest.mark.parametrize("kind,quantity", [("finished", 10), ("raw", 20)])
+    async def test_reverse_restores_stock(self, kind, quantity):
+        from datetime import date
+        from decimal import Decimal
+        from uuid import uuid4
+
+        from app.core.async_db import get_async_sessionmaker
+        from app.core.models import FinishedProduct, RawMaterial
         from app.modules.sales.commands import SalesCommands
-        session = self._session()
 
-        mock_sale = MagicMock()
-        mock_sale.id = 1
-        mock_sale.finished_product_id = 1
-        mock_sale.quantity = 10.0
-        mock_sale.unit = "kg"
-        mock_sale.document_id = None
-
-        mock_product = MagicMock()
-        mock_product.stock_qty = 90.0
-
-        res_sale = MagicMock()
-        res_sale.scalar_one_or_none.return_value = mock_sale
-        res_prod = MagicMock()
-        res_prod.scalar_one_or_none.return_value = mock_product
-
-        session.execute.side_effect = [res_sale, res_prod, MagicMock()]
-
-        cmd = SalesCommands(session)
-        with patch(
-            "app.modules.sales.commands.SalesCommands.record_stock_movement",
-            new_callable=AsyncMock,
-        ), patch("app.modules.sales.commands.qty_to_kg", return_value=10.0):
-            result = await cmd.reverse_sale("finished", 1)
-
-        assert result is True
-        assert mock_product.stock_qty == pytest.approx(100.0)
-
-    async def test_reverse_raw_restores_stock(self):
-        from app.modules.sales.commands import SalesCommands
-        session = self._session()
-
-        mock_sale = MagicMock()
-        mock_sale.id = 2
-        mock_sale.raw_material_id = 5
-        mock_sale.quantity = 20.0
-        mock_sale.unit = "kg"
-        mock_sale.document_id = None
-
-        mock_material = MagicMock()
-        mock_material.stock_qty = 80.0
-
-        res_sale = MagicMock()
-        res_sale.scalar_one_or_none.return_value = mock_sale
-        res_mat = MagicMock()
-        res_mat.scalar_one_or_none.return_value = mock_material
-
-        session.execute.side_effect = [res_sale, res_mat, MagicMock()]
-
-        cmd = SalesCommands(session)
-        with patch(
-            "app.modules.sales.commands.SalesCommands.record_stock_movement",
-            new_callable=AsyncMock,
-        ), patch("app.modules.sales.commands.qty_to_kg", return_value=20.0):
-            result = await cmd.reverse_sale("raw", 2)
-
-        assert result is True
-        assert mock_material.stock_qty == pytest.approx(100.0)
+        async with get_async_sessionmaker()() as session:
+            model = FinishedProduct if kind == "finished" else RawMaterial
+            item = model(name=uuid4().hex, stock_qty=100, avg_cost=Decimal("3.4567"))
+            session.add(item)
+            await session.flush()
+            commands = SalesCommands(session)
+            _, sale_id = await commands.create_sale_record(
+                None, kind, item.id, quantity, "kg", 6, "cash", date.today(), ""
+            )
+            await session.flush()
+            await session.refresh(item)
+            assert item.stock_qty == 100 - quantity
+            assert await commands.reverse_sale(kind, sale_id)
+            await session.flush()
+            await session.refresh(item)
+            assert item.stock_qty == 100
+            assert item.avg_cost == Decimal("3.4567")
 
     async def test_record_stock_movement_propagates_write_failure(self):
         from app.modules.sales.commands import SalesCommands

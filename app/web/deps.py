@@ -159,11 +159,17 @@ def preload_templates() -> int:
     return count
 
 
-def _money_filter(value: Any) -> str:
+def format_money(value: Any) -> str:
     try:
         if value is None or isinstance(value, Undefined):
             return "0 DA"
-        amount = f"{int(round(float(value))):,}".replace(",", " ")
+        number = decimal.Decimal(str(value))
+        if not number.is_finite():
+            return "0 DA"
+        cents = number.quantize(decimal.Decimal("0.01"))
+        if not cents:
+            return "0 DA"
+        amount = f"{cents:,.2f}".replace(",", " ").replace(".", ",").removesuffix(",00")
         return f"{amount} DA"
     except (ValueError, TypeError, decimal.InvalidOperation, UndefinedError):
         return "0 DA"
@@ -576,7 +582,7 @@ def _get_flashed_messages(context, with_categories: bool = False):
 
 templates.env.globals["url_for"] = _url_for
 templates.env.globals["get_flashed_messages"] = _get_flashed_messages
-templates.env.filters["money"] = _money_filter
+templates.env.filters["money"] = format_money
 templates.env.filters["qty"] = _qty_filter
 templates.env.filters["dt"] = _dt_filter
 templates.env.filters["tojson"] = _custom_tojson_filter

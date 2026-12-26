@@ -84,10 +84,6 @@ def _decrypt_file_content(input_path: Path) -> bytes:
     return aesgcm.decrypt(nonce, ct, None)
 
 
-def _request_db():
-    return get_state_value("db")
-
-
 def _current_user_id() -> int | None:
     user = get_state_value("user")
     if user:
@@ -164,15 +160,6 @@ def _sha256_of_file(path: Path) -> str:
         for chunk in iter(lambda: f.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
-
-
-def _compress_sql_to_gz(sql_path: Path) -> Path:
-    """Compresse un .sql en .sql.gz et supprime le .sql source."""
-    gz_path = sql_path.with_suffix(".sql.gz")
-    with open(sql_path, "rb") as f_in, gzip.open(gz_path, "wb", compresslevel=6) as f_out:
-        shutil.copyfileobj(f_in, f_out)
-    sql_path.unlink(missing_ok=True)
-    return gz_path
 
 
 def validate_pg_dump_binary_path(raw_path: str | None) -> str:

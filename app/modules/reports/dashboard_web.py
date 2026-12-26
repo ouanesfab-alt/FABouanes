@@ -27,19 +27,12 @@ from app.modules.reports.repository import (
     get_kpis_for_period,
 )
 from app.utils.mobile_connect import build_mobile_connect_context
+from app.web.deps import format_money as _money
 from app.web.deps import get_current_user, template_context, templates
 
 logger = logging.getLogger("fabouanes")
 
 router = APIRouter()
-
-
-def _money(value):
-    try:
-        amount = int(round(float(value or 0)))
-    except Exception:
-        amount = 0
-    return f"{amount:,} DA".replace(",", " ")
 
 
 def _assistant_context():

@@ -120,7 +120,7 @@ def mock_dbapi_rows_for_sql(sql: str, params: tuple | dict = (), *args, **kwargs
         cols = [("sales",), ("cash",), ("profit",), ("receivables",)]
         return cols, [(300.0, 200.0, 150.0, 150.0)]
 
-    if "sales" in q and "raw_sales" in q and "payments" in q and "mv_client_balances" in q:
+    if "sales" in q and "raw_sales" in q and "payments" in q and "as receivables" in q:
         cols = [("sales",), ("cash",), ("profit",), ("receivables",)]
         return cols, [(300.0, 200.0, 150.0, 150.0)]
 
@@ -202,7 +202,7 @@ def mock_dbapi_rows_for_sql(sql: str, params: tuple | dict = (), *args, **kwargs
         return cols, [(100.0, 80.0, 50.0, 20.0, 150.0)]
 
     # 4c. Top debtors / client balances list (check before general mv_client_balances)
-    if "mv_client_balances" in q and ("id" in q or "name" in q):
+    if "current_debt as balance" in q or ("mv_client_balances" in q and ("id" in q or "name" in q)):
         cols = [("id",), ("name",), ("balance",)]
         return cols, [(1, "Client Dupont", 150.0)]
 

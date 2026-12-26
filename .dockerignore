@@ -56,6 +56,8 @@ pytest.ini
 .pytest_cache
 htmlcov
 .coverage
+.coverage.*
+coverage.xml
 
 # Development files
 *.md

@@ -85,6 +85,13 @@ def purchase_cost_snapshot(
     return {"stock_qty_before": quantity, "avg_cost_before": cost, "avg_cost_after": round(weighted, 4)}
 
 
+def restore_sale_stock(item: RawMaterial | FinishedProduct, quantity: Decimal, cost_snapshot: Decimal | None) -> None:
+    if cost_snapshot is not None and quantity > 0:
+        valuation = purchase_cost_snapshot(item, quantity, Decimal(str(cost_snapshot)))
+        item.avg_cost = valuation["avg_cost_after"]
+    item.stock_qty = Decimal(str(item.stock_qty or 0)) + quantity
+
+
 def reversed_purchase_cost(row: Purchase, item: RawMaterial | FinishedProduct, remaining: Decimal) -> Decimal:
     cost = Decimal(str(item.avg_cost or 0))
     if row.stock_qty_before == remaining and row.avg_cost_after == cost and row.avg_cost_before is not None:
@@ -628,8 +635,7 @@ async def _create_sale_record_impl(
     if item_kind == "finished":
         qty_kg = qty_to_kg(qty_dec, unit)
         unit_price_kg = unit_price_to_kg(unit_price_dec, unit)
-        item_res = await db.execute(select(FinishedProduct).where(FinishedProduct.id == item_id).with_for_update())
-        item = item_res.scalar_one_or_none()
+        item = await load_for_update(db, FinishedProduct, item_id)
         if not item:
             raise NotFoundError("Produit fini", item_id)
 
@@ -693,8 +699,7 @@ async def _create_sale_record_impl(
             _flash_warning(f"Vente sous coût : {unit_price_kg:.2f} DA/kg < coût de revient {cost_snapshot:.2f} DA/kg.")
         return "finished", row_id
 
-    item_res = await db.execute(select(RawMaterial).where(RawMaterial.id == item_id).with_for_update())
-    item = item_res.scalar_one_or_none()
+    item = await load_for_update(db, RawMaterial, item_id)
     if not item:
         raise NotFoundError("Matière première", item_id)
 
@@ -812,19 +817,15 @@ async def reverse_sale(kind: str, row_id: int, db: AsyncSession | None = None) -
 
 async def _reverse_sale_impl(kind: str, row_id: int, db: AsyncSession) -> bool:
     if kind == "finished":
-        row_res = await db.execute(select(Sale).where(Sale.id == row_id).with_for_update())
-        row = row_res.scalar_one_or_none()
+        row = await load_for_update(db, Sale, row_id)
         if not row:
             return False
-        product_res = await db.execute(
-            select(FinishedProduct).where(FinishedProduct.id == row.finished_product_id).with_for_update()
-        )
-        product = product_res.scalar_one_or_none()
+        product = await load_for_update(db, FinishedProduct, row.finished_product_id)
         stock_before = Decimal(str(product.stock_qty if product else 0))
         restore_qty = qty_to_kg(Decimal(str(row.quantity or 0)), row.unit)
         stock_after = stock_before + restore_qty
         if product:
-            product.stock_qty = stock_after
+            restore_sale_stock(product, restore_qty, row.cost_price_snapshot)
         await db.execute(
             text("DELETE FROM payments WHERE sale_kind = 'finished' AND sale_id = :sale_id AND is_initial_payment = TRUE"),
             {"sale_id": row_id},
@@ -852,17 +853,15 @@ async def _reverse_sale_impl(kind: str, row_id: int, db: AsyncSession) -> bool:
         emit(DomainEvent("delete", "sale", row_id, "Suppression vente finished", after=None))
         return True
 
-    row_res = await db.execute(select(RawSale).where(RawSale.id == row_id).with_for_update())
-    row = row_res.scalar_one_or_none()
+    row = await load_for_update(db, RawSale, row_id)
     if not row:
         return False
-    material_res = await db.execute(select(RawMaterial).where(RawMaterial.id == row.raw_material_id).with_for_update())
-    material = material_res.scalar_one_or_none()
+    material = await load_for_update(db, RawMaterial, row.raw_material_id)
     stock_before = Decimal(str(material.stock_qty if material else 0))
     restore_qty = qty_to_kg(Decimal(str(row.quantity or 0)), row.unit)
     stock_after = stock_before + restore_qty
     if material:
-        material.stock_qty = stock_after
+        restore_sale_stock(material, restore_qty, row.cost_price_snapshot)
     await db.execute(
         text("DELETE FROM payments WHERE sale_kind = 'raw' AND raw_sale_id = :raw_sale_id AND is_initial_payment = TRUE"),
         {"raw_sale_id": row_id},

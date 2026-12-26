@@ -241,11 +241,6 @@ def _contains_protected_table(statement: Any) -> bool:
     return False
 
 
-def _has_limit(statement: Any) -> bool:
-    """Check LIMIT ONLY on the root query node (prevents subquery LIMIT bypass)."""
-    return statement.args.get("limit") is not None
-
-
 def _contains_disallowed_readonly_table(statement: Any) -> str | None:
     """Enforce allow-list on read-only queries (accounting for CTE aliases)."""
     cte_names = {

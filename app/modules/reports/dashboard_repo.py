@@ -371,65 +371,20 @@ async def _build_stock_materials(cutoff_30d: str, db: AsyncSession) -> list[dict
 
 
 async def _build_debt_by_client(db: AsyncSession) -> list:
-    try:
-        mv_query = (
-            select(literal_column("client_id").label("id"), literal_column("name"), literal_column("balance"))
-            .select_from(text("mv_client_balances"))
-            .where(literal_column("balance") > 0)
-            .order_by(literal_column("balance").desc())
-            .limit(10)
-        )
-        async with db.begin_nested():
-            res = await db.execute(mv_query)
-            return [dict(r._mapping) for r in res.all()]
-    except Exception as exc:
-        logging.getLogger("fabouanes").debug("mv_client_balances fallback triggered: %s", exc)
-
-    finished_totals = (
-        select(Sale.client_id, func.sum(Sale.total).label("credit_total"))
-        .where(Sale.client_id.is_not(None), Sale.sale_type == "credit")
-        .group_by(Sale.client_id)
-        .cte("finished_totals")
-    )
-
-    raw_totals = (
-        select(RawSale.client_id, func.sum(RawSale.total).label("credit_total"))
-        .where(RawSale.client_id.is_not(None), RawSale.sale_type == "credit")
-        .group_by(RawSale.client_id)
-        .cte("raw_totals")
-    )
-
-    payment_totals = (
-        select(
-            Payment.client_id,
-            func.sum(case((Payment.payment_type == "versement", Payment.amount), else_=0)).label("versements"),
-            func.sum(case((Payment.payment_type == "avance", Payment.amount), else_=0)).label("avances"),
-        )
-        .group_by(Payment.client_id)
-        .cte("payment_totals")
-    )
-
-    balance_expr = (
-        Client.opening_credit
-        + func.coalesce(finished_totals.c.credit_total, 0)
-        + func.coalesce(raw_totals.c.credit_total, 0)
-        - func.coalesce(payment_totals.c.versements, 0)
-        - func.coalesce(payment_totals.c.avances, 0)
-    )
-
-    fallback_query = (
-        select(Client.id, Client.name, balance_expr.label("balance"))
-        .select_from(Client)
-        .outerjoin(finished_totals, finished_totals.c.client_id == Client.id)
-        .outerjoin(raw_totals, raw_totals.c.client_id == Client.id)
-        .outerjoin(payment_totals, payment_totals.c.client_id == Client.id)
-        .where(balance_expr > 0)
-        .order_by(literal_column("balance").desc())
+    debt = literal_column("current_debt")
+    query = (
+        select(literal_column("id"), literal_column("name"), debt.label("balance"))
+        .select_from(text("clients_with_stats"))
+        .where(debt > 0)
+        .order_by(debt.desc(), literal_column("id"))
         .limit(10)
     )
+    result = await db.execute(query)
+    return [dict(row._mapping) for row in result.all()]
 
-    res = await db.execute(fallback_query)
-    return [dict(r._mapping) for r in res.all()]
+
+def _live_receivables():
+    return select(func.coalesce(func.sum(literal_column("current_debt")), 0)).select_from(text("clients_with_stats"))
 
 
 _LAST_REFRESH_TIME_IN_MEM = 0.0
@@ -441,7 +396,6 @@ async def refresh_client_balances_view(db: AsyncSession | None = None) -> None:
     """Refresh the mv_client_balances materialized view after financial mutations, throttled with a trailing call."""
     global _LAST_REFRESH_TIME_IN_MEM, _REFRESH_PENDING
     import asyncio
-    import logging
 
     logger = logging.getLogger("fabouanes")
 
@@ -553,11 +507,7 @@ async def _dashboard_daily_summary(today: str, week_iso: str, db: AsyncSession) 
 
 
 async def _dashboard_cumulative_summary(db: AsyncSession) -> dict[str, Decimal]:
-    total_receivables_sub = (
-        select(func.coalesce(func.sum(literal_column("balance")), 0))
-        .select_from(text("mv_client_balances"))
-        .scalar_subquery()
-    )
+    total_receivables_sub = _live_receivables().scalar_subquery()
 
     total_profit_sub = select(
         func.coalesce(select(func.sum(Sale.profit_amount)).scalar_subquery(), 0)
@@ -628,7 +578,9 @@ async def _build_kpis_for_date(target_date: str, db: AsyncSession) -> dict[str, 
     )
 
     receivables_val = (
-        select(func.coalesce(func.sum(Client.opening_credit), 0)).scalar_subquery()
+        select(func.coalesce(func.sum(Client.opening_credit), 0))
+        .where(cast(Client.created_at, Date) <= target_date_obj)
+        .scalar_subquery()
         + select(func.coalesce(func.sum(Sale.total), 0))
         .where(Sale.sale_type == "credit", Sale.sale_date <= target_date_obj)
         .scalar_subquery()
@@ -900,11 +852,7 @@ async def _build_kpis_for_period(period: str, db: AsyncSession) -> dict[str, flo
         .scalar_subquery()
     )
 
-    total_receivables_sub = (
-        select(func.coalesce(func.sum(literal_column("balance")), 0))
-        .select_from(text("mv_client_balances"))
-        .scalar_subquery()
-    )
+    total_receivables_sub = _live_receivables().scalar_subquery()
 
     query = select(
         (s_sales + rs_sales).label("sales"),
@@ -1033,14 +981,7 @@ async def _build_kpi_history(metric: str, db: AsyncSession, days: int = 30) -> t
             values[d] = running
 
     elif metric == "receivables":
-        current_rec = Decimal(
-            str(
-                await db.scalar(
-                    select(func.coalesce(func.sum(literal_column("balance")), 0)).select_from(text("mv_client_balances"))
-                )
-                or 0
-            )
-        )
+        current_rec = Decimal(str(await db.scalar(_live_receivables()) or 0))
 
         sf_changes = (
             select(Sale.sale_date, func.sum(Sale.total))

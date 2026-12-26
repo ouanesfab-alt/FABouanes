@@ -22,7 +22,7 @@ from time import monotonic
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Engine
 
@@ -1123,14 +1123,6 @@ def _alembic_config():
     cfg.set_main_option("script_location", str(_alembic_script_location()))
     cfg.set_main_option("sqlalchemy.url", sqlalchemy_database_url(settings.database_url))
     return cfg
-
-
-def _alembic_version_exists() -> bool:
-    engine = get_database_engine(settings.database_url)
-    try:
-        return inspect(engine).has_table("alembic_version")
-    except Exception:
-        return False
 
 
 def run_alembic_upgrade() -> None:

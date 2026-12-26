@@ -76,5 +76,24 @@ def test_payment_edit_in_chromium(erp_credentials, paid_document, local_server, 
         page.wait_for_url("**/operations?type=payment", wait_until="domcontentloaded")
         assert page.locator("body").is_visible()
         assert page.evaluate("performance.getEntriesByType('navigation')[0].responseStatus") == 200
+        client_path = f"/contacts/clients/{paid_document[0]}"
+        assert page.goto(local_server + client_path).status == 200
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator(f'a[href$="{client_path}/history"]').first.click()
+        page.wait_for_url("**" + client_path + "/history")
+        assert page.locator(".hist-balance-value").is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.go_back()
+        page.wait_for_url("**" + client_path)
+        print_link = page.locator(f'a[href$="{client_path}/print-history"]').first
+        assert print_link.is_visible()
+        assert page.goto(print_link.evaluate("link => link.href")).status == 200
+        page.emulate_media(media="print")
+        summary = page.locator(".print-doc-summary")
+        assert summary.is_visible()
+        assert "avances" in summary.inner_text().casefold()
+        assert "12,50 DA" in summary.inner_text()
+        assert summary.locator("tr").last.locator("td").last.inner_text() == "37,50 DA"
+        assert page.pdf(format="A4").startswith(b"%PDF")
         assert not errors
         browser.close()

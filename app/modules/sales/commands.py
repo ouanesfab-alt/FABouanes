@@ -20,7 +20,7 @@ from app.core.request_state import get_state_value
 from app.modules.sales.repository import RawSaleRepository, SaleDocumentRepository, SaleRepository
 from app.modules.sales.schemas import SaleFormSchema
 from app.modules.sales.schemas import SalesValidator
-from app.modules.catalog.stock_service import qty_to_kg, trade_values
+from app.modules.catalog.stock_service import qty_to_kg, restore_sale_stock, trade_values
 
 logger = logging.getLogger(__name__)
 
@@ -219,7 +219,7 @@ class SalesCommands:
             stock_after = stock_before + restore_qty
 
             if product:
-                product.stock_qty = stock_after
+                restore_sale_stock(product, restore_qty, row.cost_price_snapshot)
                 await self._safe_add(product)
 
             # Delete only initial payment created automatically at credit sale creation
@@ -263,7 +263,7 @@ class SalesCommands:
         stock_after = stock_before + restore_qty
 
         if material:
-            material.stock_qty = stock_after
+            restore_sale_stock(material, restore_qty, row.cost_price_snapshot)
             await self._safe_add(material)
 
         # Delete only initial payment created automatically at credit sale creation

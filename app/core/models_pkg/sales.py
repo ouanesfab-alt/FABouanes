@@ -46,7 +46,7 @@ class Sale(SQLModel, table=True):
     sale_type: SaleType = Field(sa_column=Column(String, nullable=False))
     amount_paid: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     balance_due: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
-    cost_price_snapshot: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
+    cost_price_snapshot: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(17, 4)))
     profit_amount: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     sale_date: date
     notes: str | None = Field(default=None)
@@ -86,7 +86,7 @@ class RawSale(SQLModel, table=True):
     sale_type: SaleType = Field(sa_column=Column(String, nullable=False))
     amount_paid: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     balance_due: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
-    cost_price_snapshot: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
+    cost_price_snapshot: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(17, 4)))
     profit_amount: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
     sale_date: date
     notes: str | None = Field(default=None)

@@ -229,59 +229,6 @@ def delete_user_note(note_id: str) -> bool:
     return False
 
 
-def read_app_notes() -> str:
-    # Backwards compatibility fallback: return content of first note
-    notes = list_user_notes()
-    if notes:
-        return notes[0].get("content", "")
-    return ""
-
-
-def write_app_notes(content: str) -> None:
-    # Backwards compatibility fallback: update main note
-    save_user_note("main", "Mon Bloc-notes", content)
-
-
-def list_notes_history() -> list[dict[str, str]]:
-    # Backwards compatibility fallback
-    ensure_runtime_dirs()
-    history_dir = paths.notes_dir / "history"
-    if not history_dir.exists():
-        return []
-    versions = []
-    hist_re = re.compile(r"^history_(.+)_(\d{8}_\d{6})(?:_(\d+))?\.json$")
-    for item in sorted(history_dir.glob("history_*.json"), reverse=True)[:20]:
-        try:
-            m = hist_re.match(item.name)
-            if m:
-                rendered = datetime.strptime(m.group(2), "%Y%m%d_%H%M%S").strftime("%d/%m/%Y %H:%M:%S")
-                versions.append({"filename": item.name, "label": f"{rendered} ({m.group(1)})"})
-            else:
-                versions.append({"filename": item.name, "label": item.stem})
-        except (ValueError, IndexError):
-            versions.append({"filename": item.name, "label": item.stem})
-    return versions
-
-
-def read_notes_version(filename: str) -> str:
-    ensure_runtime_dirs()
-    if not filename or not filename.startswith("history_") or not filename.endswith(".json"):
-        return ""
-    if "/" in filename or "\\" in filename or ".." in filename:
-        return ""
-    history_dir = (paths.notes_dir / "history").resolve()
-    path = (history_dir / filename).resolve()
-    if not path.is_relative_to(history_dir):
-        return ""
-    if path.exists() and path.is_file():
-        try:
-            note = json.loads(path.read_text(encoding="utf-8"))
-            return note.get("content", "")
-        except (json.JSONDecodeError, OSError):
-            pass
-    return ""
-
-
 def list_pdf_reader_files() -> list[str]:
     ensure_runtime_dirs()
     return sorted((path.name for path in paths.pdf_reader_dir.glob("*.pdf")), key=str.lower)

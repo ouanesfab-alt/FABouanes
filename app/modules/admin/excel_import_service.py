@@ -327,12 +327,6 @@ def parse_client_history_excel(file_path: str) -> dict:
             logger.debug("Workbook close failed: %s", exc)
 
 
-def _to_float(val) -> float:
-    """Convertit une valeur brute Excel en float, 0.0 si vide/invalide."""
-    dec = _to_decimal_optional(val)
-    return float(dec) if dec is not None else 0.0
-
-
 def _classify_operation(designation: str, montant_achat: float, montant_verse: float, ordre: int) -> str:
     """
     Classifie le type d'opération pour l'affichage.
