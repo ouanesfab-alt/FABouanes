@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fabouanes-v2.49';
+const CACHE_NAME = 'fabouanes-v2.50';
 
 const STATIC_ASSETS = [
   '/static/offline.html',
