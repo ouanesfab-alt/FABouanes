@@ -204,15 +204,39 @@ def test_sales_credit_create_and_edit(erp_credentials, credit_fixtures, local_se
         assert "Plafond illimité" in badge.inner_text()
         assert not badge.locator("[name=allow_overlimit]").count()
 
-        # Server refuses over-limit without allow_overlimit
+        # FE-02-D integrated: 2-line over-limit credit sale returns 422 preserving header, notes, lines & alert focus
         page.locator("#clientSelect").select_option(str(credit_fixtures["c_limited"]))
+        page.locator("#saleNotes").fill("À conserver après refus vente")
         row0.locator(".sale-qty").fill("1")
-        row0.locator(".sale-price").fill("10,01")
+        row0.locator(".sale-price").fill("6,00")
+        page.locator("#addSaleLine").click()
+        row1 = page.locator("#saleLines .doc-line-card").nth(1)
+        row1.locator(".sale-item").select_option(credit_fixtures["item_key"])
+        row1.locator(".sale-qty").fill("1")
+        row1.locator(".sale-price").fill("4,01")
         page.locator("#salePrint").uncheck()
         with page.expect_response(lambda r: r.request.method == "POST" and "/operations/sales/new" in r.url) as rep:
             page.locator("#sale-form button[type=submit]").click()
-        assert rep.value.status == 303
-        assert rep.value.headers["location"] == "/operations/sales/new"
+        assert rep.value.status == 422
+        alert = page.locator("#saleErrors")
+        alert.wait_for()
+        assert "Plafond" in alert.inner_text()
+        assert page.evaluate("document.activeElement && document.activeElement.id") == "saleErrors"
+        assert page.locator("#clientSelect").input_value() == str(credit_fixtures["c_limited"])
+        assert page.locator("#saleTypeSelect").input_value() == "credit"
+        assert page.locator("#saleNotes").input_value() == "À conserver après refus vente"
+        assert not page.locator("#salePrint").is_checked()
+        assert page.locator("#saleLines .doc-line-card").count() == 2
+        assert page.locator("#saleLines .doc-line-card").nth(0).locator(".sale-price").input_value() == "6,00"
+        assert page.locator("#saleLines .doc-line-card").nth(1).locator(".sale-price").input_value() == "4,01"
+        assert page.locator("#saleDocumentTotal").inner_text().replace("\u202f", " ").replace("\xa0", " ") == "10,01 DA"
+        # Correct line 2 by 1 cent -> 6,00 + 4,00 == 10,00 -> accepted 303
+        page.locator("#saleLines .doc-line-card").nth(1).locator(".sale-price").fill("4,00")
+        assert page.locator("#saleDocumentTotal").inner_text().replace("\u202f", " ").replace("\xa0", " ") == "10,00 DA"
+        with page.expect_response(lambda r: r.request.method == "POST" and "/operations/sales/new" in r.url) as rep_ok:
+            page.locator("#sale-form button[type=submit]").click()
+        assert rep_ok.value.status == 303
+        assert rep_ok.value.headers["location"] == "/operations?type=sale"
 
         # Edition: badge MUST appear on initial load, all top labels MUST be linked
         edit_url = f"/operations/sales/document/{credit_fixtures['doc_id']}/edit"
