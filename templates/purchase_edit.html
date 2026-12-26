@@ -1,28 +1,6 @@
 {% extends 'base.html' %}
 {% import 'partials/macros.html' as macros %}
 {% block content %}
-<style nonce="{{ csp_nonce }}">
-  .doc-lines-shell{display:flex;flex-direction:column;gap:16px;}
-  .doc-lines-header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;}
-  .doc-lines-actions{display:flex;gap:10px;flex-wrap:wrap;}
-  .doc-lines-list{display:flex;flex-direction:column;gap:12px;}
-  .doc-line-card{border:1px solid var(--vf-border-outer, var(--line));border-radius:14px;padding:16px;background:var(--vf-bg-subtle, var(--surface));}
-  .doc-line-top{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap;}
-  .doc-line-grid{display:grid;grid-template-columns:minmax(0,2.4fr) repeat(3,minmax(120px,1fr)) auto;gap:12px;align-items:start;}
-  .doc-line-meta{font-size:.9rem;color:var(--muted);}
-  .doc-line-remove{white-space:nowrap;}
-  .doc-summary-box{display:grid;grid-template-columns:minmax(0,320px);gap:12px;align-items:start;justify-content:end;}
-  .doc-total-card{border:1px solid var(--vf-border-outer, var(--line));border-radius:14px;padding:16px;background:var(--vf-bg-subtle, var(--surface));}
-  .doc-total-value{font-size:1.6rem;font-weight:800;line-height:1;color:var(--text);font-variant-numeric:tabular-nums;}
-  @media(max-width:991px){
-    .doc-line-grid{grid-template-columns:1fr 1fr;}
-  }
-  @media(max-width:767px){
-    .doc-summary-box,.doc-line-grid{grid-template-columns:1fr;}
-    .doc-lines-actions{width:100%;}
-    .doc-lines-actions > *{flex:1 1 auto;}
-  }
-</style>
 
 <div class="entity-form-page">
   <div class="page-hero mb-0">
