@@ -268,52 +268,69 @@ class CompatConnection:
 def split_sql_script(script: str) -> list[str]:
     statements = []
     current = []
-    in_dollar = False
-    in_single_quote = False
-    in_double_quote = False
-
-    i = 0
-    n = len(script)
-    while i < n:
-        char = script[i]
-
-        if not in_dollar and not in_single_quote and not in_double_quote:
-            if char == "-" and i + 1 < n and script[i + 1] == "-":
-                i += 2
-                while i < n and script[i] != "\n":
-                    i += 1
-                continue
-            if char == "/" and i + 1 < n and script[i + 1] == "*":
-                i += 2
-                while i < n and not (script[i] == "*" and i + 1 < n and script[i + 1] == "/"):
-                    i += 1
-                i += 2
-                continue
-
-        if char == "$" and i + 1 < n and script[i + 1] == "$":
-            in_dollar = not in_dollar
-            current.append("$$")
-            i += 2
+    dollar_tag = re.compile(r"\$(?:[a-zA-Z_]\w*)?\$")
+    position = 0
+    while position < len(script):
+        char = script[position]
+        if script.startswith("--", position):
+            newline = script.find("\n", position + 2)
+            position = len(script) if newline == -1 else newline + 1
+            current.append("\n")
             continue
-
-        if not in_dollar:
-            if char == "'" and (i == 0 or script[i - 1] != "\\"):
-                in_single_quote = not in_single_quote
-            elif char == '"' and (i == 0 or script[i - 1] != "\\"):
-                in_double_quote = not in_double_quote
-
-        if char == ";" and not in_dollar and not in_single_quote and not in_double_quote:
-            stmt = "".join(current).strip()
-            if stmt:
-                statements.append(stmt)
-            current = []
+        if script.startswith("/*", position):
+            depth = 1
+            position += 2
+            while depth and position < len(script):
+                if script.startswith("/*", position):
+                    depth += 1
+                    position += 2
+                elif script.startswith("*/", position):
+                    depth -= 1
+                    position += 2
+                else:
+                    position += 1
+            if depth:
+                raise ValueError("Commentaire SQL incomplet.")
+            current.append(" ")
+            continue
+        if char in ("'", '"'):
+            start = position
+            escaped = char == "'" and position > 0 and script[position - 1] in "Ee"
+            position += 1
+            while position < len(script):
+                if escaped and script[position] == "\\":
+                    position += 2
+                elif script.startswith(char * 2, position):
+                    position += 2
+                elif script[position] == char:
+                    position += 1
+                    break
+                else:
+                    position += 1
+            else:
+                raise ValueError("Chaîne SQL incomplète.")
+            current.append(script[start:position])
+            continue
+        if char == "$" and (match := dollar_tag.match(script, position)):
+            delimiter = match.group()
+            end = script.find(delimiter, match.end())
+            if end == -1:
+                raise ValueError("Bloc SQL incomplet.")
+            current.append(script[position:end + len(delimiter)])
+            position = end + len(delimiter)
+            continue
+        if char == ";":
+            statement = "".join(current).strip()
+            if statement:
+                statements.append(statement)
+            current.clear()
         else:
             current.append(char)
-        i += 1
+        position += 1
 
-    stmt = "".join(current).strip()
-    if stmt:
-        statements.append(stmt)
+    statement = "".join(current).strip()
+    if statement:
+        statements.append(statement)
     return statements
 
 

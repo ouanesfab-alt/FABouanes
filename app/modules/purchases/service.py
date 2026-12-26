@@ -24,7 +24,7 @@ from app.core.models import (
 from app.infra.document_numbering import next_doc_number
 from app.infra.perf_cache import invalidate_cache_domains
 from app.modules.catalog.stock_service import (
-    OTHER_OPERATION_UNIT, is_other_operation_name,
+    OTHER_OPERATION_UNIT, is_other_operation_name, load_reversible_purchase,
     purchase_cost_snapshot, qty_to_kg, reversed_purchase_cost, trade_values, unit_choices, unit_price_to_kg,
 )
 from app.modules.purchases.repository import PurchaseDocumentRepository, PurchaseRepository
@@ -173,7 +173,7 @@ class PurchaseService:
         return purchase_id
 
     async def reverse_purchase(self, purchase_id: int, recalc: bool = True) -> bool:
-        row = await load_for_update(self.session, Purchase, purchase_id)
+        row = await load_reversible_purchase(self.session, purchase_id)
         if not row:
             return False
 
@@ -602,6 +602,10 @@ async def create_supplier_payment(
         raise ValidationError("Le montant du versement est invalide.") from exc
     if amt.is_nan() or amt.is_infinite() or amt <= Decimal("0"):
         raise ValidationError("Le montant du versement doit être supérieur à 0.")
+    if amt >= Decimal("10000000000000") or amt != amt.quantize(Decimal("0.01")):
+        raise ValidationError("Montant hors capacité ou comportant plus de deux décimales.")
+    if payment_type not in ("versement", "avance"):
+        raise ValidationError("Type de paiement fournisseur invalide.")
 
     if payment_date:
         try:
@@ -618,6 +622,12 @@ async def create_supplier_payment(
         ).fetchone()
         if not supplier_exists:
             raise NotFoundError("Fournisseur", supplier_id)
+        if purchase_id is not None:
+            purchase = await load_for_update(session, Purchase, purchase_id)
+            if purchase is None:
+                raise NotFoundError("Achat", purchase_id)
+            if purchase.supplier_id != supplier_id:
+                raise ValidationError("Cet achat ne correspond pas au fournisseur choisi.")
 
         sp = SupplierPayment(
             supplier_id=supplier_id,
@@ -629,22 +639,6 @@ async def create_supplier_payment(
         )
         session.add(sp)
         await session.flush()
-        if sp.id is not None:
-            return sp.id
-
-        # Fallback pour sessions mockées en tests unitaires sans moteur d'autoincrément ORM
-        if hasattr(session, "execute"):
-            try:
-                res = await session.execute(
-                    select(SupplierPayment.id)
-                    .where(SupplierPayment.supplier_id == supplier_id)
-                    .order_by(SupplierPayment.id.desc())
-                    .limit(1)
-                )
-                row = res.fetchone() if hasattr(res, "fetchone") else None
-                if row and row[0] is not None:
-                    return int(row[0])
-            except Exception as exc:
-                logger.debug("SupplierPayment fallback lookup skipped: %s", exc)
-
-        return 0
+        if sp.id is None:
+            raise RuntimeError("Le paiement fournisseur n'a pas reçu d'identifiant.")
+        return sp.id

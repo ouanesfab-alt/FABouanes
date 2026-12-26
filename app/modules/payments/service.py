@@ -190,6 +190,25 @@ class PaymentsService:
         if dec_amount <= Decimal("0"):
             raise ValidationError("Le montant doit être supérieur à zéro.")
 
+        sale_kind = None
+        sale_id = None
+        raw_sale_id = None
+        if payment_type == "versement" and sale_link:
+            sale_kind, separator, id_str = sale_link.partition(":")
+            if not separator:
+                raise ValidationError("Identifiant de créance invalide.")
+            if sale_kind not in {"finished", "raw"}:
+                raise ValidationError("Type de créance invalide.")
+            if not id_str.isascii() or not id_str.isdecimal() or len(id_str) > 19:
+                raise ValidationError("Identifiant de créance invalide.")
+            row_id = int(id_str)
+            if not 0 < row_id <= 9223372036854775807:
+                raise ValidationError("Identifiant de créance invalide.")
+            if sale_kind == "finished":
+                sale_id = row_id
+            else:
+                raw_sale_id = row_id
+
         # Verify client
         res_client = await self.session.execute(select(Client.id).where(Client.id == client_id).with_for_update())
 
@@ -203,6 +222,9 @@ class PaymentsService:
             select(Payment.id)
             .where(
                 Payment.client_id == client_id,
+                Payment.payment_type == payment_type,
+                Payment.sale_id == sale_id,
+                Payment.raw_sale_id == raw_sale_id,
                 Payment.amount == dec_amount,
                 Payment.notes == clean_notes,
                 Payment.payment_date
@@ -236,20 +258,10 @@ class PaymentsService:
             await self.session.flush()
             return p_row.id
 
-        sale_id = None
-        raw_sale_id = None
-        sale_kind = None
         allocations: list[dict[str, Any]] = []
         applied = Decimal("0.00")
 
-        if sale_link and ":" in sale_link:
-            sale_kind, id_str = sale_link.split(":", 1)
-            if sale_kind not in {"finished", "raw"}:
-                raise ValidationError("Type de créance invalide.")
-            try:
-                row_id = int(id_str)
-            except ValueError as exc:
-                raise ValidationError("Identifiant de créance invalide.") from exc
+        if sale_kind is not None:
             if sale_kind == "finished":
                 stmt = select(Sale.client_id, Sale.balance_due).where(Sale.id == row_id).with_for_update()
             else:
@@ -269,10 +281,6 @@ class PaymentsService:
             if applied <= Decimal("0"):
                 raise ValidationError("Aucune créance ouverte à solder pour ce client.")
             allocations = [{"kind": sale_kind, "id": row_id, "amount": str(applied)}]
-            if sale_kind == "finished":
-                sale_id = row_id
-            else:
-                raw_sale_id = row_id
         else:
             remaining = dec_amount
             open_credits = await self.get_open_credit_entries(client_id)
@@ -687,25 +695,15 @@ async def _edit_payment_from_form_impl(payment_id: int, form, db: AsyncSession):
     after_obj = after_res.scalar_one_or_none()
     after = after_obj.model_dump() if after_obj else None
 
-    invalidate_cache_domains("sales", "client", "dashboard")
-    emit(
-        DomainEvent(
-            "update",
-            "payment",
-            new_payment_id,
-            f"client #{client_id} {payment_type} montant={amount}",
-            before=before,
-            after=after,
-        )
-    )
-    log_activity(
-        "update_payment",
-        "payment",
-        payment_id,
-        f"client #{client_id} {payment_type} montant={amount}",
-    )
-    audit_event("update_payment", "payment", payment_id, before=before, after=after)
-    mark_backup_needed("update_payment")
+    def publish_update() -> None:
+        description = f"client #{client_id} {payment_type} montant={amount}"
+        invalidate_cache_domains("sales", "client", "dashboard")
+        emit(DomainEvent("update", "payment", new_payment_id, description, before=before, after=after))
+        log_activity("update_payment", "payment", payment_id, description)
+        audit_event("update_payment", "payment", payment_id, before=before, after=after)
+        mark_backup_needed("update_payment")
+
+    register_post_commit_hook(publish_update)
     return new_payment_id
 
 

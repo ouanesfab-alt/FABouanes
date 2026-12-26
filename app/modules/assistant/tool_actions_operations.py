@@ -249,7 +249,7 @@ async def handle_operations(
         amount = sanitize_numeric(func_args.get("amount"))
         payment_type = str(func_args.get("payment_type", "versement")).strip().lower()
         if payment_type not in ("versement", "avance"):
-            payment_type = "versement"
+            return {"error": "Type de paiement fournisseur invalide."}
         notes = str(func_args.get("notes", "")).strip()
         purchase_id = int(func_args.get("purchase_id")) if func_args.get("purchase_id") else None
 

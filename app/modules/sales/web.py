@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+from itertools import zip_longest
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
+from starlette.datastructures import FormData
 
 from app.core.async_db import get_async_session
 from app.core.uow import rollback_request
 from app.core.exceptions import get_friendly_error_message
+from app.core.exceptions import ValidationError as SaleValidationError
 from app.core.models import Client
 from app.core.permissions import PERMISSION_OPERATIONS_DELETE, PERMISSION_OPERATIONS_READ, PERMISSION_OPERATIONS_WRITE
 from app.core.request_state import set_state_value
@@ -74,6 +78,15 @@ async def new_sale_page(request: Request):
     return RedirectResponse("/operations/new?mode=vente", status_code=303)
 
 
+def _submitted_sale(form: FormData) -> dict:
+    fields = ("client_id", "sale_type", "sale_date", "notes", "print_after", "allow_overlimit")
+    submitted = {field: str(form.get(field, "")) for field in fields}
+    columns = ("item_key", "quantity", "unit", "unit_price", "custom_item_name")
+    values = [form.getlist(field + "[]") or form.getlist(field) for field in columns]
+    lines = [dict(zip(columns, map(str, row))) for row in zip_longest(*values, fillvalue="")]
+    return {**submitted, "mode": "vente", "lines": lines}
+
+
 @router.post("/operations/sales/new", name="new_sale")
 @router.post("/sales/new", name="compat_new_sale_submit")
 async def new_sale_submit(request: Request, db: AsyncSession = Depends(get_async_session)):
@@ -92,14 +105,17 @@ async def new_sale_submit(request: Request, db: AsyncSession = Depends(get_async
         if wants_print_after_submit():
             return RedirectResponse(f"/print/{created['print_doc_type']}/{created['print_item_id']}", status_code=303)
         return RedirectResponse(SALES_FILTER_URL, status_code=303)
+    except (ValidationError, SaleValidationError) as exc:
+        from app.modules.accounting.web import new_operation_context
+
+        await rollback_request(db)
+        context = await new_operation_context(db, "vente")
+        context["submitted"] = _submitted_sale(form)
+        context["errors"] = {"form": get_friendly_error_message(exc)}
+        return templates.TemplateResponse("operation_new.html", template_context(request, **context), status_code=422)
     except Exception as exc:
         await rollback_request(db)
-        errors = (
-            [err["msg"] for err in exc.errors()]
-            if isinstance(exc, ValidationError)
-            else [get_friendly_error_message(exc)]
-        )
-        flash(request, f"Erreur : {', '.join(errors)}", "danger")
+        flash(request, f"Erreur : {get_friendly_error_message(exc)}", "danger")
         return RedirectResponse(NEW_SALE_URL, status_code=303)
 
 
