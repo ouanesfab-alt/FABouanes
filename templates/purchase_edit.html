@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% import 'partials/macros.html' as macros %}
 {% block content %}
+{% set errors = errors|default({}) %}
 
 <div class="entity-form-page">
   <div class="page-hero mb-0">
@@ -15,6 +16,11 @@
     <div class="card entity-form-card purchase-edit-card">
       <form method="post" class="entity-form-grid" id="purchaseDocumentEditForm">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% if errors %}
+        <div class="span-12 alert alert-danger mb-0" id="purchaseErrors" role="alert" tabindex="-1" autofocus>
+          {% for message in errors.values() %}<div>{{ message }}</div>{% endfor %}
+        </div>
+        {% endif %}
         <div class="span-6">
           <label for="supplier_id" class="form-label">Fournisseur</label>
           {{ macros.render_supplier_select(suppliers, selected_id=purchase_document.supplier_id, placeholder='Sans fournisseur') }}
@@ -292,11 +298,15 @@ import { lineTotalCents } from '/static/js/modules/forms.js';
     if(prefill){
       let targetValue = '';
       if (prefill.finished_product_id) {
-        targetValue = 'finished:' + prefill.finished_product_id;
+        const fp = String(prefill.finished_product_id);
+        targetValue = fp.includes(':') ? fp : 'finished:' + fp;
       } else if (prefill.raw_material_id) {
-        targetValue = 'raw:' + prefill.raw_material_id;
+        const rm = String(prefill.raw_material_id);
+        targetValue = rm.includes(':') ? rm : 'raw:' + rm;
       }
-      materialSelect.value = targetValue || materialSelect.value;
+      if (targetValue && [...materialSelect.options].some(o => o.value === targetValue)) {
+        materialSelect.value = targetValue;
+      }
       qtyInput.value = prefill.quantity ?? '';
       
       // Ensure target val is created in unitSelect options if not present
@@ -334,6 +344,10 @@ import { lineTotalCents } from '/static/js/modules/forms.js';
     initialLines.forEach((line) => addLine(line));
   } else {
     addLine();
+  }
+  const errBox = document.getElementById('purchaseErrors');
+  if (errBox) {
+    requestAnimationFrame(() => errBox.focus());
   }
 })();
 </script>

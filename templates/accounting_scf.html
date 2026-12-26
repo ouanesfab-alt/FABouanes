@@ -187,6 +187,10 @@
                 <span class="fw-bold font-monospace">{{ "%.2f"|format(bilan.actif.creances_clients) }} DA</span>
               </div>
               <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                <span class="text-muted"><i class="bi bi-truck me-2"></i>Avances Fournisseurs [Compte 401 débiteur]</span>
+                <span class="fw-bold font-monospace">{{ "%.2f"|format(bilan.actif.avances_fournisseurs|default(0, true)) }} DA</span>
+              </div>
+              <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
                 <span class="text-muted"><i class="bi bi-cash-coin me-2"></i>Trésorerie / Caisse [Compte 530]</span>
                 <span class="fw-bold font-monospace">{{ "%.2f"|format(bilan.actif.tresorerie_caisse) }} DA</span>
               </div>
@@ -213,6 +217,14 @@
               <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
                 <span class="text-muted"><i class="bi bi-truck me-2"></i>Dettes Fournisseurs [Compte 401]</span>
                 <span class="fw-bold font-monospace">{{ "%.2f"|format(bilan.passif.dettes_fournisseurs) }} DA</span>
+              </div>
+              <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                <span class="text-muted"><i class="bi bi-people me-2"></i>Avances Clients [Compte 411 créditeur]</span>
+                <span class="fw-bold font-monospace">{{ "%.2f"|format(bilan.passif.avances_clients|default(0, true)) }} DA</span>
+              </div>
+              <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                <span class="text-muted"><i class="bi bi-cash-stack me-2"></i>Découvert Caisse [Compte 530 créditeur]</span>
+                <span class="fw-bold font-monospace">{{ "%.2f"|format(bilan.passif.decouvert_caisse|default(0, true)) }} DA</span>
               </div>
               <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
                 <span class="text-muted"><i class="bi bi-trophy me-2"></i>Résultat Net de l'Exercice</span>

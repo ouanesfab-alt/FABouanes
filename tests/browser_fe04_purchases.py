@@ -229,3 +229,71 @@ def test_fe04_purchases_mobile_and_rounding(erp_credentials, purchase_fixtures, 
     print("\nFE04_RESULT::" + json.dumps(report, ensure_ascii=False))
     assert not report["errors"]["pageerrors"]
     assert not report["errors"]["ref_api_requests"]
+
+
+def test_fe04_c_edit_purchase_422_preserves_lines_and_recovers(erp_credentials, purchase_fixtures, local_server):
+    rm_key = purchase_fixtures["rm_key"]
+    rm_id = purchase_fixtures["rm_id"]
+    supplier_id = str(purchase_fixtures["supplier_id"])
+    edit_url = f"/operations/purchases/document/{purchase_fixtures['doc_id']}/edit"
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 360, "height": 800}, service_workers="block")
+        page.set_default_timeout(10000)
+        pageerrors = []
+        ref_api_requests = []
+        page.on("pageerror", lambda e: pageerrors.append(str(e)))
+        page.on(
+            "request",
+            lambda req: ref_api_requests.append(f"{req.method} {req.url}")
+            if any(x in req.url for x in ("/api/v1/clients", "/api/v1/sellable-items", "/api/v1/suppliers", "/api/v1/raw-materials"))
+            else None,
+        )
+        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(local_server + "/") else route.abort())
+        _login(page, local_server, erp_credentials)
+
+        page.goto(local_server + edit_url, wait_until="load")
+        page.locator("#supplier_id").select_option(supplier_id)
+        page.locator("#purchaseNotes").fill("FE04-C conservation test")
+
+        er0 = page.locator("#purchaseLines .doc-line-card").nth(0)
+        er1 = page.locator("#purchaseLines .doc-line-card").nth(1)
+        _select_raw_material(er0, rm_key, rm_id)
+        _select_raw_material(er1, rm_key, rm_id)
+        er0.locator(".purchase-qty").fill("-1")
+        er0.locator(".purchase-price").fill("10,00")
+        er1.locator(".purchase-qty").fill("2,50")
+        er1.locator(".purchase-price").fill("12,00")
+
+        with page.expect_response(lambda r: r.request.method == "POST" and edit_url in r.url) as rep:
+            page.locator("#purchaseDocumentEditForm button:not([type=button])").click()
+        assert rep.value.status == 422, f"FE-04-C requires 422 on invalid purchase edit (got {rep.value.status})"
+        page.wait_for_load_state("domcontentloaded")
+
+        err_box = page.locator("#purchaseErrors")
+        assert err_box.is_visible()
+        assert err_box.get_attribute("role") == "alert"
+        page.wait_for_function("() => document.activeElement && document.activeElement.id === 'purchaseErrors'")
+
+        assert page.locator("#supplier_id").input_value() == supplier_id
+        assert page.locator("#purchaseNotes").input_value() == "FE04-C conservation test"
+        assert page.locator("#purchaseLines .doc-line-card").count() == 2
+        pr0 = page.locator("#purchaseLines .doc-line-card").nth(0)
+        pr1 = page.locator("#purchaseLines .doc-line-card").nth(1)
+        assert pr0.locator(".purchase-qty").input_value() == "-1"
+        assert pr1.locator(".purchase-qty").input_value() == "2,50"
+        assert pr0.locator(".purchase-material").input_value() in (rm_key, str(rm_id))
+        assert pr1.locator(".purchase-material").input_value() in (rm_key, str(rm_id))
+
+        # Correct invalid quantity and resubmit -> 303 redirect
+        pr0.locator(".purchase-qty").fill("2")
+        with page.expect_response(lambda r: r.request.method == "POST" and edit_url in r.url) as ok_rep:
+            page.locator("#purchaseDocumentEditForm button:not([type=button])").click()
+        assert ok_rep.value.status == 303
+        page.wait_for_url("**/operations?type=purchase", wait_until="domcontentloaded")
+
+        browser.close()
+
+    assert not pageerrors
+    assert not ref_api_requests
