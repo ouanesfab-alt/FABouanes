@@ -3835,6 +3835,7 @@ input[type="number"] {
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.02em;
+  white-space: nowrap;
   background: rgba(37, 99, 235, 0.1);
   color: #2563eb;
   border: 1px solid rgba(37, 99, 235, 0.2);
@@ -7969,4 +7970,82 @@ body:not(.print-route) .nav-drawer {
 [data-theme="dark"] .form-total-bar strong,
 [data-theme="windows-dark"] .form-total-bar strong {
   color: #93c5fd;
+}
+
+/* Integrated window controls for frameless Windows PyWebView desktop mode */
+.desktop-win-controls {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--vf-border-outer, rgba(15, 23, 42, 0.12));
+  flex-shrink: 0;
+}
+
+html.is-desktop-frameless .desktop-win-controls {
+  display: inline-flex;
+}
+
+.desktop-win-controls.is-floating {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 10020;
+  margin-left: 0;
+  padding: 4px;
+  border-left: 0;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+html[data-theme="light"] .desktop-win-controls.is-floating,
+html[data-theme="windows"] .desktop-win-controls.is-floating {
+  background: rgba(255, 255, 255, 0.65);
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+.win-ctrl-btn {
+  width: 30px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted, #64748b);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.win-ctrl-btn:hover {
+  background: rgba(100, 116, 139, 0.18);
+  color: var(--text, #0f172a);
+}
+
+[data-theme="dark"] .win-ctrl-btn,
+[data-theme="windows-dark"] .win-ctrl-btn {
+  color: rgba(241, 245, 249, 0.72);
+}
+
+[data-theme="dark"] .win-ctrl-btn:hover,
+[data-theme="windows-dark"] .win-ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.win-ctrl-btn.win-ctrl-close:hover {
+  background: #e81123;
+  color: #ffffff;
+}
+
+@media (max-width: 767px) {
+  .desktop-win-controls:not(.is-floating) {
+    display: none !important;
+  }
 }

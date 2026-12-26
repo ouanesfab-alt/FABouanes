@@ -2,13 +2,19 @@
 setlocal EnableExtensions
 title FABOuanes ERP - Application Desktop Windows
 cd /d "%~dp0"
-color 0B
-
-echo FABOuanes - Demarrage...
 
 set "PY_CMD=python"
+set "PY_EXE="
 py -3 --version >nul 2>&1
 if not errorlevel 1 set "PY_CMD=py -3"
+
+for /f "delims=" %%I in ('%PY_CMD% -c "import sys; print(sys.executable)" 2^>nul') do set "PY_EXE=%%I"
+set "PYW_EXE="
+if defined PY_EXE (
+    for %%D in ("%PY_EXE%") do (
+        if exist "%%~dpDpythonw.exe" set "PYW_EXE=%%~dpDpythonw.exe"
+    )
+)
 
 rem Auto-generation du fichier .env si absent et absent dans LocalAppData
 if not exist ".env" if not exist "%LOCALAPPDATA%\FABOuanes\.env" (
@@ -28,7 +34,25 @@ if not exist ".env" if not exist "%LOCALAPPDATA%\FABOuanes\.env" (
     )
 )
 
-rem Lancement en mode Fenetre Desktop Windows
+rem Conserver la console uniquement en mode serveur / diagnostic
+set "KEEP_CONSOLE=0"
+for %%A in (%*) do (
+    if /i "%%~A"=="--server" set "KEEP_CONSOLE=1"
+    if /i "%%~A"=="--server-only" set "KEEP_CONSOLE=1"
+    if /i "%%~A"=="--network-server" set "KEEP_CONSOLE=1"
+    if /i "%%~A"=="--bootstrap-only" set "KEEP_CONSOLE=1"
+    if /i "%%~A"=="--console" set "KEEP_CONSOLE=1"
+    if /i "%%~A"=="--debug" set "KEEP_CONSOLE=1"
+)
+
+if "%KEEP_CONSOLE%"=="0" if defined PYW_EXE (
+    start "" "%PYW_EXE%" launcher.py %*
+    exit /b 0
+)
+
+rem Lancement console (mode serveur / diagnostic / fallback si pythonw absent)
+color 0B
+echo FABOuanes - Demarrage...
 %PY_CMD% launcher.py %*
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" (

@@ -684,6 +684,64 @@
       }
     }, 10000); // vérification toutes les 10 secondes
   })();
+
+  // Frameless Windows PyWebView controls (minimize / maximize / close / drag)
+  (function initDesktopWindowControls() {
+    let bound = false;
+
+    function syncMaxIcon() {
+      const api = window.pywebview && window.pywebview.api;
+      if (!api || typeof api.is_maximized !== 'function') return;
+      Promise.resolve(api.is_maximized()).then((isMax) => {
+        document.querySelectorAll('.js-win-max i').forEach((icon) => {
+          icon.className = isMax ? 'bi bi-copy' : 'bi bi-square';
+        });
+      }).catch(() => {});
+    }
+
+    function activate() {
+      if (!window.pywebview || !window.pywebview.api) return;
+      document.documentElement.classList.add('is-desktop-frameless');
+      syncMaxIcon();
+      if (bound) return;
+      bound = true;
+
+      document.addEventListener('click', (e) => {
+        const api = window.pywebview && window.pywebview.api;
+        if (!api) return;
+        if (e.target.closest('.js-win-min')) {
+          e.preventDefault();
+          api.minimize && api.minimize();
+        } else if (e.target.closest('.js-win-max')) {
+          e.preventDefault();
+          api.toggle_maximize && Promise.resolve(api.toggle_maximize()).then(syncMaxIcon).catch(() => {});
+        } else if (e.target.closest('.js-win-close')) {
+          e.preventDefault();
+          api.close_window && api.close_window();
+        }
+      });
+
+      const isInteractive = (el) => el.closest('a, button, input, select, textarea, .dropdown-menu, #navClock, .nav-btn, .nav-link-menu, .network-pill, .desktop-win-controls');
+      document.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || !e.target.closest('#appNavbar') || isInteractive(e.target)) return;
+        const api = window.pywebview && window.pywebview.api;
+        if (api && typeof api.start_drag === 'function') {
+          api.start_drag();
+        }
+      });
+      document.addEventListener('dblclick', (e) => {
+        if (!e.target.closest('#appNavbar') || isInteractive(e.target)) return;
+        const api = window.pywebview && window.pywebview.api;
+        if (api && typeof api.toggle_maximize === 'function') {
+          Promise.resolve(api.toggle_maximize()).then(syncMaxIcon).catch(() => {});
+        }
+      });
+      window.addEventListener('resize', syncMaxIcon);
+    }
+
+    activate();
+    window.addEventListener('pywebviewready', activate);
+  })();
 </script>
 
 <!-- Éléments masqués pour compatibilité avec les tests et scripts génériques -->
