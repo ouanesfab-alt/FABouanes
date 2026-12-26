@@ -8,6 +8,7 @@ import {spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 
 // Mock Browser Window and DOM Environment
 globalThis.window = globalThis;
@@ -206,8 +207,8 @@ async function loadForms(context) {
     const previous = window.addEventListener;
     window.addEventListener = document.addEventListener;
     context.after(() => { window.addEventListener = previous; });
-    const source = fs.readFileSync('static/js/modules/forms.js');
-    const forms = await import('data:text/javascript;base64,' + source.toString('base64') + '#' + context.name);
+    const formsUrl = pathToFileURL(path.resolve('static/js/modules/forms.js')).href;
+    const forms = await import(`${formsUrl}?t=${encodeURIComponent(context.name)}`);
     return {forms, listeners};
 }
 
