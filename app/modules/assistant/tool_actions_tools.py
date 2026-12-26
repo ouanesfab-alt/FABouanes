@@ -56,23 +56,23 @@ async def handle_tools(
         return {"success": delete_user_note(note_id)}
 
     elif func_name == "remember":
-        from app.modules.assistant.memory import remember as mem_remember
+        from app.modules.assistant.memory import async_remember as mem_remember
 
         content = func_args.get("content", "").strip()
         category = func_args.get("category", "general").strip()
-        return mem_remember(content, category=category, source="user_explicit")
+        return await mem_remember(content, category=category, source="user_explicit")
 
     elif func_name == "recall":
-        from app.modules.assistant.memory import recall as mem_recall
+        from app.modules.assistant.memory import async_recall as mem_recall
 
         query = func_args.get("query", "").strip()
-        return mem_recall(query, limit=10)
+        return await mem_recall(query, limit=10)
 
     elif func_name == "forget":
-        from app.modules.assistant.memory import forget as mem_forget
+        from app.modules.assistant.memory import async_forget as mem_forget
 
         memory_id = func_args.get("memory_id", 0)
-        return mem_forget(int(memory_id))
+        return await mem_forget(int(memory_id))
 
     elif func_name == "list_bon_space_documents":
         from app.modules.reports.bon_space_service import list_bon_space_documents

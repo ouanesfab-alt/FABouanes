@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+from contextlib import aclosing
 import io
 import logging
 import re
@@ -11,11 +12,12 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.async_db import get_async_session
+from app.core.audit import _csv_safe
 from app.infra.perf_cache import async_cached_result
 from app.core.rate_limit import limiter
 from app.core.runtime_paths import paths
@@ -42,139 +44,94 @@ def get_reports_service(db: AsyncSession = Depends(get_async_session)) -> Report
     return ReportsService(db)
 
 
+async def _report_context(request: Request, service: ReportsService) -> dict:
+    start = request.query_params.get("date_from", "").strip()
+    end = request.query_params.get("date_to", "").strip()
+    try:
+        for value in (start, end):
+            if value and date.fromisoformat(value).isoformat() != value:
+                raise ValueError
+    except ValueError as exc:
+        raise HTTPException(422, "Date de rapport invalide. Format attendu : AAAA-MM-JJ.") from exc
+    if start and end and start > end:
+        raise HTTPException(422, "La date de début doit précéder ou égaler la date de fin.")
+
+    async def load():
+        dto = await service.build_reports_context(start or None, end or None)
+        return dto.model_dump()
+
+    return await async_cached_result(("dashboard", "reports", start, end), load, ttl_seconds=300.0)
+
+
+def _report_rows(context: dict):
+    summary = context["summary"]
+    yield ["=== RÉSUMÉ GLOBAL ==="]
+    yield ["Indicateur", "Valeur"]
+    yield ["Total Ventes", summary["total_sales"]]
+    yield ["Profit Brut", summary["total_profit"]]
+    yield ["Total Dépenses", context["expenses_total"]]
+    yield ["Bénéfice Net", context["net_profit"]]
+    yield ["Total Achats", summary["total_purchases"]]
+    yield ["Total Versements", summary["total_payments"]]
+    yield []
+    yield ["=== BALANCES CLIENTS / RETARDS ==="]
+    yield ["Client", "Total Dû", "Plafond Dépassé", "< 30j", "30-90j", "> 90j", "Délai moy. (j)"]
+    for debt in context.get("client_debts", []):
+        yield [
+            _csv_safe(debt["name"]), debt["debt"], "Oui" if debt.get("limit_exceeded") else "Non",
+            debt.get("under_30", 0), debt.get("days_30_to_90", 0), debt.get("over_90", 0),
+            debt["avg_delay"] if debt.get("avg_delay") is not None else "-",
+        ]
+    yield []
+    yield ["=== TOP PRODUITS ==="]
+    yield ["Produit", "CA", "Profit", "Quantité"]
+    for product in context["top_products"]:
+        yield [_csv_safe(product["name"]), product["revenue"], product["profit"], product["qty"]]
+    yield []
+    yield ["=== TOP CLIENTS ==="]
+    yield ["Client", "CA", "Profit", "Nombre"]
+    for client in context["top_clients"]:
+        yield [_csv_safe(client["name"]), client["revenue"], client["profit"], client["count"]]
+
+
+def _csv_report(context: dict, filename: str) -> Response:
+    output = io.StringIO()
+    csv.writer(output, delimiter=";").writerows(_report_rows(context))
+    return Response(
+        output.getvalue().encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.get("/reports", name="reports_dashboard")
 @limiter.limit("20/minute")
 async def reports_page(request: Request, reports_service: ReportsService = Depends(get_reports_service)):
     denied = require_permission(request, "reports.read")
     if denied:
         return denied
-    date_from = request.query_params.get("date_from", "")
-    date_to = request.query_params.get("date_to", "")
-
-    async def _load_context():
-        dto = await reports_service.build_reports_context(date_from or None, date_to or None)
-        return dto.model_dump()
-
-    ctx = await async_cached_result(
-        ("dashboard", "reports", date_from or "", date_to or ""),
-        _load_context,
-        ttl_seconds=300.0,
-    )
-
+    ctx = await _report_context(request, reports_service)
     fmt = request.query_params.get("format", "").lower()
     if fmt == "csv":
-        output = io.StringIO()
-        writer = csv.writer(output, delimiter=";")
-        writer.writerow(["=== RÉSUMÉ GLOBAL ==="])
-        writer.writerow(["Indicateur", "Valeur"])
-        writer.writerow(["Total Ventes", ctx["summary"]["total_sales"]])
-        writer.writerow(["Profit Brut", ctx["summary"]["total_profit"]])
-        writer.writerow(["Total Dépenses", ctx["expenses_total"]])
-        writer.writerow(["Bénéfice Net", ctx["net_profit"]])
-        writer.writerow(["Total Achats", ctx["summary"]["total_purchases"]])
-        writer.writerow(["Total Versements", ctx["summary"]["total_payments"]])
-        writer.writerow([])
-
-        writer.writerow(["=== BALANCES CLIENTS / RETARDS ==="])
-        writer.writerow(["Client", "Total Dû", "Plafond Dépassé", "< 30j", "30-90j", "> 90j", "Délai moy. (j)"])
-        for c in ctx.get("client_debts", []):
-            writer.writerow(
-                [
-                    c["name"],
-                    c["debt"],
-                    "Oui" if c.get("limit_exceeded") else "Non",
-                    c.get("under_30", 0),
-                    c.get("days_30_to_90", 0),
-                    c.get("over_90", 0),
-                    c.get("avg_delay") if c.get("avg_delay") is not None else "-",
-                ]
-            )
-        writer.writerow([])
-
-        writer.writerow(["=== TOP PRODUITS ==="])
-        writer.writerow(["Produit", "CA", "Profit", "Quantité"])
-        for p in ctx["top_products"]:
-            writer.writerow([p["name"], p["revenue"], p["profit"], p["qty"]])
-        writer.writerow([])
-
-        writer.writerow(["=== TOP CLIENTS ==="])
-        writer.writerow(["Client", "CA", "Profit", "Nombre"])
-        for c in ctx["top_clients"]:
-            writer.writerow([c["name"], c["revenue"], c["profit"], c["count"]])
-
-        output.seek(0)
-        filename = f"report_{date.today().isoformat()}.csv"
-        return StreamingResponse(
-            iter(["\ufeff" + output.getvalue()]),
-            media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-        )
-
-    elif fmt == "xlsx":
+        return _csv_report(ctx, f"report_{date.today().isoformat()}.csv")
+    if fmt == "xlsx":
         import openpyxl
         from openpyxl.styles import Font
 
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = "Rapport"
-
-        ws.append(["RAPPORT DÉCISIONNEL FABOUANES"])
-        ws.append([])
-
-        ws.append(["=== RÉSUMÉ GLOBAL ==="])
-        ws.append(["Indicateur", "Valeur"])
-        ws.append(["Total Ventes", ctx["summary"]["total_sales"]])
-        ws.append(["Profit Brut", ctx["summary"]["total_profit"]])
-        ws.append(["Total Dépenses", ctx["expenses_total"]])
-        ws.append(["Bénéfice Net", ctx["net_profit"]])
-        ws.append(["Total Achats", ctx["summary"]["total_purchases"]])
-        ws.append(["Total Versements", ctx["summary"]["total_payments"]])
-        ws.append([])
-
-        ws.append(["=== BALANCES CLIENTS / RETARDS ==="])
-        ws.append(["Client", "Total Dû", "Plafond Dépassé", "< 30j", "30-90j", "> 90j", "Délai moy. (j)"])
-        for c in ctx.get("client_debts", []):
-            ws.append(
-                [
-                    c["name"],
-                    c["debt"],
-                    "Oui" if c.get("limit_exceeded") else "Non",
-                    c.get("under_30", 0),
-                    c.get("days_30_to_90", 0),
-                    c.get("over_90", 0),
-                    c.get("avg_delay") if c.get("avg_delay") is not None else "-",
-                ]
-            )
-        ws.append([])
-
-        ws.append(["=== TOP PRODUITS ==="])
-        ws.append(["Produit", "CA", "Profit", "Quantité"])
-        for p in ctx["top_products"]:
-            ws.append([p["name"], p["revenue"], p["profit"], p["qty"]])
-        ws.append([])
-
-        ws.append(["=== TOP CLIENTS ==="])
-        ws.append(["Client", "CA", "Profit", "Nombre"])
-        for c in ctx["top_clients"]:
-            ws.append([c["name"], c["revenue"], c["profit"], c["count"]])
-
         ws.freeze_panes = "A4"
-
         bold_font = Font(bold=True)
-        # Bold on major headings/sections
-        sections = [
-            1,
-            3,
-            12,
-            12 + len(ctx.get("client_debts", [])) + 2,
-            12 + len(ctx.get("client_debts", [])) + 2 + len(ctx["top_products"]) + 2,
-        ]
-        for idx in sections:
-            try:
-                for cell in ws[idx]:
-                    cell.font = bold_font
-            except Exception as exc:
-                logger.debug("Skipped Excel section header styling for row %s: %s", idx, exc)
+        ws.append(["RAPPORT DÉCISIONNEL FABOUANES"])
+        ws["A1"].font = bold_font
+        ws.append([])
+        for values in _report_rows(ctx):
+            ws.append(values)
+            if len(values) == 1:
+                heading = ws.cell(row=ws.max_row, column=1)
+                heading.data_type = "s"
+                heading.font = bold_font
 
         for col in ws.columns:
             max_len = max(len(str(cell.value or "")) for cell in col)
@@ -207,55 +164,8 @@ async def export_csv(request: Request, reports_service: ReportsService = Depends
     denied = require_permission(request, "reports.read")
     if denied:
         return denied
-    date_from = request.query_params.get("date_from", "")
-    date_to = request.query_params.get("date_to", "")
-
-    async def _load_context():
-        dto = await reports_service.build_reports_context(date_from or None, date_to or None)
-        return dto.model_dump()
-
-    ctx = await async_cached_result(
-        ("dashboard", "reports", date_from or "", date_to or ""),
-        _load_context,
-        ttl_seconds=300.0,
-    )
-
-    output = io.StringIO()
-    writer = csv.writer(output, delimiter=";")
-
-    # Résumé
-    writer.writerow(["=== RÉSUMÉ GLOBAL ==="])
-    writer.writerow(["Indicateur", "Valeur"])
-    writer.writerow(["Total Ventes", ctx["summary"]["total_sales"]])
-    writer.writerow(["Profit Brut", ctx["summary"]["total_profit"]])
-    writer.writerow(["Total Dépenses", ctx["expenses_total"]])
-    writer.writerow(["Bénéfice Net", ctx["net_profit"]])
-    writer.writerow(["Total Achats", ctx["summary"]["total_purchases"]])
-    writer.writerow(["Total Versements", ctx["summary"]["total_payments"]])
-    writer.writerow([])
-
-    from app.core.audit import _csv_safe
-
-    # Top produits
-    writer.writerow(["=== TOP PRODUITS ==="])
-    writer.writerow(["Produit", "CA", "Profit", "Quantité"])
-    for p in ctx["top_products"]:
-        writer.writerow([_csv_safe(p["name"]), p["revenue"], p["profit"], p["qty"]])
-    writer.writerow([])
-
-    # Top clients
-    writer.writerow(["=== TOP CLIENTS ==="])
-    writer.writerow(["Client", "CA", "Profit", "Nombre"])
-    for c in ctx["top_clients"]:
-        writer.writerow([_csv_safe(c["name"]), c["revenue"], c["profit"], c["count"]])
-
-    output.seek(0)
-    bom = "\ufeff"
-    return StreamingResponse(
-        iter([(bom + output.getvalue()).encode("utf-8")]),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": "attachment; filename=rapport_fabouanes.csv"},
-    )
+    context = await _report_context(request, reports_service)
+    return _csv_report(context, "rapport_fabouanes.csv")
 
 
 @router.get("/reports/livre-journal/export", name="reports_export_livre_journal")
@@ -273,20 +183,20 @@ async def export_livre_journal(
     writer = csv.writer(output, delimiter=";")
     writer.writerow(["Date", "Type / Ref", "Libellé / Partenaire", "Débit (DA)", "Crédit (DA)"])
 
-    entries = await service.get_livre_journal_entries()
+    async def csv_chunks():
+        yield output.getvalue().encode("utf-8-sig")
+        async with aclosing(service.stream_livre_journal()) as batches:
+            async for rows in batches:
+                output.seek(0)
+                output.truncate()
+                for row in rows:
+                    debit = Decimal(str(row["debit"] or 0))
+                    credit = Decimal(str(row["credit"] or 0))
+                    writer.writerow([row["tx_date"], row["tx_ref"], row["label"], f"{debit:.2f}", f"{credit:.2f}"])
+                yield output.getvalue().encode("utf-8")
 
-    for row in entries:
-        tx_date = str(row.get("tx_date", "") or "")
-        tx_ref = str(row.get("tx_ref", "") or "")
-        label = str(row.get("label", "") or "")
-        debit_val = Decimal(str(row.get("debit") or 0))
-        credit_val = Decimal(str(row.get("credit") or 0))
-        writer.writerow([tx_date, tx_ref, label, f"{debit_val:.2f}", f"{credit_val:.2f}"])
-
-    output.seek(0)
-    bom = "\ufeff"
     return StreamingResponse(
-        iter([(bom + output.getvalue()).encode("utf-8")]),
+        csv_chunks(),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename=livre_journal_{date.today().isoformat()}.csv"},
     )

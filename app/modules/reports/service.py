@@ -318,9 +318,8 @@ class ReportsService:
             date_to=date_to,
         )
 
-    async def get_livre_journal_entries(self, limit: int = 5000) -> list[dict[str, Any]]:
-        """Délègue la récupération des écritures du Livre Journal au repository."""
-        return await self.repository.get_livre_journal_entries(limit=limit)
+    def stream_livre_journal(self):
+        return self.repository.stream_livre_journal()
 
     async def get_marge_brute_data(self) -> list[dict[str, Any]]:
         """Délègue la récupération des données de marge brute au repository."""

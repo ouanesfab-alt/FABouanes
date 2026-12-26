@@ -1,93 +1,69 @@
-# -*- coding: utf-8 -*-
-from __future__ import annotations
+import pytest
+import pytest_asyncio
+from sqlalchemy import text
 
-import unittest
-from unittest.mock import patch
-from app.modules.assistant.briefing import generate_briefing
+from app.core.async_db import get_async_sessionmaker
+from app.modules.assistant.briefing import generate_briefing_async
 
 
-class TestAssistantBriefing(unittest.TestCase):
-    @patch("app.modules.assistant.briefing.db_manager")
-    def test_generate_briefing_success(self, mock_db):
-        # 1. Mock stock alerts
-        mock_db.query_db.side_effect = [
-            # Stock alerts return value
-            [
-                {"name": "Produit A", "stock_qty": 5, "alert_threshold": 10, "default_unit": "kg", "type": "Produit fini"},
-                {"name": "Matiere B", "stock_qty": 0, "alert_threshold": 20, "unit": "litres", "type": "Matière première"}
-            ],
-            # Yesterday summary return value
-            [
-                {"ventes_hier": 15000, "achats_hier": 5000, "versements_hier": 12000, "depenses_hier": 2000}
-            ],
-            # Month summary return value
-            [
-                {"ca_mois": 450000, "benefice_mois": 95000}
-            ],
-            # Debtors return value
-            [
-                {"name": "Client A", "current_balance": 18000},
-                {"name": "Client B", "current_balance": 9000}
-            ]
-        ]
+pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
-        result = generate_briefing()
 
-        assert result["has_briefing"] is True
-        assert result["sections_count"] == 4
-        assert result["alert_count"] == 2  # Produit A and Matiere B have high priority priority
-        assert "☀️ **Bonjour ! Voici votre résumé :**" in result["markdown"]
-        assert "⚠️ Alertes de Stock" in result["markdown"]
-        assert "📋 Bilan d'hier" in result["markdown"]
-        assert "📈 Ce mois-ci" in result["markdown"]
-        assert "💳 Principaux débiteurs" in result["markdown"]
+@pytest_asyncio.fixture
+async def ledger():
+    async with get_async_sessionmaker()() as session:
+        for relation in (
+            "sales", "raw_sales", "purchases", "payments", "expenses",
+            "clients_with_stats", "finished_products", "raw_materials",
+        ):
+            await session.execute(text(
+                f"CREATE TEMP TABLE {relation} ON COMMIT DROP AS SELECT * FROM public.{relation} WITH NO DATA"
+            ))
+        yield session
 
-    @patch("app.modules.assistant.briefing.db_manager")
-    def test_generate_briefing_empty(self, mock_db):
-        # All queries return empty lists
-        mock_db.query_db.return_value = []
 
-        result = generate_briefing()
+async def test_empty_ledger_has_no_briefing(ledger):
+    assert await generate_briefing_async(ledger) == {"has_briefing": False, "markdown": ""}
 
-        assert result["has_briefing"] is False
-        assert result["markdown"] == ""
 
-    @patch("app.modules.assistant.briefing.db_manager")
-    def test_generate_briefing_queries_exceptions(self, mock_db):
-        # All queries raise exceptions
-        mock_db.query_db.side_effect = Exception("DB Connection Error")
+async def test_real_briefing_groups_inventory_yesterday_month_and_top_debtors(ledger):
+    statements = [
+        "INSERT INTO finished_products(name,stock_qty,alert_threshold,default_unit) VALUES ('Pain',0,2,'kg')",
+        "INSERT INTO raw_materials(name,stock_qty,alert_threshold,unit) VALUES ('Farine',2,2,'kg'),('Sucre',3,2,'kg')",
+        "INSERT INTO sales(sale_date,total,profit_amount) VALUES (current_date,100,30),(current_date-1,12.25,4)",
+        "INSERT INTO raw_sales(sale_date,total,profit_amount) VALUES (current_date-1,7.50,3)",
+        "INSERT INTO purchases(purchase_date,total) VALUES (current_date-1,8.75)",
+        "INSERT INTO payments(payment_date,amount) VALUES (current_date-1,5.25)",
+        "INSERT INTO expenses(date,amount) VALUES (current_date-1,2.50)",
+        "INSERT INTO clients_with_stats(name,current_balance) VALUES ('Alpha',80),('Beta',40),('Gamma',5),('Delta',1)",
+    ]
+    for statement in statements:
+        await ledger.execute(text(statement))
+    result = await generate_briefing_async(ledger)
+    assert result["has_briefing"] and result["sections_count"] == 4 and result["alert_count"] == 2
+    report = result["markdown"]
+    assert "Pain" in report and "Farine" in report and "Sucre" not in report
+    assert report.index("Alpha") < report.index("Beta") < report.index("Gamma")
+    assert "Delta" not in report
+    for amount in ("19,75 DA", "8,75 DA", "5,25 DA", "2,50 DA"):
+        assert amount in report
+    first = await ledger.scalar(text("SELECT extract(day FROM current_date) = 1"))
+    assert ("100,00 DA" if first else "119,75 DA") in report
+    assert ("30,00 DA" if first else "34,50 DA") in report
 
-        result = generate_briefing()
 
-        assert result["has_briefing"] is False
-        assert result["markdown"] == ""
+async def test_future_sales_do_not_inflate_current_month(ledger):
+    await ledger.execute(text("""
+        INSERT INTO sales(sale_date,total,profit_amount) VALUES (current_date,40,12),(current_date+1,60,30)
+    """))
+    result = await generate_briefing_async(ledger)
+    assert "40,00 DA" in result["markdown"]
+    assert "12,00 DA" in result["markdown"]
 
-    @patch("app.modules.assistant.briefing.db_manager")
-    def test_generate_briefing_non_dict_rows(self, mock_db):
-        # SQLite queries might return tuple-like rows that fail dict conversion, testing fallback logic
-        mock_db.query_db.side_effect = [
-            # Stock alerts as tuples
-            [
-                ("Produit C", 2, 5, "kg", "Produit fini")
-            ],
-            # Yesterday summary as tuple
-            [
-                (1000, 0, 0, 0)
-            ],
-            # Month summary as tuple
-            [
-                (10000, 2000)
-            ],
-            # Debtors as tuple
-            [
-                ("Debiteur C", 5000)
-            ]
-        ]
 
-        result = generate_briefing()
-
-        assert result["has_briefing"] is True
-        assert result["sections_count"] == 4
-        assert result["alert_count"] == 1
-        assert "Produit C" in result["markdown"]
-        assert "Debiteur C" in result["markdown"]
+async def test_failed_inventory_read_does_not_abort_remaining_sections(ledger):
+    await ledger.execute(text("ALTER TABLE pg_temp.raw_materials DROP COLUMN unit"))
+    await ledger.execute(text("INSERT INTO clients_with_stats(name,current_balance) VALUES ('Alpha',80)"))
+    result = await generate_briefing_async(ledger)
+    assert "Alpha" in result["markdown"]
+    assert await ledger.scalar(text("SELECT 1")) == 1

@@ -15,7 +15,7 @@ def get_last_user_query(messages: List[Dict[str, Any]]) -> str:
     """Extrait la dernière requête saisie par l'utilisateur."""
     for m in reversed(messages):
         if m.get("role") == "user":
-            parts = m.get("parts", [])
+            parts = m.get("parts")
             if isinstance(parts, list):
                 return " ".join(p.get("text", "") for p in parts if "text" in p)
             else:

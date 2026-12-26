@@ -16,8 +16,7 @@ def test_get_plan_comptable():
     assert "530" in codes
 
 
-@pytest.mark.asyncio
-async def test_get_balance_generale():
+def test_get_balance_generale_raw_fallback():
     def mock_query_db(sql: str, one: bool = True):
         if "supplier_payments" in sql:
             return {"total": 300.0}
@@ -42,7 +41,7 @@ async def test_get_balance_generale():
         return {"total": 0.0, "val": 0.0, "total_debt": 0.0}
 
     with patch("app.modules.accounting.scf_service.query_db", side_effect=mock_query_db):
-        balance = await SCFService.get_balance_generale()
+        balance = SCFService._get_balance_generale_raw()
         assert isinstance(balance, list)
         assert len(balance) == 9
 
@@ -81,36 +80,44 @@ async def test_get_tcr_and_bilan():
 
 
 @pytest.mark.asyncio
+@pytest.mark.integration
 async def test_get_balance_generale_orm():
-    from unittest.mock import AsyncMock, MagicMock
+    from datetime import date
+    from decimal import Decimal
+    from uuid import uuid4
 
-    mock_session = AsyncMock()
-    # Ordre des 11 requêtes de _get_balance_generale_orm:
-    # 1: Sales, 2: RawSales, 3: Purchases, 4: Payments, 5: CashSales, 6: CashRaw,
-    # 7: Expenses, 8: SupplierPayments, 9: Clients, 10: RawMats, 11: FinProds
-    values = [5000.0, 2000.0, 3000.0, 4000.0, 800.0, 200.0, 500.0, 300.0, 1500.0, 1000.0, 2500.0]
-    mock_results = []
-    for v in values:
-        m_res = MagicMock()
-        m_res.scalar.return_value = v
-        mock_results.append(m_res)
+    from app.core.async_db import get_async_sessionmaker
+    from app.core.models import Client, Expense, FinishedProduct, RawMaterial, Supplier, SupplierPayment
+    from app.modules.purchases.service import PurchaseService
+    from app.modules.sales.commands import SalesCommands
 
-    mock_session.execute.side_effect = mock_results
+    async def balances(session):
+        rows = await SCFService.get_balance_generale(db=session)
+        assert len(rows) == 9
+        return {row["code"]: row["debit"] - row["credit"] for row in rows}
 
-    balance = await SCFService.get_balance_generale(db=mock_session)
-    assert isinstance(balance, list)
-    assert len(balance) == 9
-
-    codes = {item["code"]: item for item in balance}
-    assert codes["700"]["credit"] == 5000.0
-    assert codes["707"]["credit"] == 2000.0
-    assert codes["600"]["debit"] == 3000.0
-    assert codes["629"]["debit"] == 500.0
-    assert codes["401"]["credit"] == 2700.0  # 3000 achats - 300 paiements fournisseurs
-    assert codes["530"]["debit"] == 4200.0  # (4000 + 800 + 200) - (500 + 300)
-    assert codes["411"]["debit"] == 1500.0
-    assert codes["300"]["debit"] == 1000.0
-    assert codes["355"]["debit"] == 2500.0
+    async with get_async_sessionmaker()() as session:
+        before = await balances(session)
+        today = date.today()
+        customer = Client(name=uuid4().hex)
+        supplier = Supplier(name=uuid4().hex)
+        product = FinishedProduct(name=uuid4().hex, stock_qty=10, avg_cost=3)
+        material = RawMaterial(name=uuid4().hex)
+        session.add_all([customer, supplier, product, material])
+        await session.flush()
+        await PurchaseService(session).create_purchase_record(supplier.id, "raw", material.id, 10, "kg", 4, today, "")
+        sales = SalesCommands(session)
+        await sales.create_sale_record(customer.id, "finished", product.id, 2, "kg", 9, "credit", today, "", 5)
+        await sales.create_sale_record(None, "raw", material.id, 3, "kg", 8, "cash", today, "")
+        session.add(SupplierPayment(supplier_id=supplier.id, payment_date=today, amount=15))
+        session.add(Expense(date=today, amount=Decimal("3.55")))
+        await session.flush()
+        after = await balances(session)
+        assert {code: after[code] - before[code] for code in before} == {
+            "300": 7 * 4, "355": 8 * 3, "401": -(40 - 15), "411": 18 - 5,
+            "530": 5 + 24 - 15 - Decimal("3.55"), "600": 40, "629": Decimal("3.55"),
+            "700": -18, "707": -24,
+        }
 
 
 @pytest.mark.asyncio

@@ -157,7 +157,7 @@ def _to_decimal_optional(val: Any) -> Decimal | None:
         return None
 
 
-def parse_client_history_excel(file_path: str) -> dict:
+def parse_client_history_excel(file_path: str, *, original_filename: str | None = None) -> dict:
     """
     Parse un grand livre client au format Excel FABOuanes (robuste aux formules
     manquantes, Ancien Solde sans date, fautes de frappe de date et 3700 lignes vides).
@@ -189,7 +189,7 @@ def parse_client_history_excel(file_path: str) -> dict:
             header_row_idx = 3 if len(probe_rows) >= 4 else 2
 
         top_rows = [[_cell_str(v) for v in row] for row in probe_rows[:header_row_idx]]
-        client_name, phone = _extract_client_header_info(top_rows, file_path)
+        client_name, phone = _extract_client_header_info(top_rows, original_filename or file_path)
 
         raw_entries: list[dict[str, Any]] = []
         empty_streak = 0

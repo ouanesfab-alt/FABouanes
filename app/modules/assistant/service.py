@@ -950,29 +950,9 @@ async def run_assistant_agent_generator(
 
     # 2. Aiguillage adaptatif du modèle
     user_model = db_manager.get_setting("gemini_model", "gemini-3.1-flash-lite").strip()
-    if not user_model:
-        user_model = "gemini-3.1-flash-lite"
-
-    if user_model.lower() not in ("local", "ollama"):
-        # Respect the model chosen by the user in settings.
-        # Only auto-select if the user explicitly chose "auto" or the value is empty.
-        if user_model.lower() in ("auto", ""):
-            last_user_text = ""
-            for m in reversed(messages):
-                if m.get("role") == "user":
-                    parts = m.get("parts", [])
-                    if isinstance(parts, list):
-                        last_user_text = " ".join(p.get("text", "") for p in parts if "text" in p)
-                    else:
-                        last_user_text = m.get("content", "")
-                    break
-
-            complexity = classify_intent(last_user_text)
-            if complexity == "full":
-                user_model = "gemini-2.5-pro"
-            else:
-                user_model = "gemini-3.1-flash-lite"
-        # else: keep user_model as-is (user explicitly chose it)
+    if user_model.lower() in ("auto", ""):
+        complexity = classify_intent(_get_last_user_query(messages))
+        user_model = "gemini-2.5-pro" if complexity == "full" else "gemini-3.1-flash-lite"
 
     # Track tools already confirmed and executed in this request — auto-approve if re-called
     _confirmed_tools: set[str] = set()
@@ -1089,7 +1069,6 @@ async def run_assistant_agent_generator(
     max_turns = 15
     sql_errors_count = 0
     for _turn in range(max_turns):
-        res = None
         last_exception = None
 
         candidate_models = [user_model]
@@ -1109,13 +1088,6 @@ async def run_assistant_agent_generator(
         has_tool_call = False
         res_ok = False
 
-        try:
-            from unittest.mock import Mock
-
-            is_mocked = isinstance(call_gemini_api, Mock) or hasattr(call_gemini_api, "_mock_self")
-        except ImportError:
-            is_mocked = False
-
         for model in candidate_models:
             for current_key in keys:
                 accumulated_text = ""
@@ -1123,34 +1095,24 @@ async def run_assistant_agent_generator(
                 accumulated_parts = []
                 has_tool_call = False
                 try:
-                    if is_mocked:
-                        res = await call_gemini_api(contents, current_key, model_name=model)
-                        candidates = res.get("candidates", [])
-                        if candidates:
-                            content_obj = candidates[0].get("content", {})
-                            parts = content_obj.get("parts", [])
-                            accumulated_parts = parts
-                            for p in parts:
-                                if "text" in p:
-                                    accumulated_text += p["text"]
-                                    yield {"type": "text_chunk", "text": p["text"]}
-                                if "functionCall" in p:
-                                    has_tool_call = True
-                                    accumulated_tool_calls.append(p["functionCall"])
-                    else:
-                        async for event in call_gemini_api_generator(contents, current_key, model_name=model):
-                            if event.get("type") == "raw_part":
-                                accumulated_parts.append(event["part"])
-                            elif event.get("type") == "text_chunk":
-                                accumulated_text += event["text"]
-                                if not has_tool_call:
-                                    yield {"type": "text_chunk", "text": event["text"]}
-                            elif event.get("type") == "function_call":
-                                has_tool_call = True
-                                accumulated_tool_calls.append(event["functionCall"])
+                    async for event in call_gemini_api_generator(contents, current_key, model_name=model):
+                        if event.get("type") == "raw_part":
+                            accumulated_parts.append(event["part"])
+                        elif event.get("type") == "text_chunk":
+                            accumulated_text += event["text"]
+                            if not has_tool_call:
+                                yield {"type": "text_chunk", "text": event["text"]}
+                        elif event.get("type") == "function_call":
+                            has_tool_call = True
+                            accumulated_tool_calls.append(event["functionCall"])
+                    if not accumulated_text and not accumulated_tool_calls:
+                        raise ValueError("Réponse vide du modèle")
                     res_ok = True
                     break
                 except Exception as exc:
+                    if accumulated_text or accumulated_tool_calls:
+                        yield {"type": "error", "error": "Réponse interrompue. Veuillez renouveler la demande."}
+                        return
                     last_exception = exc
                     logger.warning(
                         "Erreur avec le modèle %s (clé masquée) : %s. Essai d'une autre clé ou modèle...",

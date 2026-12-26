@@ -42,39 +42,9 @@ function bindFormEventListeners() {
     }, 8000);
 
   });
-
-  document.addEventListener('input', function (event) {
-    const field = event.target;
-    if (!field) return;
-    
-    const form = field.closest('form');
-    if (!form) return;
-    
-    const qty = form.querySelector('input[name="quantity"]');
-    const uprice = form.querySelector('input[name="unit_price"]');
-    const total = form.querySelector('input[name="total"]');
-    const paid = form.querySelector('input[name="amount_paid"]');
-    const due = form.querySelector('input[name="balance_due"]');
-    
-    if (!qty || !uprice || !total) return;
-    
-    if (field === qty || field === uprice) {
-      const q = parseFloat(qty.value) || 0;
-      const u = parseFloat(uprice.value) || 0;
-      total.value = (q * u).toFixed(2);
-    }
-    
-    if (paid && (field === qty || field === uprice || field === total || field === paid)) {
-      const t = parseFloat(total.value) || 0;
-      const p = parseFloat(paid.value) || 0;
-      due.value = Math.max(0, t - p).toFixed(2);
-    }
-
-    // Dynamic credit badge update on total change
-    const clientSelect = form.querySelector('select[name="client_id"]');
-    if (clientSelect) {
-      updateClientCreditStatus(clientSelect);
-    }
+  document.addEventListener('fab:sale-total', event => {
+    const form = event.target.closest('form');
+    updateClientCreditStatus(form?.querySelector('select[name="client_id"]'));
   });
 
   document.addEventListener('change', function (event) {
@@ -119,11 +89,14 @@ export function updateClientCreditStatus(clientSelectEl) {
     return;
   }
 
-  const balance = parseFloat(opt.dataset.balance || '0');
-  const limitStr = opt.dataset.creditLimit;
-  const limit = limitStr && !isNaN(parseFloat(limitStr)) ? parseFloat(limitStr) : null;
+  const toCents = value => Math.round(Number(value || 0) * 100);
+  const limitCents = toCents(opt.dataset.creditLimit);
+  const limit = limitCents > 0 ? limitCents / 100 : null;
 
-  const totalEl = scope.querySelector('#saleDocumentTotal') || scope.querySelector('input[name="total"]');
+  const totalEl = scope.querySelector('#saleDocumentTotal');
+  const previous = totalEl?.dataset.originalClient === opt.value ? toCents(totalEl.dataset.originalDebt) : 0;
+  const balanceCents = toCents(opt.dataset.balance) - previous;
+  const balance = balanceCents / 100;
   let currentSaleTotal = 0;
   if (totalEl) {
     const rawTxt = totalEl.value || totalEl.textContent || '0';
@@ -135,7 +108,7 @@ export function updateClientCreditStatus(clientSelectEl) {
     : (document.getElementById('saleTypeSelect') || document.getElementById('saleEditTypeSelect'));
   const isCredit = saleTypeEl ? (saleTypeEl.value === 'credit' || saleTypeEl.value === 'dette') : true;
 
-  const newProjected = balance + (isCredit ? currentSaleTotal : 0);
+  const newProjected = (balanceCents + (isCredit ? toCents(currentSaleTotal) : 0)) / 100;
 
   badge.style.display = 'block';
 

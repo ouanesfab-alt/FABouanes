@@ -472,8 +472,8 @@ class ReportsRepository:
         res = await self.session.execute(stmt)
         return [dict(row) for row in res.mappings().all()]
 
-    async def get_livre_journal_entries(self, limit: int = 5000) -> list[dict[str, Any]]:
-        """Extrait toutes les écritures pour le Livre Journal ordonnées chronologiquement."""
+    @staticmethod
+    def _livre_journal_query():
         stmt_sales = select(
             Sale.sale_date.label("tx_date"),
             Sale.id.label("tx_id"),
@@ -523,13 +523,22 @@ class ReportsRepository:
             func.coalesce(Expense.amount, 0.0).label("credit"),
         )
         u = union_all(stmt_sales, stmt_raw_sales, stmt_purchases, stmt_payments, stmt_expenses).subquery()
-        stmt = (
+        return (
             select(u.c.tx_date, u.c.tx_ref, u.c.label, u.c.debit, u.c.credit)
             .order_by(u.c.tx_date.desc(), u.c.tx_id.desc(), u.c.tx_ref.desc())
-            .limit(limit)
         )
-        res = await self.session.execute(stmt)
+
+    async def get_livre_journal_entries(self, limit: int = 5000) -> list[dict[str, Any]]:
+        res = await self.session.execute(self._livre_journal_query().limit(limit))
         return [dict(row) for row in res.mappings().all()]
+
+    async def stream_livre_journal(self):
+        result = await self.session.stream(self._livre_journal_query().execution_options(yield_per=500))
+        try:
+            async for rows in result.mappings().partitions(500):
+                yield rows
+        finally:
+            await result.close()
 
     async def get_marge_brute_data(self) -> list[dict[str, Any]]:
         """Agrège les ventes par produit fini en utilisant les unités converties en kg et le coût historique."""

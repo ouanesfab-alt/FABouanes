@@ -3,17 +3,18 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+import pytest_asyncio
+from sqlalchemy import text
+
+from app.core.async_db import get_async_sessionmaker
+
 from app.modules.assistant.confirmations import (
     tool_requires_confirmation,
     get_tool_confirmation_message,
     READ_ONLY_TOOL_NAMES
 )
-from app.modules.assistant.memory import (
-    remember,
-    recall,
-    forget,
-    get_context_memories
-)
+from app.modules.assistant import memory
 
 
 # =============================================================================
@@ -222,140 +223,83 @@ def test_get_tool_confirmation_messages(mock_dry_run):
 # 2. Tests memory.py
 # =============================================================================
 
-@patch("app.core.database.db_manager.execute_db")
-@patch("app.core.database.db_manager.query_db")
-def test_remember_success(mock_query, mock_execute):
-    # Mocking: No duplicates found, insert returns id 10
-    mock_query.return_value = []
-    mock_execute.return_value = 10
-    res = remember("Toujours arrondir les montants en DA.", category="learned", source="user_explicit")
-    assert res.get("success") is True
-    assert res.get("memory_id") == 10
-    assert "catégorie: learned" in res.get("message")
+@pytest_asyncio.fixture
+async def notes_db():
+    async with get_async_sessionmaker()() as session:
+        await session.execute(text("""
+            CREATE TEMP TABLE sabrina_memory
+            (LIKE public.sabrina_memory INCLUDING DEFAULTS INCLUDING GENERATED) ON COMMIT DROP
+        """))
+        await session.execute(text("ALTER TABLE pg_temp.sabrina_memory ALTER COLUMN id DROP DEFAULT"))
+        await session.execute(text("ALTER TABLE pg_temp.sabrina_memory ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY"))
+        yield session
 
 
-def test_remember_empty():
-    res = remember("   ")
-    assert "error" in res
-    assert "vide" in res["error"]
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_remember_recall_and_forget_real_rows(notes_db):
+    assert "error" in await memory.async_remember("   ", db=notes_db)
+    assert await memory.async_get_context_memories(db=notes_db) == ""
+    saved = await memory.async_remember("  Farine spéciale  ", category="preference", db=notes_db)
+    assert saved["success"]
+    duplicate = await memory.async_remember("Farine spéciale", db=notes_db)
+    assert duplicate["status"] == "already_known"
+    for query in ("", "FARINE", "spéciale"):
+        result = await memory.async_recall(query, db=notes_db)
+        assert result["count"] == 1
+        entry, = result["memories"]
+        assert entry["id"] == saved["memory_id"]
+        assert entry["category"] == "preference"
+        assert entry["source"] == "user_explicit"
+        assert entry["content"] == "Farine spéciale"
+    assert (await memory.async_forget(saved["memory_id"], db=notes_db))["success"]
+    assert "error" in await memory.async_forget(saved["memory_id"], db=notes_db)
+    assert (await memory.async_recall("", db=notes_db))["count"] == 0
 
 
-@patch("app.core.database.db_manager.query_db")
-def test_remember_duplicate(mock_query):
-    # Mocking: Duplicate search returns an existing id 42
-    mock_query.return_value = [[42]]
-    res = remember("La clé d'API Google est secrète.")
-    assert res.get("status") == "already_known"
-    assert "mémoire #42" in res.get("message")
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_expired_entry_does_not_prevent_explicit_recreation(notes_db):
+    await notes_db.execute(text("""
+        INSERT INTO sabrina_memory(content, expires_at) VALUES ('Commande farine', now() - interval '1 day')
+    """))
+    assert (await memory.async_recall("farine", db=notes_db))["count"] == 0
+    result = await memory.async_remember("Commande farine", db=notes_db)
+    assert result.get("success"), result
+    assert (await memory.async_recall("farine", db=notes_db))["count"] == 1
 
 
-@patch("app.core.database.db_manager.query_db")
-def test_remember_exception(mock_query):
-    mock_query.side_effect = Exception("DB Connection timeout")
-    res = remember("Des souvenirs perdus...")
-    assert "error" in res
-    assert "DB Connection timeout" in res["error"]
+@pytest.mark.integration
+@pytest.mark.asyncio
+@pytest.mark.parametrize("category,icon", [
+    ("preference", "⭐"), ("rule", "📌"), ("context", "📋"), ("learned", "🧠"), ("correction", "⚠️"), ("general", "💡")
+])
+async def test_context_prioritizes_relevant_active_entries(notes_db, category, icon):
+    await notes_db.execute(text("""
+        INSERT INTO sabrina_memory(category,content,relevance_score,expires_at) VALUES
+        ('general','Expiré',10,now() - interval '1 day'), (:category,'À retenir',5,NULL), ('general','Second',1,NULL)
+    """), {"category": category})
+    context = await memory.async_get_context_memories(limit=1, db=notes_db)
+    assert f"{icon} [{category}] À retenir" in context
+    assert "Expiré" not in context and "Second" not in context
+    result = await memory.async_recall("", limit=1, db=notes_db)
+    assert [entry["content"] for entry in result["memories"]] == ["À retenir"]
 
 
-@patch("app.core.database.db_manager.query_db")
-def test_recall_empty_query(mock_query):
-    mock_query.return_value = [
-        {"id": 1, "category": "preference", "content": "Préfère Outfit", "source": "user", "relevance_score": 1, "created_at": "2026-07-01"}
-    ]
-    res = recall("", limit=5)
-    assert res.get("count") == 1
-    assert len(res.get("memories")) == 1
-    assert res.get("memories")[0]["content"] == "Préfère Outfit"
-
-
-@patch("app.core.database.db_manager.query_db")
-def test_recall_with_query(mock_query):
-    mock_query.return_value = [
-        {"id": 2, "category": "rule", "content": "TVA à 19%", "source": "system", "relevance_score": 2, "created_at": "2026-07-02"}
-    ]
-    res = recall("tva")
-    assert res.get("count") == 1
-    assert res.get("memories")[0]["content"] == "TVA à 19%"
-
-
-@patch("app.core.database.db_manager.query_db")
-def test_recall_tuples_resilience(mock_query):
-    # Simulates DB returning list of raw tuples instead of dictionaries
-    mock_query.return_value = [
-        (3, "learned", "Arrondir à 2 décimales", "user", 0, "2026-07-03")
-    ]
-    res = recall("décimales")
-    assert res.get("count") == 1
-    mem = res.get("memories")[0]
-    assert mem["id"] == 3
-    assert mem["category"] == "learned"
-    assert mem["content"] == "Arrondir à 2 décimales"
-
-
-@patch("app.core.database.db_manager.query_db")
-def test_recall_exception(mock_query):
-    mock_query.side_effect = Exception("FTS index corrupt")
-    res = recall("something")
-    assert "error" in res
-    assert "FTS index corrupt" in res["error"]
-
-
-@patch("app.core.database.db_manager.execute_db")
-def test_forget_success(mock_execute):
-    mock_execute.return_value = 50
-    res = forget(50)
-    assert res.get("success") is True
-    assert "supprimé" in res.get("message")
-
-
-@patch("app.core.database.db_manager.execute_db")
-def test_forget_not_found(mock_execute):
-    mock_execute.return_value = 0
-    res = forget(999)
-    assert "error" in res
-    assert "introuvable" in res["error"]
-
-
-@patch("app.core.database.db_manager.execute_db")
-def test_forget_exception(mock_execute):
-    mock_execute.side_effect = Exception("Lock wait timeout")
-    res = forget(12)
-    assert "error" in res
-    assert "Lock wait timeout" in res["error"]
-
-
-@patch("app.core.database.db_manager.query_db")
-def test_get_context_memories_formatted(mock_query):
-    # Mocking database to return memories across different categories
-    mock_query.return_value = [
-        {"category": "preference", "content": "Ranger par date"},
-        {"category": "rule", "content": "Toujours exiger acompte"},
-        {"category": "correction", "content": "Pas de TVA sur aliments"},
-        {"category": "learned", "content": "Somacob fournisseur principal"},
-        {"category": "unknown_cat", "content": "Souvenir divers"}
-    ]
-    ctx = get_context_memories()
-    assert "MÉMOIRE PERSISTANTE DE L'ASSISTANT IA" in ctx
-    assert "⭐ [preference] Ranger par date" in ctx
-    assert "📌 [rule] Toujours exiger acompte" in ctx
-    assert "⚠️ [correction] Pas de TVA sur aliments" in ctx
-    assert "🧠 [learned] Somacob fournisseur principal" in ctx
-    assert "💡 [unknown_cat] Souvenir divers" in ctx
-
-
-@patch("app.core.database.db_manager.query_db")
-def test_get_context_memories_empty(mock_query):
-    mock_query.return_value = []
-    ctx = get_context_memories()
-    assert ctx == ""
-
-
-@patch("app.core.database.db_manager.query_db")
-def test_get_context_memories_exception(mock_query):
-    mock_query.side_effect = Exception("DB Offline")
-    ctx = get_context_memories()
-    # Should handle exceptions gracefully and return an empty string
-    assert ctx == ""
+@pytest.mark.integration
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["remember", "recall", "forget", "context"])
+async def test_failed_storage_does_not_claim_success(notes_db, operation):
+    await notes_db.execute(text("ALTER TABLE pg_temp.sabrina_memory DROP COLUMN id"))
+    await notes_db.execute(text("ALTER TABLE pg_temp.sabrina_memory DROP COLUMN category"))
+    if operation == "context":
+        assert await memory.async_get_context_memories(db=notes_db) == ""
+    elif operation == "remember":
+        assert "error" in await memory.async_remember("Facture", db=notes_db)
+    elif operation == "recall":
+        assert "error" in await memory.async_recall("", db=notes_db)
+    else:
+        assert "error" in await memory.async_forget(42, db=notes_db)
 
 
 def test_find_past_tool_execution():

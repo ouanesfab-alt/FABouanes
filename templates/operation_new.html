@@ -649,6 +649,7 @@
         total += parseNum(row.querySelector('.sale-qty')?.value) * parseNum(row.querySelector('.sale-price')?.value);
       });
       totalNode.textContent = fmtMoney(total);
+      totalNode.dispatchEvent(new Event('fab:sale-total', { bubbles: true }));
     }
 
     function syncCustomField(row) {

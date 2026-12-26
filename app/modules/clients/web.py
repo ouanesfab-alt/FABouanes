@@ -28,7 +28,6 @@ from app.modules.clients.directory_service import (
 from app.modules.clients.schemas import (
     ClientCreateSchema,
     ClientUpdateSchema,
-    ClientValidationSchema,
 )
 from app.modules.clients.service import ClientService
 from app.modules.purchases.schemas import SupplierValidationSchema
@@ -102,15 +101,7 @@ async def clients_submit(request: Request, db: AsyncSession = Depends(get_async_
     form = await request.form()
     try:
         data = {k: v for k, v in form.items()}
-        validated_schema = ClientValidationSchema(**data)
-        schema = ClientCreateSchema(
-            name=validated_schema.name,
-            phone=validated_schema.phone or "",
-            address=validated_schema.address or "",
-            notes=validated_schema.notes or "",
-            opening_credit=validated_schema.opening_credit or 0.0,
-            credit_limit=validated_schema.credit_limit,
-        )
+        schema = ClientCreateSchema(**data)
         service = ClientService(db)
         await service.create_client(schema)
         flash(request, "Client ajouté avec succès.", "success")

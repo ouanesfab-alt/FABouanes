@@ -159,10 +159,49 @@ test('Offline single operation requires a matching receipt and coalesces double 
     }
 });
 
-test('forms.js preserves existing pre-filled dates', () => {
-    const formsPath = path.join(process.cwd(), 'static', 'js', 'modules', 'forms.js');
-    const code = fs.readFileSync(formsPath, 'utf8');
-    assert.strictEqual(code.includes('if (input.value) return;'), true);
+async function loadForms(context) {
+    const listeners = {};
+    context.mock.method(document, 'addEventListener', (name, handler) => { listeners[name] = handler; });
+    const previous = window.addEventListener;
+    window.addEventListener = document.addEventListener;
+    context.after(() => { window.addEventListener = previous; });
+    const source = fs.readFileSync('static/js/modules/forms.js');
+    const forms = await import('data:text/javascript;base64,' + source.toString('base64') + '#' + context.name);
+    return {forms, listeners};
+}
+
+test('forms only initializes empty dates on write forms', async context => {
+    const {forms} = await loadForms(context);
+    const input = (method, value, dataset = {}) => ({value, dataset, closest: () => ({method})});
+    const dates = [input('post', '2025-01-02'), input('get', ''), input('post', '', {noAutoDate: '1'}), input('post', '')];
+    context.mock.method(document, 'querySelectorAll', selector => selector === 'input[type="date"]' ? dates : []);
+    window.getLocalDateISO = () => '2026-03-10';
+    context.after(() => { delete window.getLocalDateISO; });
+    forms.initFormsModule();
+    assert.deepEqual(dates.map(field => field.value), ['2025-01-02', '', '', '2026-03-10']);
+});
+
+test('credit projection compares cents and respects a disabled limit', async context => {
+    const {forms} = await loadForms(context);
+    const badge = {style: {}};
+    const option = {value: '1', dataset: {balance: '0.10', creditLimit: '0.30'}};
+    const fields = {
+        '.client-credit-badge': badge,
+        '#saleDocumentTotal': {textContent: '0,20 DA', dataset: {}},
+        'select[name="sale_type"]': {value: 'credit'},
+    };
+    const client = {selectedOptions: [option], closest: () => ({querySelector: selector => fields[selector]})};
+    forms.updateClientCreditStatus(client);
+    assert.doesNotMatch(badge.innerHTML, /allow_overlimit/);
+    fields['#saleDocumentTotal'].textContent = '0,21 DA';
+    forms.updateClientCreditStatus(client);
+    assert.match(badge.innerHTML, /allow_overlimit/);
+    option.dataset.creditLimit = '0.00';
+    forms.updateClientCreditStatus(client);
+    assert.doesNotMatch(badge.innerHTML, /allow_overlimit/);
+    option.value = '';
+    forms.updateClientCreditStatus(client);
+    assert.equal(badge.style.display, 'none');
 });
 
 test('api.js exports dynamic getCsrfToken helper', () => {
@@ -212,11 +251,20 @@ test('main.js handles fab:page-loaded event to reinitialize modules', () => {
     assert.strictEqual(code.includes('initTablesModule()'), true);
 });
 
-test('forms.js exports resetSubmittingButtons to prevent stuck state on BFCache', () => {
-    const formsPath = path.join(process.cwd(), 'static', 'js', 'modules', 'forms.js');
-    const code = fs.readFileSync(formsPath, 'utf8');
-    assert.strictEqual(code.includes('export function resetSubmittingButtons'), true);
-    assert.strictEqual(code.includes('pageshow'), true);
+test('pageshow restores submit button and clears duplicate submission lock', async context => {
+    const {listeners} = await loadForms(context);
+    const classes = new Set(['is-loading', 'disabled']);
+    const button = {
+        disabled: true, innerHTML: 'loading', getAttribute: () => 'Valider',
+        classList: {remove: (...names) => names.forEach(name => classes.delete(name))},
+    };
+    const form = {dataset: {submitting: 'true'}};
+    context.mock.method(document, 'querySelectorAll', selector => selector.startsWith('button') ? [button] : [form]);
+    listeners.pageshow();
+    assert.equal(form.dataset.submitting, 'false');
+    assert.equal(button.innerHTML, 'Valider');
+    assert.equal(button.disabled, false);
+    assert.equal(classes.size, 0);
 });
 
 test('api.js showToast unifies with #toastContainer and binds to window.showToast', () => {

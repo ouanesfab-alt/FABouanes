@@ -373,22 +373,22 @@ async def test_handle_tools():
         assert res["success"] is True
 
     # 6. remember
-    with patch("app.modules.assistant.memory.remember", return_value={"success": True}) as mock_remember:
+    with patch("app.modules.assistant.memory.async_remember", return_value={"success": True}) as mock_remember:
         res = await handle_tools("remember", {"content": "T", "category": "general"}, session_maker)
         assert res["success"] is True
-        mock_remember.assert_called_once_with("T", category="general", source="user_explicit")
+        mock_remember.assert_awaited_once_with("T", category="general", source="user_explicit")
 
     # 7. recall
-    with patch("app.modules.assistant.memory.recall", return_value=[]) as mock_recall:
+    with patch("app.modules.assistant.memory.async_recall", return_value=[]) as mock_recall:
         res = await handle_tools("recall", {"query": "T"}, session_maker)
         assert res == []
-        mock_recall.assert_called_once_with("T", limit=10)
+        mock_recall.assert_awaited_once_with("T", limit=10)
 
     # 8. forget
-    with patch("app.modules.assistant.memory.forget", return_value=True) as mock_forget:
+    with patch("app.modules.assistant.memory.async_forget", return_value=True) as mock_forget:
         res = await handle_tools("forget", {"memory_id": "10"}, session_maker)
         assert res is True
-        mock_forget.assert_called_once_with(10)
+        mock_forget.assert_awaited_once_with(10)
 
     # 9. list_bon_space_documents
     with patch("app.modules.reports.bon_space_service.list_bon_space_documents", new_callable=AsyncMock, return_value=[{"id": 1, "search_text": "S"}]) as mock_list_docs:

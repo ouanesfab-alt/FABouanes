@@ -251,10 +251,10 @@ python -m pytest tests/browser_payment_edit.py
 python -m ruff check app/
 ```
 
-Le workflow [CI](.github/workflows/ci.yml) applique deux seuils aux données d’une même exécution Python. La couverture globale de `app/` inclut les API, les routes web et les traitements différés (minimum 68 %). Le rapport XML couvre ce périmètre complet. Le second contrôle conserve le périmètre historique et son seuil de 75 %. Les tests Chromium et Node sont exécutés séparément et ne contribuent pas à ces pourcentages.
+Le workflow [CI](.github/workflows/ci.yml) applique deux seuils aux données d’une même exécution Python. La couverture globale de `app/` inclut les API, les routes web et les traitements différés (minimum 70 %). Le rapport XML couvre ce périmètre complet. Le second contrôle conserve le périmètre historique et son seuil de 75 %. Les tests Chromium et Node sont exécutés séparément et ne contribuent pas à ces pourcentages.
 
 ```bash
-python -m pytest --cov=app --cov-fail-under=68 --timeout=30 --cov-report=term --cov-report=xml
+python -m pytest --cov=app --cov-fail-under=70 --timeout=30 --cov-report=term --cov-report=xml
 python -m coverage report --rcfile=coverage-core.ini
 ```
 

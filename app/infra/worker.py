@@ -54,7 +54,8 @@ async def generate_invoice_pdf_task(ctx: dict[str, Any], payload: dict[str, Any]
 
 
 async def import_excel_task(
-    ctx: dict[str, Any], file_path: str, client_id: int | None, force_reimport: bool = True
+    ctx: dict[str, Any], file_path: str, client_id: int | None, force_reimport: bool = True,
+    *, original_filename: str | None = None,
 ) -> dict[str, Any]:
     """Imports client excel data in the background."""
     job_id = ctx.get("job_id", "direct-run")
@@ -68,7 +69,9 @@ async def import_excel_task(
 
     async with get_async_sessionmaker()() as session:
         service = ClientService(session)
-        result = await service.import_client_history_from_excel(file_path, client_id, force_reimport)
+        result = await service.import_client_history_from_excel(
+            file_path, client_id, force_reimport, original_filename=original_filename
+        )
 
     await update_task_progress(job_id, 100, f"Import terminé. {result.get('nb_lignes', 0)} lignes insérées.")
 
@@ -557,8 +560,10 @@ def cleanup_background_jobs():
         execute_db(
             """
             UPDATE background_jobs
-            SET status = 'failed', error_message = 'Job timed out or worker crashed'
-            WHERE status = 'running' AND started_at < CURRENT_TIMESTAMP - INTERVAL '2 hours'
+            SET status = 'failed', error_message = 'Job timed out or worker crashed',
+                completed_at = CURRENT_TIMESTAMP
+            WHERE (status = 'running' AND started_at < CURRENT_TIMESTAMP - INTERVAL '2 hours')
+               OR (status = 'failed' AND completed_at IS NULL AND error_message = 'Job timed out or worker crashed')
             """
         )
         execute_db(

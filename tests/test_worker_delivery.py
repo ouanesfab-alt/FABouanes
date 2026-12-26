@@ -40,6 +40,43 @@ async def test_invalid_job_never_invokes_handler(queues, payload):
     assert row.status == "failed" and row.error_message and row.completed_at is not None
 
 
+async def test_cleanup_dates_timed_out_jobs_and_respects_retention(queues):
+    await queues.execute(text("CREATE TEMP TABLE idempotent_requests (created_at timestamptz)"))
+    await queues.execute(text("""
+        INSERT INTO background_jobs (task_name, payload, status, started_at, completed_at) VALUES
+        ('expired', '{}', 'running', now() - interval '3 hours', NULL),
+        ('active', '{}', 'running', now() - interval '1 hour', NULL),
+        ('done', '{}', 'completed', now() - interval '2 days', now() - interval '25 hours'),
+        ('failed', '{}', 'failed', now() - interval '8 days', now() - interval '8 days'),
+        ('recent', '{}', 'failed', now() - interval '4 days', now() - interval '4 days')
+    """))
+
+    await queues.execute(text("""
+        INSERT INTO background_jobs (task_name, payload, status, error_message, started_at)
+        VALUES ('legacy', '{}', 'failed', 'Job timed out or worker crashed', now() - interval '20 days')
+    """))
+
+    def run_cleanup(connection):
+        with patch("app.core.database.execute_db", connection.exec_driver_sql):
+            worker.cleanup_background_jobs()
+
+    await queues.run_sync(run_cleanup)
+    rows = (await queues.execute(text("""
+        SELECT task_name, status, completed_at FROM background_jobs ORDER BY task_name
+    """))).all()
+    assert [(row.task_name, row.status) for row in rows] == [
+        ("active", "running"), ("expired", "failed"), ("legacy", "failed"), ("recent", "failed")
+    ]
+    assert rows[0].completed_at is None
+    assert rows[1].completed_at is not None
+    assert rows[2].completed_at == rows[1].completed_at
+    await queues.execute(text("""
+        UPDATE background_jobs SET completed_at=now() - interval '8 days' WHERE task_name='expired'
+    """))
+    await queues.run_sync(run_cleanup)
+    assert await queues.scalar(text("SELECT count(*) FROM background_jobs")) == 3
+
+
 async def test_failed_publication_is_retried_without_running_handlers_twice(queues):
     payload = _serialize_event(DomainEvent("create", "payment", 42), "test")
     await queues.execute(text(

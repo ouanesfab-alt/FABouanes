@@ -307,7 +307,9 @@ async def import_client_history(
     try:
         from app.infra.worker import enqueue_background_task
 
-        job_id = await enqueue_background_task("import_excel_task", temp_path, client_id, force_reimport)
+        job_id = await enqueue_background_task(
+            "import_excel_task", temp_path, client_id, force_reimport, original_filename=filename
+        )
         return json_response(
             api_success(
                 {
@@ -444,7 +446,7 @@ async def api_delete_supplier(request: Request, supplier_id: int, db: AsyncSessi
     from app.modules.clients.directory_service import has_supplier_operations
 
     if await has_supplier_operations(supplier_id, db=db):
-        api_error("conflict", "Impossible de supprimer ce fournisseur car il possède des achats associés.", 409)
+        api_error("conflict", "Des achats ou paiements sont associés à ce fournisseur.", 409)
 
     before = dict(supplier_dict)
     await db.delete(supplier)

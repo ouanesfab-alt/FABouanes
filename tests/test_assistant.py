@@ -71,22 +71,14 @@ def test_sanitizer_truncation():
 
 @pytest.mark.asyncio
 async def test_run_assistant_agent_no_tool_call():
-    # Mock call_gemini_api to return a simple text response
-    mock_response = {
-        "candidates": [{
-            "content": {
-                "role": "model",
-                "parts": [{"text": "Bonjour ! Comment puis-je vous aider ?"}]
-            }
-        }]
-    }
+    async def stream(contents, key, model_name):
+        assert model_name == "gemini-3.1-flash-lite"
+        for chunk in ("Bonjour ! ", "Comment puis-je vous aider ?"):
+            yield {"type": "text_chunk", "text": chunk}
 
-    with patch("app.modules.assistant.service.call_gemini_api", new_callable=AsyncMock) as mock_call:
+    with patch("app.modules.assistant.service.call_gemini_api_generator", stream):
         with patch("app.core.database.db_manager.get_setting", return_value="gemini-3.1-flash-lite"):
-            mock_call.return_value = mock_response
-            result = await run_assistant_agent([], "fake_api_key")
-            assert result == "Bonjour ! Comment puis-je vous aider ?"
-            mock_call.assert_called_once()
+            assert await run_assistant_agent([], "fake_api_key") == "Bonjour ! Comment puis-je vous aider ?"
 
 def test_dry_run_sql_preview():
     # Verify that dry run for modification queries compiles and displays simulation info
@@ -564,28 +556,50 @@ def test_sql_guard_write_blocks_users_table():
     assert "proteg" in res.error
 
 
-def test_model_selection_not_overridden():
-    """
-    Verify that the auto-selection logic in run_assistant_agent_generator
-    only fires when user_model is 'auto' or empty, not when a specific model is chosen.
-    """
-    import inspect
+@pytest.mark.asyncio
+@pytest.mark.parametrize("configured,query,expected", [
+    ("chosen-model", "rapport des ventes", "chosen-model"),
+    ("auto", "bonjour", "gemini-3.1-flash-lite"),
+    ("auto", "rapport des ventes", "gemini-2.5-pro"),
+    ("", "rapport des ventes", "gemini-2.5-pro"),
+])
+async def test_model_selection_not_overridden(monkeypatch, configured, query, expected):
+    import httpx
     from app.modules.assistant import service
 
-    source = inspect.getsource(service.run_assistant_agent_generator)
+    requests = []
 
-    # The fix: auto-selection should only happen for 'auto' or empty model
-    assert "user_model.lower() in (\"auto\", \"\")" in source, (
-        "Model auto-selection should only fire for auto/empty values, "
-        "not override a user-selected model"
-    )
-    # The old forced override pattern should not be present
-    assert "user_model = \"gemini-3.5-flash\"" not in source or "complexity" in source, (
-        "Model should only be set to gemini-3.5-flash inside the auto-selection block"
-    )
-    assert "user_model = \"gemini-3.1-flash-lite\"" not in source or "complexity" in source, (
-        "Model should only be set to gemini-3.1-flash-lite inside the auto-selection block"
-    )
+    def respond(request):
+        requests.append(request.url.path)
+        return httpx.Response(200, json=[{"candidates": [{"content": {"parts": [{"text": "Résultat"}]}}]}])
+
+    monkeypatch.setattr(service.db_manager, "get_setting", lambda *args: configured)
+    monkeypatch.setattr(service, "get_rag_context", lambda query: "")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(service, "get_gemini_client", lambda: client)
+        messages = [{"role": "user", "parts": [{"text": query}]}]
+        assert await service.run_assistant_agent(messages, "test") == "Résultat"
+    assert requests == [f"/v1beta/models/{expected}:streamGenerateContent"]
+
+
+@pytest.mark.asyncio
+async def test_stream_interruption_never_replays_partial_response(monkeypatch):
+    import httpx
+    from app.modules.assistant import service
+
+    attempts = []
+
+    async def interrupted(contents, key, model_name):
+        attempts.append(model_name)
+        yield {"type": "text_chunk", "text": "Solde : "}
+        raise httpx.ReadError("Flux interrompu")
+
+    monkeypatch.setattr(service.db_manager, "get_setting", lambda *args: "chosen-model")
+    monkeypatch.setattr(service, "call_gemini_api_generator", interrupted)
+    monkeypatch.setattr(service, "is_ollama_available", AsyncMock(return_value=False))
+    events = [event async for event in service.run_assistant_agent_generator([], "test")]
+    assert attempts == ["chosen-model"]
+    assert [event["type"] for event in events] == ["status", "text_chunk", "error"]
 
 
 def test_schema_context_exports():

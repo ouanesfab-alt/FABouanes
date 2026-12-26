@@ -126,13 +126,19 @@ class ClientService:
                 column("name").ilike(pat) | column("phone").ilike(pat) | column("address").ilike(pat)
             )
 
-        stmt = stmt.add_columns(func.count().over().label("_total_count"))
-
         offset = (page - 1) * page_size
-        stmt = stmt.order_by(literal_column("name")).offset(offset).limit(page_size)
+        paginated = (
+            stmt.add_columns(func.count().over().label("_total_count"))
+            .order_by(literal_column("name"), literal_column("id"))
+            .offset(offset)
+            .limit(page_size)
+        )
 
-        res = await self.repo.session.execute(stmt)
+        res = await self.repo.session.execute(paginated)
         rows = [dict(row._mapping) for row in res.fetchall()]
+        if not rows and offset > 0:
+            total = await self.repo.session.scalar(select(func.count()).select_from(stmt.subquery()))
+            return [], int(total or 0)
 
         if rows:
             client_ids = [c["id"] for c in rows if c.get("id")]
@@ -241,11 +247,15 @@ class ClientService:
         before_dump = decrypted_before.model_dump()
 
         client.name = schema.name
-        normalized_phone = normalize_phone_number(schema.phone)
-        client.phone = encrypt_val(normalized_phone, key)
-        client.address = encrypt_val(schema.address, key)
-        client.notes = schema.notes
-        client.opening_credit = schema.opening_credit
+        provided = schema.model_fields_set
+        if "phone" in provided:
+            client.phone = encrypt_val(normalize_phone_number(schema.phone), key)
+        if "address" in provided:
+            client.address = encrypt_val(schema.address, key)
+        if "notes" in provided:
+            client.notes = schema.notes
+        if "opening_credit" in provided:
+            client.opening_credit = schema.opening_credit
         if schema.credit_limit is not None:
             client.credit_limit = schema.credit_limit
 
@@ -516,7 +526,7 @@ class ClientService:
             temp_path = IMPORT_DIR / f"{uuid.uuid4().hex}_{index}_{filename}"
             try:
                 self._save_uploaded_file(uploaded, temp_path)
-                data = parse_client_history_excel(str(temp_path))
+                data = parse_client_history_excel(str(temp_path), original_filename=uploaded.filename)
                 rows = data.get("rows", [])
                 opening = (
                     float(rows[-1].get("solde_cumule") or 0.0)
@@ -736,13 +746,14 @@ class ClientService:
     # --- CLIENT HISTORY EXCEL IMPORT ---
 
     async def import_client_history_from_excel(
-        self, file_path: str, client_id: int | None = None, force_reimport: bool = True
+        self, file_path: str, client_id: int | None = None, force_reimport: bool = True,
+        *, original_filename: str | None = None,
     ) -> dict:
         """
         Importe l'historique complet d'un client à partir de son fichier Excel.
         """
         # 1. Parser le fichier Excel
-        data = parse_client_history_excel(file_path)
+        data = parse_client_history_excel(file_path, original_filename=original_filename)
         client_name = data["client_name"]
         rows = data["rows"]
 

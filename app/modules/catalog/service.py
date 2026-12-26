@@ -235,11 +235,16 @@ class CatalogService:
         before_dump = rm.model_dump()
         rm.name = schema.name
         rm.unit = schema.unit
-        rm.stock_qty = schema.stock_qty
-        rm.avg_cost = schema.avg_cost
-        rm.sale_price = schema.sale_price
-        rm.alert_threshold = schema.alert_threshold
-        rm.threshold_qty = schema.alert_threshold
+        provided = schema.model_fields_set
+        if "stock_qty" in provided:
+            rm.stock_qty = schema.stock_qty
+        if "avg_cost" in provided:
+            rm.avg_cost = schema.avg_cost
+        if "sale_price" in provided:
+            rm.sale_price = schema.sale_price
+        if "alert_threshold" in provided:
+            rm.alert_threshold = schema.alert_threshold
+            rm.threshold_qty = schema.alert_threshold
 
         updated = await self.raw_repo.update(rm)
         invalidate_cache_domains("catalog", "sales_sellable_items")
@@ -266,9 +271,13 @@ class CatalogService:
         before_dump = fp.model_dump()
         fp.name = schema.name
         fp.default_unit = schema.default_unit
-        fp.stock_qty = schema.stock_qty
-        fp.sale_price = schema.sale_price
-        fp.avg_cost = schema.avg_cost
+        provided = schema.model_fields_set
+        if "stock_qty" in provided:
+            fp.stock_qty = schema.stock_qty
+        if "sale_price" in provided:
+            fp.sale_price = schema.sale_price
+        if "avg_cost" in provided:
+            fp.avg_cost = schema.avg_cost
 
         updated = await self.finished_repo.update(fp)
         invalidate_cache_domains("catalog", "sales_sellable_items")

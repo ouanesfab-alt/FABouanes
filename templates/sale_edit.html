@@ -70,7 +70,9 @@
           {% endif %}
           <div class="doc-total-card">
             <div class="form-label mb-1">Total de la facture</div>
-            <div class="doc-total-value" id="saleDocumentTotal">0,00 DA</div>
+            <div class="doc-total-value" id="saleDocumentTotal"
+                 data-original-client="{{ sale_document.client_id or '' }}"
+                 data-original-debt="{{ sale_lines | sum(attribute='balance_due') if sale_document.sale_type == 'credit' else 0 }}">0,00 DA</div>
           </div>
         </div>
         <div class="span-12 doc-lines-shell">
@@ -183,6 +185,7 @@
       total += parseNum(row.querySelector('.sale-qty')?.value) * parseNum(row.querySelector('.sale-price')?.value);
     });
     totalNode.textContent = fmtMoney(total);
+    totalNode.dispatchEvent(new Event('fab:sale-total', { bubbles: true }));
   }
 
   function syncCustomField(row){

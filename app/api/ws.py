@@ -166,16 +166,16 @@ async def websocket_endpoint(websocket: WebSocket):
         return
 
     _ws_ip_counts[client_ip] += 1
-    await manager.connect(websocket, user_id=user_id)
     try:
+        await manager.connect(websocket, user_id=user_id)
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
-        manager.disconnect(websocket)
+        pass
     except Exception as e:
         logger.error("WebSocket error for %s: %s", client_ip, e)
-        manager.disconnect(websocket)
     finally:
+        manager.disconnect(websocket, user_id=user_id)
         remaining = _ws_ip_counts.get(client_ip, 1) - 1
         if remaining <= 0:
             _ws_ip_counts.pop(client_ip, None)

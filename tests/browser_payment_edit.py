@@ -26,6 +26,20 @@ def local_server(erp_client):
             task.result(timeout=10)
 
 
+def login_in_browser(page, origin, credentials):
+    endpoint = origin + "/login"
+    assert page.goto(endpoint).status == 200
+    page.locator("#usernameInput").fill(credentials["username"])
+    page.locator("#passwordInput").fill(credentials["password"])
+    with page.expect_response(
+        lambda response: response.request.method == "POST" and response.url == endpoint
+    ) as reply:
+        page.locator(".btn-login").click()
+    assert reply.value.status == 303
+    assert reply.value.headers["location"] == "/"
+    page.wait_for_url(origin + "/", wait_until="domcontentloaded")
+
+
 @pytest.mark.parametrize("width", [360, 1280])
 def test_payment_edit_in_chromium(erp_credentials, paid_document, local_server, width):
     endpoint = f"/operations/payments/{paid_document[2]}/edit"
@@ -45,11 +59,7 @@ def test_payment_edit_in_chromium(erp_credentials, paid_document, local_server, 
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(local_server + "/") else route.abort())
-        page.goto(local_server + "/login")
-        page.locator("#usernameInput").fill(erp_credentials["username"])
-        page.locator("#passwordInput").fill(erp_credentials["password"])
-        page.locator(".btn-login").click()
-        page.wait_for_url(local_server + "/")
+        login_in_browser(page, local_server, erp_credentials)
         assert page.goto(local_server + endpoint).status == 200
         form = page.locator(".payment-edit-grid")
         assert form.is_visible()
@@ -95,5 +105,41 @@ def test_payment_edit_in_chromium(erp_credentials, paid_document, local_server, 
         assert "12,50 DA" in summary.inner_text()
         assert summary.locator("tr").last.locator("td").last.inner_text() == "37,50 DA"
         assert page.pdf(format="A4").startswith(b"%PDF")
+        assert not errors
+        browser.close()
+
+
+def test_sale_credit_badge_follows_price_and_line_removal(erp_client, erp_credentials, paid_document, local_server):
+    from app.core.models import Client
+    from app.core.uow import unit_of_work
+
+    async def set_limit():
+        async with unit_of_work() as session:
+            customer = await session.get(Client, paid_document[0])
+            customer.credit_limit = 25
+
+    erp_client.portal.call(set_limit)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 768, "height": 900}, service_workers="block")
+        page.set_default_timeout(5000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(local_server + "/") else route.abort())
+        login_in_browser(page, local_server, erp_credentials)
+        page.goto(local_server + "/operations/new?mode=vente")
+        page.locator("#clientSelect").select_option(str(paid_document[0]))
+        page.locator("#saleTypeSelect").select_option("credit")
+        badge = page.locator("#clientCreditBadge")
+        assert badge.is_visible()
+        page.locator("#saleLines .sale-qty").fill("2")
+        price = page.locator("#saleLines .sale-price")
+        price.fill("5")
+        assert "alert-danger" not in badge.get_attribute("class")
+        price.fill("5,01")
+        assert "25,02" in badge.inner_text()
+        assert badge.locator("[name=allow_overlimit]").is_visible()
+        page.locator("#saleLines .doc-line-remove").click()
+        assert not badge.locator("[name=allow_overlimit]").count()
         assert not errors
         browser.close()

@@ -67,6 +67,14 @@ def notes_file_path() -> Path:
     return paths.notes_dir / "bloc_note.txt"
 
 
+def _read_note(path: Path) -> dict[str, Any] | None:
+    try:
+        note = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return None
+    return note if isinstance(note, dict) else None
+
+
 def list_user_notes() -> list[dict[str, Any]]:
     ensure_runtime_dirs()
 
@@ -90,14 +98,16 @@ def list_user_notes() -> list[dict[str, Any]]:
                 _mark_notes_initialized()
                 # Rename legacy file to avoid migrating again
                 old_path.rename(paths.notes_dir / "bloc_note.txt.bak")
-            except OSError:
+            except (OSError, UnicodeError):
                 pass
 
         # Read all notes
         notes = []
         for item in paths.notes_dir.glob("note_*.json"):
             try:
-                note = json.loads(item.read_text(encoding="utf-8"))
+                note = _read_note(item)
+                if note is None:
+                    continue
                 # Backwards compatibility fix for fields
                 if "id" not in note:
                     note["id"] = item.stem.removeprefix("note_")
@@ -112,11 +122,11 @@ def list_user_notes() -> list[dict[str, Any]]:
                 if "updated_at" not in note:
                     note["updated_at"] = item.stat().st_mtime
                 notes.append(note)
-            except (json.JSONDecodeError, OSError):
+            except OSError:
                 pass
 
         # If no notes exist and not yet initialized, create a default welcome note
-        if not notes and not marker_path.exists():
+        if not notes and not marker_path.exists() and not main_note_path.exists() and not old_path.exists():
             welcome_note = {
                 "id": "main",
                 "title": "Bienvenue dans votre Bloc-notes 📝",
@@ -146,12 +156,7 @@ def get_user_note(note_id: str) -> dict[str, Any] | None:
         return None
     path = paths.notes_dir / f"note_{safe_id}.json"
     with _NOTES_LOCK:
-        if path.exists():
-            try:
-                return json.loads(path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                pass
-    return None
+        return _read_note(path)
 
 
 def save_user_note(
@@ -176,7 +181,9 @@ def save_user_note(
         # Save a history version (backup) before overwriting
         if path.exists():
             try:
-                old_note = json.loads(path.read_text(encoding="utf-8"))
+                old_note = _read_note(path)
+                if old_note is None:
+                    raise ValueError("Note illisible, enregistrement annulé.")
                 if (old_note.get("content") or "").strip() != note["content"].strip():
                     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
                     history_dir = paths.notes_dir / "history"
@@ -231,7 +238,7 @@ def delete_user_note(note_id: str) -> bool:
 
 def list_pdf_reader_files() -> list[str]:
     ensure_runtime_dirs()
-    return sorted((path.name for path in paths.pdf_reader_dir.glob("*.pdf")), key=str.lower)
+    return sorted((path.name for path in paths.pdf_reader_dir.glob("*.[pP][dD][fF]") if path.is_file()), key=str.lower)
 
 
 def get_pdf_reader_file_path(filename: str) -> Path | None:
@@ -251,8 +258,15 @@ def save_pdf_reader_upload(uploaded_file: Any) -> str:
         raise ValueError("Seuls les fichiers PDF sont acceptes.")
     target = paths.pdf_reader_dir / filename
     uploaded_file.file.seek(0)
-    with target.open("wb") as handle:
-        shutil.copyfileobj(uploaded_file.file, handle)
+    descriptor, temporary = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            shutil.copyfileobj(uploaded_file.file, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
     return filename
 
 

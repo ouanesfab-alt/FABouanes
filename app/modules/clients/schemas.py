@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, List
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 
 class ClientBaseSchema(BaseModel):
@@ -11,8 +11,8 @@ class ClientBaseSchema(BaseModel):
     phone: str | None = None
     address: str | None = None
     notes: str | None = None
-    opening_credit: float = Field(default=0.0)
-    credit_limit: Decimal | None = Field(default=None)
+    opening_credit: Decimal = Field(default=Decimal("0.00"), ge=0, max_digits=15, decimal_places=2)
+    credit_limit: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
 
     @field_validator("name")
     @classmethod
@@ -30,41 +30,14 @@ class ClientBaseSchema(BaseModel):
         cleaned = str(val).strip()
         return cleaned if cleaned else None
 
-    @field_validator("credit_limit", mode="before")
+    @field_validator("opening_credit", "credit_limit", mode="before")
     @classmethod
-    def clean_credit_limit(cls, val: Any) -> Decimal | None:
-        if val is None or val == "":
-            return None
-        if isinstance(val, (int, float, Decimal)):
-            d_val = Decimal(str(val))
-        else:
-            cleaned = str(val).replace(",", ".").replace(" ", "").replace("\xa0", "").strip()
-            if not cleaned:
-                return None
-            try:
-                d_val = Decimal(cleaned)
-            except Exception as exc:
-                raise ValueError("Le plafond de crédit doit être un nombre valide.") from exc
-        if d_val < Decimal("0"):
-            raise ValueError("Le plafond de crédit ne peut pas être négatif.")
-        return d_val
-
-    @field_validator("opening_credit", mode="before")
-    @classmethod
-    def parse_credit(cls, val: Any) -> float:
-        if val is None or val == "":
-            return 0.0
-        if isinstance(val, (int, float)):
-            f_val = float(val)
-        else:
-            try:
-                cleaned = str(val).replace(",", ".").replace(" ", "").replace("\xa0", "").strip()
-                f_val = float(cleaned)
-            except (ValueError, TypeError) as e:
-                raise ValueError("Le solde initial doit etre un nombre valide.") from e
-        if f_val < 0:
-            raise ValueError("Le crédit initial ne peut pas être négatif.")
-        return f_val
+    def normalize_amount(cls, value: Any, info: ValidationInfo) -> Any:
+        if isinstance(value, str):
+            value = "".join(value.split()).replace(",", ".")
+        if value is None or value == "":
+            return Decimal("0.00") if info.field_name == "opening_credit" else None
+        return value
 
 
 class ClientCreateSchema(ClientBaseSchema):
@@ -75,37 +48,7 @@ class ClientUpdateSchema(ClientBaseSchema):
     pass
 
 
-class ClientValidationSchema(BaseModel):
-    name: str = Field(..., min_length=1)
-    phone: str | None = Field(default="")
-    address: str | None = Field(default="")
-    notes: str | None = Field(default="")
-    opening_credit: Decimal | None = Field(default=Decimal("0.0000"))
-    credit_limit: Decimal | None = Field(default=None)
-
-    @field_validator("name", mode="before")
-    @classmethod
-    def clean_name(cls, value: str) -> str:
-        if not value or not str(value).strip():
-            raise ValueError("Le nom du client ne peut pas être vide.")
-        return str(value).strip()
-
-    @field_validator("opening_credit", mode="before")
-    @classmethod
-    def clean_opening_credit(cls, value: object) -> Decimal:
-        if value is None or value == "":
-            return Decimal("0.0000")
-        if isinstance(value, (int, float, Decimal)):
-            val = Decimal(str(value))
-        else:
-            cleaned = str(value).replace(" ", "").replace("\xa0", "").replace(",", ".")
-            try:
-                val = Decimal(cleaned)
-            except Exception as exc:
-                raise ValueError("Le montant du crédit initial est invalide.") from exc
-        if val < 0:
-            raise ValueError("Le crédit initial ne peut pas être négatif.")
-        return val
+ClientValidationSchema = ClientCreateSchema
 
 
 class ClientHistoryRowSchema(BaseModel):

@@ -247,7 +247,7 @@ def test_assistant_agent_generator_text_response():
     from app.modules.assistant import service as asvc
 
     async def _fake_stream(*args, **kwargs):
-        yield {"type": "text", "text": "Réponse finale OK"}
+        yield {"type": "text_chunk", "text": "Réponse finale OK"}
 
     async def _run():
         events = []
@@ -264,7 +264,8 @@ def test_assistant_agent_generator_text_response():
         return events
 
     events = asyncio.run(_run())
-    assert isinstance(events, list) and len(events) > 0
+    assert events[-1]["type"] == "final_response"
+    assert events[-1]["text"] == "Réponse finale OK"
 
 
 def test_assistant_ollama_agent_and_429_retry():
@@ -535,7 +536,9 @@ def test_backup_jobs_and_assistant_sse_and_tool_loop():
         return evs
 
     tool_evs = asyncio.run(_run_tool_loop())
-    assert len(tool_evs) > 0
+    assert tool_evs[-1]["type"] == "final_response"
+    assert tool_evs[-1]["text"] == "Voici la liste."
+    assert call_count["n"] == 2
 
 
 def test_stock_service_document_totals_and_other_ops():
