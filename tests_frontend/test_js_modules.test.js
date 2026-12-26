@@ -201,15 +201,16 @@ test('Offline single operation requires a matching receipt and coalesces double 
     }
 });
 
+const formsListeners = {};
+
 async function loadForms(context) {
-    const listeners = {};
-    context.mock.method(document, 'addEventListener', (name, handler) => { listeners[name] = handler; });
+    context.mock.method(document, 'addEventListener', (name, handler) => { formsListeners[name] = handler; });
     const previous = window.addEventListener;
     window.addEventListener = document.addEventListener;
     context.after(() => { window.addEventListener = previous; });
     const formsUrl = pathToFileURL(path.resolve('static/js/modules/forms.js')).href;
-    const forms = await import(`${formsUrl}?t=${encodeURIComponent(context.name)}`);
-    return {forms, listeners};
+    const forms = await import(formsUrl);
+    return {forms, listeners: formsListeners};
 }
 
 test('forms only initializes empty dates on write forms', async context => {
