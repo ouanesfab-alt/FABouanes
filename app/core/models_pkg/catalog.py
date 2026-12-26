@@ -64,10 +64,10 @@ class StockMovement(SQLModel, table=True):
     item_kind: str
     item_id: int
     direction: str
-    quantity: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
+    quantity: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(17, 4)))
     unit: str | None = Field(default=None)
-    stock_before: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
-    stock_after: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
+    stock_before: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(17, 4)))
+    stock_after: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(17, 4)))
     reason: str | None = Field(default=None)
     reference_type: str | None = Field(default=None)
     reference_id: int | None = Field(default=None)

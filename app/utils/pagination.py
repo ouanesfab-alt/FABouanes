@@ -69,9 +69,14 @@ def parse_pagination(args: Any, *, default_page_size: int = DEFAULT_PAGE_SIZE) -
         page_size = int((args or {}).get("page_size", default_page_size) or default_page_size)
     except Exception:
         page_size = default_page_size
-    page = max(page, 1)
+    page = min(max(page, 1), 2_147_483_647)
     page_size = min(max(page_size, 1), MAX_PAGE_SIZE)
     return page, page_size, (page - 1) * page_size
+
+
+def api_pagination(args: Any) -> tuple[int, int]:
+    page, page_size, _offset = parse_pagination(args, default_page_size=50)
+    return page, min(page_size, 100)
 
 
 def pagination_context(

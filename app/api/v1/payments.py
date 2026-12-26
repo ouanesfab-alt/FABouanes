@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, Depends, Request
+from app.utils.pagination import api_pagination
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import api_error, api_success, require_api_user
@@ -18,8 +19,7 @@ router = APIRouter(prefix="/api/v1", tags=["payments"])
 @router.get("/payments")
 async def api_get_payments(request: Request, db: AsyncSession = Depends(get_async_session)):
     await asyncio.to_thread(require_api_user, request, PERMISSION_OPERATIONS_READ)
-    page = max(int(request.query_params.get("page", 1)), 1)
-    page_size = min(max(int(request.query_params.get("page_size", 50)), 1), 100)
+    page, page_size = api_pagination(request.query_params)
     from app.modules.payments.repository import PaymentRepository
 
     repo = PaymentRepository(db)

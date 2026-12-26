@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from app.utils.pagination import api_pagination
 from pydantic import BaseModel
 
 from app.api.deps import api_success, require_api_user
@@ -33,8 +34,7 @@ class UnlockUserResponse(BaseModel):
 )
 async def api_audit_logs(request: Request):
     require_api_user(request, PERMISSION_AUDIT_READ)
-    page = max(int(request.query_params.get("page", "1") or "1"), 1)
-    page_size = min(max(int(request.query_params.get("page_size", "50") or "50"), 1), 100)
+    page, page_size = api_pagination(request.query_params)
     rows = await list_audit_logs(dict(request.query_params), limit=page_size)
     meta = {
         "page": page,

@@ -104,7 +104,27 @@
           <td class="text-break">{{ system_status.performance.sample_query_plan or '-' }}</td>
         </tr>
         <tr>
-          <th>Réconciliation financière</th>
+          <th>Audit financier global</th>
+          <td>
+            {% set report = system_status.financial_audit %}
+            {% if report %}
+            <span class="list-pill {{ 'emerald' if report.ok else ('amber' if report.error_count else 'red') }}">
+              {{ report.summary }}
+            </span>
+            {% if report.failed_checks %}
+            <div class="small">Contrôles indisponibles
+              {% for check in report.failed_checks %}
+              {{ {'clients':'Clients', 'suppliers':'Fournisseurs', 'stock':'Stock', 'scf':'SCF'}[check] }}{{ ', ' if not loop.last }}
+              {% endfor %}
+            </div>
+            {% endif %}
+            {% else %}
+            Audit indisponible
+            {% endif %}
+          </td>
+        </tr>
+        <tr>
+          <th>Réconciliation des soldes clients</th>
           <td>
             {% if system_status.reconciliation.ok %}
             <span class="list-pill emerald"><i class="bi bi-check-circle-fill"></i>Conforme (0 écart)</span>

@@ -1,0 +1,178 @@
+from datetime import date
+from decimal import Decimal
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select
+from starlette.datastructures import FormData
+
+from app.core.async_db import get_async_sessionmaker
+from app.core.models import FinishedProduct, ProductionBatch, RawMaterial, StockMovement
+from app.core.uow import _post_commit_hooks
+from app.modules.accounting.service import AccountingService
+from app.modules.catalog import repository, stock_service
+from app.modules.production import service, web
+from app.modules.production.schemas import ProductionCreateSchema
+
+
+def test_production_api_accepts_equivalent_recipes_and_rejects_partial_lines():
+    base = {"finished_product_id": 1, "output_quantity": "1"}
+    items = [{"raw_material_id": 2, "quantity": "1.2345"}]
+    structured = ProductionCreateSchema(**base, items=items)
+    legacy = ProductionCreateSchema(**base, raw_material_ids=[2], quantities=["1.2345"])
+    assert structured.items == legacy.items
+    for quantities in (["1"], ["1", "0"], ["1", "-1"], ["1", "1.00001"]):
+        with pytest.raises(ValueError):
+            ProductionCreateSchema(**base, raw_material_ids=[2, 3], quantities=quantities)
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_production_quantities_reversal_and_rejected_lines():
+    async with get_async_sessionmaker()() as session:
+        material = RawMaterial(name=str(uuid4()), stock_qty=Decimal("10"), avg_cost=Decimal("3.4567"))
+        product = FinishedProduct(name=str(uuid4()))
+        session.add_all([material, product])
+        await session.flush()
+        form = {
+            "finished_product_id": product.id,
+            "output_quantity": "1.0001",
+            "raw_material_id[]": [material.id, material.id],
+        }
+        for quantities in (["1"], ["1", "0"], ["1", "-1"], ["1", "abc"], ["1", "1.00001"], ["6", "6"]):
+            with pytest.raises(ValueError):
+                await service.create_production_from_form({**form, "quantity[]": quantities}, db=session)
+        batches = select(ProductionBatch).where(ProductionBatch.finished_product_id == product.id)
+        assert not (await session.scalars(batches)).all()
+        assert material.stock_qty == 10
+        with (
+            patch.object(service, "log_activity"),
+            patch.object(service, "audit_event"),
+            patch.object(service, "mark_backup_needed"),
+            patch("app.modules.catalog.stock_service.emit"),
+        ):
+            for _iteration in range(2):
+                result = await service.create_production_from_form(
+                    {**form, "quantity[]": ["1.2345", "0.0001"]}, db=session
+                )
+                await session.refresh(material)
+                assert material.stock_qty == Decimal("8.7654")
+                today = date.today().isoformat()
+                rows, total = await repository.list_production_batches(product.name, today, today, db=session)
+                assert total == 1
+                assert rows[0]["output_quantity"] == Decimal("1.0001")
+                assert await repository.list_production_batches(product.name, page=2, db=session) == ([], 1)
+                assert await service.delete_production_by_id(result["batch_id"], db=session)
+                await session.refresh(material)
+                await session.refresh(product)
+                assert material.stock_qty == 10
+                assert material.avg_cost == Decimal("3.4567")
+                assert product.stock_qty == 0
+                movements = await session.scalars(
+                    select(StockMovement).where(StockMovement.reference_type == "production",
+                                                StockMovement.reference_id == result["batch_id"])
+                )
+                assert sorted(move.quantity for move in movements if move.item_kind == "raw") == [
+                    Decimal("0.0001"), Decimal("0.0001"), Decimal("1.2345"), Decimal("1.2345")
+                ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_production_redirect_rolls_back_flush_and_discards_hooks():
+    maker = get_async_sessionmaker()
+    name = str(uuid4())
+    request = AsyncMock()
+    request.form.return_value = FormData({
+        "finished_product_id": "1", "output_quantity": "1", "production_date": date.today().isoformat(),
+        "raw_material_id[]": "1", "quantity[]": "1",
+    })
+    hooks = []
+    token = _post_commit_hooks.set(hooks)
+
+    async def fail_after_flush(form, db):
+        db.add(RawMaterial(name=name))
+        await db.flush()
+        hooks.append(lambda: None)
+        raise ValueError("Échec après écriture")
+
+    try:
+        async with maker() as session, maker() as observer:
+            with (
+                patch.object(web, "require_permission", return_value=None),
+                patch.object(web, "csrf_protect", new_callable=AsyncMock),
+                patch.object(web, "flash"),
+                patch.object(web, "set_state_value"),
+                patch.object(web, "create_production_from_form", fail_after_flush),
+            ):
+                response = await web.new_production_submit(request, session)
+            assert response.status_code == 303
+            assert not session.in_transaction()
+            assert hooks == []
+            assert await observer.scalar(select(RawMaterial).where(RawMaterial.name == name)) is None
+    finally:
+        _post_commit_hooks.reset(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_catalog_stock_filters_and_recipe_pagination():
+    async with get_async_sessionmaker()() as session:
+        material = RawMaterial(name=str(uuid4()), stock_qty=Decimal("1.2345"), threshold_qty=2)
+        product = FinishedProduct(name=str(uuid4()), stock_qty=Decimal("3.0001"))
+        session.add_all([material, product])
+        await session.flush()
+        rows, total = await repository.list_raw_materials(material.name, "low", db=session)
+        assert total == 1 and rows[0]["is_low_stock"] == 1
+        assert rows[0]["stock_qty"] == Decimal("1.2345")
+        rows, total = await repository.list_finished_products(product.name, db=session)
+        assert total == 1 and rows[0]["stock_qty"] == Decimal("3.0001")
+        lines = [{"material": material.model_dump(), "qty": "1.2345"}]
+        recipe = await service.save_recipe_definition(product.id, product.name, "", lines, None, db=session)
+        lines[0]["qty"] = "0.0012"
+        updated = await service.save_recipe_definition(product.id, product.name, "modifiée", lines, None, db=session)
+        await session.flush()
+        assert updated == recipe
+        rows, total = await repository.list_recipes(page_size=1, db=session)
+        assert rows[0]["id"] == recipe and rows[0]["notes"] == "modifiée"
+        assert await repository.list_recipes(page=total + 1, page_size=1, db=session) == ([], total)
+        saved = await repository.load_saved_recipes(db=session)
+        current = next(entry for entry in saved if entry["id"] == recipe)
+        assert len(current["items"]) == 1
+        assert Decimal(str(current["items"][0]["quantity"])) == Decimal("0.0012")
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("kind", ["raw", "finished"])
+async def test_purchase_reversal_after_partial_consumption(kind):
+    async with get_async_sessionmaker()() as session:
+        model = RawMaterial if kind == "raw" else FinishedProduct
+        item = model(name=str(uuid4()), stock_qty=10, avg_cost=20)
+        session.add(item)
+        await session.flush()
+        with patch.object(stock_service, "emit"):
+            purchase = await stock_service.create_purchase_record(
+                None, kind, 10, 40, date.today().isoformat(), "", item_id=item.id, db=session
+            )
+            assert item.stock_qty == 20 and item.avg_cost == 30
+            item.stock_qty = Decimal("18")
+            await session.flush()
+            assert await stock_service.reverse_purchase(purchase, db=session)
+            await session.refresh(item)
+            assert item.stock_qty == 8
+            assert item.avg_cost == Decimal("17.5")
+            assert not await stock_service.reverse_purchase(purchase, db=session)
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_subreports_preserve_technical_failures():
+    async with get_async_sessionmaker()() as session:
+        with patch.object(session, "execute", side_effect=RuntimeError("indisponible")):
+            for check in (AccountingService.reconcile_supplier_balances, AccountingService.reconcile_stock_balance):
+                result = await check(session)
+                assert result["ok"] is False and result["error"]
+        with patch("app.modules.accounting.scf_service.SCFService.get_balance_generale", side_effect=RuntimeError):
+            result = await AccountingService.reconcile_scf_balance(session)
+            assert result["ok"] is False and result["error"]

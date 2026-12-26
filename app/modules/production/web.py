@@ -4,14 +4,16 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.async_db import get_async_session
 from app.core.permissions import PERMISSION_PRODUCTION_DELETE, PERMISSION_PRODUCTION_READ, PERMISSION_PRODUCTION_WRITE
 from app.core.request_state import set_state_value
+from app.core.uow import rollback_request
 from app.modules.catalog.schemas import parse_decimal
+from app.modules.production.repository import recipe_detail
 from app.modules.production.schemas import ProductionBatchCreate
 from app.modules.production.service import (
     create_production_from_form,
@@ -42,7 +44,7 @@ def parse_production_form(form) -> dict:
     quantities = form.getlist("quantity[]")
 
     items = []
-    for r_id, qty in zip(raw_ids, quantities, strict=False):
+    for r_id, qty in zip(raw_ids, quantities, strict=True):
         if r_id or qty:
             try:
                 items.append({
@@ -86,6 +88,7 @@ async def production_submit(request: Request, db: AsyncSession = Depends(get_asy
         await create_production_from_form(form, db=db)
         flash(request, "Production multi-matières enregistrée avec coût de revient.", "success")
     except Exception as exc:
+        await rollback_request(db)
         from app.core.exceptions import get_friendly_error_message
 
         errors = (
@@ -95,6 +98,25 @@ async def production_submit(request: Request, db: AsyncSession = Depends(get_asy
         )
         flash(request, f"Erreur : {', '.join(errors)}", "danger")
     return RedirectResponse("/production", status_code=303)
+
+
+@router.get("/production/recipes/{recipe_id}", name="production_recipe")
+async def production_recipe(request: Request, recipe_id: int, db: AsyncSession = Depends(get_async_session)):
+    denied = require_permission(request, PERMISSION_PRODUCTION_READ)
+    if denied:
+        return denied
+    recipe = await recipe_detail(recipe_id, db)
+    if recipe is None:
+        return JSONResponse({"success": False}, status_code=404)
+    data = {
+        "name": recipe["name"],
+        "finished_product_id": recipe["finished_product_id"],
+        "items": [
+            {"raw_material_id": line["raw_material_id"], "quantity": str(line["quantity"])}
+            for line in recipe["items"]
+        ],
+    }
+    return JSONResponse({"success": True, "data": data}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/production/new", name="new_production")
@@ -136,6 +158,7 @@ async def new_production_submit(request: Request, db: AsyncSession = Depends(get
             return RedirectResponse(f"/print/production/{result['batch_id']}", status_code=303)
         return RedirectResponse("/production", status_code=303)
     except Exception as exc:
+        await rollback_request(db)
         from app.core.exceptions import get_friendly_error_message
 
         errors = (
@@ -181,6 +204,7 @@ async def edit_production_notes(request: Request, db: AsyncSession = Depends(get
         )
         flash(request, "Notes de production mises à jour.", "success")
     except Exception as exc:
+        await rollback_request(db)
         from app.core.exceptions import get_friendly_error_message
 
         flash(request, get_friendly_error_message(exc), "danger")

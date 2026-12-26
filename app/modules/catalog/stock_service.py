@@ -46,16 +46,17 @@ def _extract_weight_from_unit(unit: str | None) -> Decimal:
 
 def qty_to_kg(quantity: Decimal | float | int | str, unit: str | None) -> Decimal:
     qty_val = Decimal(str(quantity or 0))
-    if not isinstance(unit, str):
-        return qty_val
-    unit_name = unit.strip().lower()
+    unit_name = unit.strip().lower() if isinstance(unit, str) else ""
     if unit_name.startswith("sac"):
-        return qty_val * _extract_weight_from_unit(unit)
-    if unit_name in {"qt", "quintal"}:
-        return qty_val * Decimal("100")
-    if unit_name in {"tonne", "tonnes", "t"}:
-        return qty_val * Decimal("1000")
-    return qty_val
+        qty_val *= _extract_weight_from_unit(unit)
+    elif unit_name in {"qt", "quintal"}:
+        qty_val *= Decimal("100")
+    elif unit_name in {"tonne", "tonnes", "t"}:
+        qty_val *= Decimal("1000")
+    stock_quantity = round(qty_val, 4)
+    if qty_val and not stock_quantity:
+        raise ValidationError("La quantité est inférieure à la précision du stock.", field="quantity")
+    return stock_quantity
 
 
 def unit_price_to_kg(unit_price: Decimal | float | int | str, unit: str | None) -> Decimal:
@@ -134,6 +135,7 @@ async def record_stock_movement(
         logging.getLogger("fabouanes").warning(
             "Failed to record stock movement for %s #%s", item_kind, item_id, exc_info=True
         )
+        raise
 
 
 async def recalc_raw_material_avg_cost(material_id: int, db: AsyncSession | None = None) -> None:
@@ -349,6 +351,21 @@ async def _refresh_sale_profits_for_item_impl(
     )
 
 
+def trade_values(quantity, unit_price) -> tuple[Decimal, Decimal]:
+    try:
+        amount = Decimal(str(quantity))
+        price = Decimal(str(unit_price))
+    except ArithmeticError as exc:
+        raise ValidationError("Quantité ou prix invalide.") from exc
+    if not amount.is_finite() or not 0 < amount < Decimal("1e13"):
+        raise ValidationError("La quantité doit être positive et finie.", field="quantity")
+    if not price.is_finite() or not 0 <= price < Decimal("1e13"):
+        raise ValidationError("Le prix unitaire doit être positif ou nul et fini.", field="unit_price")
+    if amount != round(amount, 6) or price != round(price, 6):
+        raise ValidationError("Les lignes commerciales acceptent six décimales maximum.")
+    return amount, price
+
+
 async def create_purchase_record(
     supplier_id,
     item_kind_or_raw_id,
@@ -410,8 +427,7 @@ async def _create_purchase_record_impl(
         raise ValidationError("La date d'achat ne peut pas être dans le futur.", field="purchase_date")
 
     custom_item_name = str(custom_item_name or "").strip()
-    qty_dec = Decimal(str(qty or 0))
-    unit_price_dec = Decimal(str(unit_price or 0))
+    qty_dec, unit_price_dec = trade_values(qty, unit_price)
     total = round(qty_dec * unit_price_dec, 2)
     qty_kg = qty_to_kg(qty_dec, unit)
     unit_price_kg = unit_price_to_kg(unit_price_dec, unit)
@@ -579,8 +595,7 @@ async def _create_sale_record_impl(
     custom_item_name: str,
     db: AsyncSession,
 ) -> tuple[str, int]:
-    qty_dec = Decimal(str(qty or 0))
-    unit_price_dec = Decimal(str(unit_price or 0))
+    qty_dec, unit_price_dec = trade_values(qty, unit_price)
     total = round(qty_dec * unit_price_dec, 2)
     requested_sale_type = (sale_type or "").strip().lower()
     if requested_sale_type not in {"cash", "credit"}:
@@ -1035,11 +1050,15 @@ async def _reverse_production_impl(batch_id: int, db: AsyncSession) -> bool:
 
     items_res = await db.execute(select(ProductionBatchItem).where(ProductionBatchItem.batch_id == batch_id))
     items = items_res.scalars().all()
+    material_ids = {item.raw_material_id for item in items}
+    material_res = await db.execute(
+        select(RawMaterial).where(RawMaterial.id.in_(material_ids)).order_by(RawMaterial.id).with_for_update()
+    )
+    materials = {material.id: material for material in material_res.scalars().all()}
+    if material_ids != materials.keys():
+        raise ValueError("Annulation impossible, une matière du lot est introuvable.")
     for item in items:
-        material_res = await db.execute(
-            select(RawMaterial).where(RawMaterial.id == item.raw_material_id).with_for_update()
-        )
-        material = material_res.scalar_one_or_none()
+        material = materials[item.raw_material_id]
         mat_stock_before = Decimal(str(material.stock_qty if material else 0))
         item_qty_dec = Decimal(str(item.quantity or 0))
         mat_stock_after = mat_stock_before + item_qty_dec

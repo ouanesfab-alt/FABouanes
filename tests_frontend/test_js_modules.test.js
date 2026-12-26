@@ -233,4 +233,82 @@ test('All target=_blank links include rel=noopener and templates avoid raw alert
     assert.deepStrictEqual(alerts, [], `Raw alert() found in templates: ${alerts.join(', ')}`);
 });
 
+function productionForm(fetch) {
+    const template = fs.readFileSync('templates/production_new.html', 'utf8');
+    const script = template.slice(template.indexOf('const ingredientRows ='), template.lastIndexOf('</script>'));
+    const controls = {};
+    const document = {
+        getElementById(id) {
+            return controls[id] ??= {
+                style: {}, value: '', options: [], selectedOptions: [], children: [],
+                addEventListener() {},
+                appendChild(row) { this.children.push(row); },
+                replaceChildren(...rows) { this.children = rows; }
+            };
+        },
+        createElement() {
+            const fields = {};
+            return {
+                querySelectorAll: () => [],
+                querySelector(selector) {
+                    return fields[selector] ??= {
+                        value: selector === '.material-select' ? '1' : '',
+                        style: {}, setCustomValidity(message) { this.error = message; }
+                    };
+                }
+            };
+        }
+    };
+    const init = new Function('document', 'RAW_MATERIALS', 'SAVED_RECIPES', 'fetch', 'console',
+        script + '\nreturn {updateRecipeSummary, addIngredient, loadRecipe};');
+    const methods = init(document, [{id: 1, stock_qty: 10, unit: 'kg'}], [], fetch, {warn() {}});
+    return {...methods, controls};
+}
+
+test('Production combines repeated materials and compares decimal quantities exactly', () => {
+    const form = productionForm();
+    form.addIngredient();
+    const {ingredientRows, outputQty, recipeStatus} = form.controls;
+    const inputs = ingredientRows.children.map(row => row.querySelector('.qty-input'));
+    outputQty.value = '0.30';
+    inputs[0].value = '0.1';
+    inputs[1].value = '0.2';
+    form.updateRecipeSummary();
+    assert.equal(recipeStatus.textContent, 'Recette équilibrée');
+    inputs.forEach(input => { input.value = '6'; });
+    form.updateRecipeSummary();
+    assert.ok(inputs.every(input => input.error));
+    assert.equal(ingredientRows.children[0].querySelector('.stock-left').value, '-2 kg');
+    ingredientRows.children.pop();
+    form.updateRecipeSummary();
+    assert.equal(inputs[0].error, '');
+});
+
+test('Production ignores superseded responses and retains rows on failure', async () => {
+    const pending = {};
+    const form = productionForm(url => new Promise(resolve => { pending[url.split('/').pop()] = resolve; }));
+    const {finishedProduct, savedRecipe, recipeName, btnSubmit, recipeNotice, ingredientRows} = form.controls;
+    const response = name => ({ok: true, json: async () => ({success: true,
+        data: {name, finished_product_id: 1, items: [{raw_material_id: 1, quantity: 1}]}})});
+    finishedProduct.value = '1';
+    savedRecipe.value = '1';
+    const first = form.loadRecipe('1');
+    savedRecipe.value = '2';
+    const second = form.loadRecipe('2');
+    assert.equal(btnSubmit.disabled, true);
+    pending[2](response('B'));
+    await second;
+    pending[1](response('A'));
+    await first;
+    assert.equal(recipeName.value, 'B');
+    const row = ingredientRows.children[0];
+    savedRecipe.value = '3';
+    const failed = form.loadRecipe('3');
+    pending[3]({ok: false, status: 500});
+    await failed;
+    assert.equal(btnSubmit.disabled, false);
+    assert.match(recipeNotice.textContent, /indisponible/);
+    assert.equal(ingredientRows.children[0], row);
+});
+
 

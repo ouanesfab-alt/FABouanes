@@ -19,7 +19,7 @@ from app.core.request_state import get_state_value
 from app.modules.sales.repository import RawSaleRepository, SaleDocumentRepository, SaleRepository
 from app.modules.sales.schemas import SaleFormSchema
 from app.modules.sales.schemas import SalesValidator
-from app.modules.catalog.stock_service import qty_to_kg
+from app.modules.catalog.stock_service import qty_to_kg, trade_values
 
 logger = logging.getLogger(__name__)
 
@@ -67,8 +67,7 @@ class SalesCommands:
         allow_overlimit: bool = False,
         skip_credit_check: bool = False,
     ) -> Tuple[str, int]:
-        d_qty = Decimal(str(qty))
-        d_unit_price = Decimal(str(unit_price))
+        d_qty, d_unit_price = trade_values(qty, unit_price)
         total = round(d_qty * d_unit_price, 2)
         requested_sale_type = normalize_sale_type(sale_type, client_id)
 

@@ -237,6 +237,23 @@ async def test_reconcile_financial_system_and_assistant():
         assert system_res["total_anomalies"] == 0
         assert "✅" in system_res["summary"]
 
+        for failed, expected in (
+            ([m_scf], ["scf"]),
+            ([m_stk], ["stock"]),
+            ([m_sup, m_stk, m_scf], ["suppliers", "stock", "scf"]),
+        ):
+            for check in failed:
+                check.return_value.update(ok=False, error="indisponible")
+            result = await AccountingService.reconcile_financial_system(mock_db)
+            assert result["ok"] is False
+            assert result["status"] == "Audit incomplet"
+            assert result["failed_checks"] == expected
+            assert result["error_count"] == len(failed)
+            assert result["total_anomalies"] == 0
+            for check in failed:
+                check.return_value.pop("error")
+                check.return_value["ok"] = True
+
         # Test assistant call to run_financial_reconciliation
         from unittest.mock import AsyncMock
         mock_session_ctx = MagicMock()

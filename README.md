@@ -10,8 +10,7 @@
   <img src="https://img.shields.io/badge/python-3.11+-3776AB.svg?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/framework-FastAPI-009688.svg?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/database-PostgreSQL%2018-336791.svg?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" />
-  <img src="https://img.shields.io/badge/tests-251%20passed-brightgreen.svg?style=flat-square&logo=pytest&logoColor=white" alt="251 tests" />
-  <img src="https://img.shields.io/badge/coverage-≥85%25-brightgreen.svg?style=flat-square" alt="Coverage ≥ 85%" />
+  <img src="https://img.shields.io/badge/tests-Pytest%20%2B%20Node-blue.svg?style=flat-square" alt="Tests Pytest et Node" />
   <img src="https://img.shields.io/badge/license-Proprietary-lightgrey.svg?style=flat-square" alt="License" />
 </p>
 
@@ -100,13 +99,13 @@ flowchart TB
 | Couche | Technologies |
 |---|---|
 | **Backend** | Python 3.11+, FastAPI, Pydantic v2, Uvicorn |
-| **Base de données** | PostgreSQL 18/16, SQLAlchemy 2.0 Async, Alembic (38 migrations) |
+| **Base de données** | PostgreSQL 18/16, SQLAlchemy 2.0 Async, Alembic |
 | **Frontend** | HTML5, Vanilla CSS, Bootstrap 5, ES6 Modules, Chart.js |
 | **PWA** | Service Workers, Web App Manifest, IndexedDB |
 | **Desktop** | Inno Setup 6, PyInstaller, pywebview |
 | **IA** | Google Gemini API (cloud) · Ollama `qwen2.5:7b` (local) |
 | **Sécurité** | PyJWT, CSRF Guard, CSP Nonces, RateLimitStore (mémoire / Redis / DB) |
-| **Tests** | Pytest (251 tests), Coverage.py (≥ 85%), Ruff linter |
+| **Tests** | Pytest, Coverage.py, Ruff linter |
 
 ---
 
@@ -203,11 +202,11 @@ FABouanes/
 │   │   ├── sales/        # Ventes & facturation
 │   │   └── users/        # Authentification & rôles
 │   └── web/              # Contrôleurs Jinja2
-├── alembic/              # 38 migrations de schéma
+├── alembic/              # Migrations de schéma
 ├── installer/            # Scripts Inno Setup 6
 ├── static/               # CSS, JS ES6, PWA, Service Worker
 ├── templates/            # Gabarits HTML Jinja2
-├── tests/                # 251 tests Pytest
+├── tests/                # Tests Pytest
 ├── tests_frontend/       # Tests JS Node.js
 ├── setup_termux.sh       # Installateur automatique Termux
 ├── launcher.py           # Point d'entrée CLI & GUI
@@ -237,7 +236,7 @@ FABouanes/
 ## Tests & Qualité
 
 ```bash
-# Suite complète backend (251 tests, couverture ≥ 85%)
+# Suite complète backend
 python -m pytest tests/ -q
 
 # Tests frontend JavaScript
@@ -247,13 +246,23 @@ node --test tests_frontend/test_js_modules.test.js
 python -m ruff check app/
 ```
 
-| Métrique | Valeur |
-|---|---|
-| Tests automatisés | **251** |
-| Taux de réussite | **100%** |
-| Couverture Python Core | **≥ 85%** (seuil CI enforced) |
-| Statements couverts | 4 875 / 5 735 |
-| Linter | Ruff (zéro warning) |
+Le workflow [CI](.github/workflows/ci.yml) mesure la couverture avec le périmètre défini dans `pyproject.toml` et impose un minimum de 75 %. Le rapport XML de chaque exécution fournit les résultats de la révision testée. Pour vérifier les tests collectés, utiliser `python -m pytest --collect-only`. Pour connaître la révision de base, utiliser `python -m alembic current` et comparer avec `python -m alembic heads`.
+
+Le [registre de recette du 26 décembre 2026](docs/recette_erp.md) détaille les mesures et les limites de la simulation. Pour inventorier les modèles, les fonctions et les déclarations de routes sans démarrer le serveur, exécuter `python scripts/erp_inventory.py`.
+
+## Production, stock et contrôle financier
+
+La révision Alembic `0016_trade_precision` conserve six décimales pour les quantités et prix unitaires des lignes d'achat et de vente. Leur conversion en kg est arrondie à quatre décimales avant le mouvement et lors de l'annulation. Le retour à deux décimales est refusé si des lignes perdraient de la précision. Prévoir une fenêtre de maintenance pour la modification des trois tables.
+
+- Les quantités de fabrication, les coûts unitaires et les mouvements conservent quatre décimales. Le coût interne de chaque ligne et du lot en conserve huit pour éviter un arrondi intermédiaire lors de l'annulation.
+- `POST /api/v1/production-batches` accepte `items` (liste de couples `raw_material_id`, `quantity`) ou les deux listes historiques `raw_material_id[]` et `quantity[]` de même longueur. Utiliser un seul format. Toutes les lignes doivent être valides et les quantités strictement positives.
+- La disponibilité est vérifiée sur le cumul par matière. L'annulation restitue les quantités et utilise le coût historique de chaque ligne. Un stock de produit fini insuffisant empêche l'annulation.
+- Après consommation partielle d'un achat, le calcul existant soustrait la valeur de l'achat de la valeur courante. Si le reliquat de valeur est non positif, le coût moyen courant est conservé. Faire contrôler ce cas par la comptabilité avant de changer de méthode.
+- En cas d'échec intercepté par les formulaires de fabrication ou d'achat, les écritures en attente et les actions après validation sont abandonnées. Une erreur de rapprochement produit « Audit incomplet » avec `failed_checks` et `error_count`. Les écarts métier restent comptés dans `total_anomalies`.
+
+### Mise à niveau
+
+Sauvegarder et vérifier une restauration sur une base isolée avant la migration. Comparer les stocks et les historiques avant et après `python -m alembic upgrade head`. La révision 0014 augmente la précision sans reconstituer les décimales déjà perdues. Son retour arrière refuse de tronquer des valeurs. La révision 0015 complète les valeurs par défaut SQL et le journal des sauvegardes. Planifier la migration hors des saisies concurrentes en raison des verrous de modification de schéma.
 
 ---
 

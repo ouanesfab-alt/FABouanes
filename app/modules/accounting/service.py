@@ -511,6 +511,17 @@ async def reconcile_supplier_balances(db: AsyncSession | None = None) -> dict:
         }
 
 
+def _stock_discrepancies(model):
+    return select(model).where(
+        or_(
+            model.stock_qty < 0,
+            and_(model.stock_qty > 0, model.avg_cost <= 0),
+            model.stock_qty.is_(None),
+            model.avg_cost.is_(None),
+        )
+    )
+
+
 async def reconcile_stock_balance(db: AsyncSession | None = None) -> dict:
     """
     Audit de cohérence physique et valorisation des stocks :
@@ -522,55 +533,32 @@ async def reconcile_stock_balance(db: AsyncSession | None = None) -> dict:
 
             async with session.begin_nested():
                 # 1. Produits finis
-                fp_res = await session.execute(select(FinishedProduct))
+                fp_res = await session.execute(_stock_discrepancies(FinishedProduct))
                 finished_products = fp_res.scalars().all()
                 # 2. Matières premières
-                rm_res = await session.execute(select(RawMaterial))
+                rm_res = await session.execute(_stock_discrepancies(RawMaterial))
                 raw_materials = rm_res.scalars().all()
 
-            for fp in finished_products:
-                if fp.stock_qty < Decimal("0.00"):
-                    discrepancies.append(
-                        {
-                            "item_kind": "finished",
-                            "item_id": fp.id,
-                            "name": fp.name,
-                            "stock_qty": float(fp.stock_qty),
-                            "anomaly": "Stock négatif interdit",
-                        }
-                    )
-                if fp.avg_cost <= Decimal("0.00") and fp.stock_qty > Decimal("0.00"):
-                    discrepancies.append(
-                        {
-                            "item_kind": "finished",
-                            "item_id": fp.id,
-                            "name": fp.name,
-                            "avg_cost": float(fp.avg_cost),
-                            "anomaly": "Coût Moyen Pondéré (PMP) manquant sur du stock physique",
-                        }
-                    )
-
-            for rm in raw_materials:
-                if rm.stock_qty < Decimal("0.00"):
-                    discrepancies.append(
-                        {
-                            "item_kind": "raw",
-                            "item_id": rm.id,
-                            "name": rm.name,
-                            "stock_qty": float(rm.stock_qty),
-                            "anomaly": "Stock négatif interdit",
-                        }
-                    )
-                if rm.avg_cost <= Decimal("0.00") and rm.stock_qty > Decimal("0.00"):
-                    discrepancies.append(
-                        {
-                            "item_kind": "raw",
-                            "item_id": rm.id,
-                            "name": rm.name,
-                            "avg_cost": float(rm.avg_cost),
-                            "anomaly": "Coût Moyen Pondéré (PMP) manquant sur du stock physique",
-                        }
-                    )
+            for kind, products in (("finished", finished_products), ("raw", raw_materials)):
+                for product in products:
+                    quantity = product.stock_qty
+                    cost = product.avg_cost
+                    if quantity is None:
+                        anomaly = "Quantité de stock manquante"
+                    elif quantity < 0:
+                        anomaly = "Stock négatif interdit"
+                    elif quantity > 0 and (cost is None or cost <= 0):
+                        anomaly = "Coût Moyen Pondéré (PMP) manquant sur du stock physique"
+                    else:
+                        continue
+                    discrepancies.append({
+                        "item_kind": kind,
+                        "item_id": product.id,
+                        "name": product.name,
+                        "stock_qty": float(quantity) if quantity is not None else None,
+                        "avg_cost": float(cost) if cost is not None else None,
+                        "anomaly": anomaly,
+                    })
 
             return {
                 "ok": len(discrepancies) == 0,
@@ -660,17 +648,33 @@ async def reconcile_financial_system(
             + stock_report.get("count", 0)
             + scf_report.get("count", 0)
         )
-        all_ok = total_anomalies == 0
-
-        summary_msg = (
-            "✅ Audit financier 360° conforme : Tous les soldes, stocks et états comptables sont intègres."
-            if all_ok
-            else f"⚠️ {total_anomalies} anomalie(s) ou écart(s) financier(s) détecté(s)."
-        )
+        reports = {
+            "clients": clients_report,
+            "suppliers": suppliers_report,
+            "stock": stock_report,
+            "scf": scf_report,
+        }
+        failed_checks = [
+            name for name, report in reports.items()
+            if report.get("error") or (report.get("ok") is not True and not report.get("count"))
+        ]
+        all_ok = not failed_checks and total_anomalies == 0
+        if failed_checks:
+            status = "Audit incomplet"
+            logger.warning("Contrôles financiers incomplets %s", failed_checks)
+            summary_msg = f"Audit incomplet. {len(failed_checks)} contrôle(s) en erreur, {total_anomalies} anomalie(s)."
+        elif all_ok:
+            status = "Conforme"
+            summary_msg = "✅ Audit financier 360° conforme."
+        else:
+            status = f"{total_anomalies} anomalie(s) détectée(s)"
+            summary_msg = f"⚠️ {status}"
 
         return {
             "ok": all_ok,
-            "status": "Conforme" if all_ok else f"{total_anomalies} anomalie(s) détectée(s)",
+            "status": status,
+            "failed_checks": failed_checks,
+            "error_count": len(failed_checks),
             "summary": summary_msg,
             "timestamp": datetime.now().isoformat(),
             "clients": clients_report,

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Request
+from app.utils.pagination import api_pagination
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import api_error, api_success, require_api_user
@@ -62,8 +63,7 @@ async def api_create_sale(
 @router.get("/sales")
 async def api_list_sales(request: Request, db: AsyncSession = Depends(get_async_session)):
     require_api_user(request, PERMISSION_OPERATIONS_READ)
-    page = max(int(request.query_params.get("page", 1)), 1)
-    page_size = min(max(int(request.query_params.get("page_size", 50)), 1), 100)
+    page, page_size = api_pagination(request.query_params)
     service = SalesService(db)
     rows, total = await service.list_sales(
         search=request.query_params.get("q"),
@@ -162,8 +162,7 @@ async def api_sale_document_detail(request: Request, document_id: int, db: Async
 @router.get("/recent-operations")
 async def api_recent_operations(request: Request, db: AsyncSession = Depends(get_async_session)):
     require_api_user(request, PERMISSION_OPERATIONS_READ)
-    page = max(int(request.query_params.get("page", 1)), 1)
-    page_size = min(max(int(request.query_params.get("page_size", 50)), 1), 100)
+    page, page_size = api_pagination(request.query_params)
     rows, total = await list_recent_operations(
         search=request.query_params.get("q"),
         date_from=request.query_params.get("date_from"),

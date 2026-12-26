@@ -152,18 +152,17 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
         raise ValueError("Produit final introuvable.")
     product = product_obj.model_dump()
 
-    # Filter valid raw IDs and quantities first
+    if len(raw_ids) != len(quantities):
+        raise ValueError("Chaque matière doit avoir une quantité.")
+    if output_qty != round(output_qty, 4):
+        raise ValueError("La quantité produite accepte quatre décimales maximum.")
     valid_inputs = []
-    for raw_id, qty_str in zip(raw_ids, quantities, strict=False):
-        if not raw_id:
-            continue
-        try:
-            qty = parse_decimal(qty_str) if qty_str is not None and str(qty_str).strip() else Decimal("0.00")
-        except Exception as exc:
-            logger.debug("Skipping invalid recipe quantity %r: %s", qty_str, exc)
-            continue
-        if qty <= Decimal("0"):
-            continue
+    for raw_id, qty_str in zip(raw_ids, quantities, strict=True):
+        if not raw_id or int(raw_id) <= 0:
+            raise ValueError("Sélectionnez une matière pour chaque ligne.")
+        qty = parse_decimal(qty_str)
+        if qty <= 0 or qty != round(qty, 4):
+            raise ValueError("Chaque quantité doit être positive avec quatre décimales maximum.")
         valid_inputs.append((int(raw_id), qty))
 
     recipe_lines = []

@@ -27,11 +27,11 @@ class ProductionBatch(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     finished_product_id: int = Field(foreign_key="finished_products.id")
-    output_quantity: Decimal = Field(sa_column=Column(Numeric(15, 2)))
-    production_cost: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
-    unit_cost: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
-    total_raw_quantity: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2), nullable=True))
-    waste_quantity: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2), nullable=True))
+    output_quantity: Decimal = Field(sa_column=Column(Numeric(17, 4)))
+    production_cost: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(21, 8)))
+    unit_cost: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(17, 4)))
+    total_raw_quantity: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(17, 4), nullable=True))
+    waste_quantity: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(17, 4), nullable=True))
     yield_rate: Decimal = Field(default=Decimal("100.00"), sa_column=Column(Numeric(6, 2), nullable=True))
     production_date: date
     notes: str | None = Field(default=None)
@@ -81,9 +81,9 @@ class ProductionBatchItem(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     batch_id: int = Field(foreign_key="production_batches.id")
     raw_material_id: int = Field(foreign_key="raw_materials.id")
-    quantity: Decimal = Field(sa_column=Column(Numeric(15, 2)))
-    unit_cost_snapshot: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
-    line_cost: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
+    quantity: Decimal = Field(sa_column=Column(Numeric(17, 4)))
+    unit_cost_snapshot: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(17, 4)))
+    line_cost: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(21, 8)))
 
     # Relationships
     batch: ProductionBatch | None = Relationship(
@@ -129,7 +129,7 @@ class SavedRecipeItem(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     recipe_id: int = Field(foreign_key="saved_recipes.id")
     raw_material_id: int = Field(foreign_key="raw_materials.id")
-    quantity: Decimal = Field(sa_column=Column(Numeric(15, 2)))
+    quantity: Decimal = Field(sa_column=Column(Numeric(17, 4)))
     position: int = Field(default=0)
 
     # Relationships

@@ -353,14 +353,16 @@ async def handle_insights(
         async with session_maker() as session:
             audit_report = await AccountingService.reconcile_financial_system(session)
             return {
-                "ok": audit_report.get("ok", True),
-                "status": audit_report.get("status", "Conforme"),
+                "ok": audit_report.get("ok", False),
+                "status": audit_report.get("status", "Audit incomplet"),
+                "failed_checks": audit_report.get("failed_checks", []),
+                "error_count": audit_report.get("error_count", 0),
                 "summary": audit_report.get("summary", ""),
                 "total_anomalies": audit_report.get("total_anomalies", 0),
                 "clients_anomalies": audit_report.get("clients", {}).get("count", 0),
                 "suppliers_anomalies": audit_report.get("suppliers", {}).get("count", 0),
                 "stock_anomalies": audit_report.get("stock", {}).get("count", 0),
-                "scf_status": audit_report.get("scf", {}).get("status", "Conforme"),
+                "scf_status": audit_report.get("scf", {}).get("status", "Audit incomplet"),
                 "details": {
                     "clients": audit_report.get("clients", {}).get("discrepancies", []),
                     "suppliers": audit_report.get("suppliers", {}).get("discrepancies", []),

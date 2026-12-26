@@ -627,6 +627,7 @@ class TestApiValidationSchemas:
         p = ProductionCreateSchema(
             finished_product_id=3,
             output_quantity=150,
+            items=[{"raw_material_id": 1, "quantity": 150}],
             production_date="2026-07-10",
             notes="Lot d'été",
         )

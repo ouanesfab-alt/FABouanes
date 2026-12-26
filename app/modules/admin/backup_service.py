@@ -302,7 +302,7 @@ async def _record_backup_run(
 ) -> None:
     await db.execute(
         text("""
-        INSERT INTO backup_runs (job_id, status, cloud_file_id, cloud_file_name, details_json, started_at, finished_at)
+        INSERT INTO backup_runs (job_id, status, cloud_file_id, cloud_file_name, details_json, created_at, completed_at)
         VALUES (:job_id, :status, '', :cloud_file_name, :details, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         """),
         {

@@ -88,6 +88,13 @@ async def execute_post_commit_hooks(hooks: list[Callable[..., Any]] | None = Non
             logger.warning("Post-commit action failed: %s", exc)
 
 
+async def rollback_request(session: AsyncSession) -> None:
+    hooks = _post_commit_hooks.get()
+    if hooks is not None:
+        hooks.clear()
+    await session.rollback()
+
+
 @asynccontextmanager
 async def unit_of_work(
     db: AsyncSession | None = None,

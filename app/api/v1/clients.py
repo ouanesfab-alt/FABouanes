@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path, PureWindowsPath
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from app.utils.pagination import api_pagination
 from sqlalchemy import case, column, func, literal_column, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,8 +50,7 @@ router = APIRouter(prefix="/api/v1", tags=["contacts"])
 @router.get("/clients")
 async def api_get_clients(request: Request, db: AsyncSession = Depends(get_async_session)):
     require_api_user(request, PERMISSION_CONTACTS_READ)
-    page = max(int(request.query_params.get("page", 1)), 1)
-    page_size = min(max(int(request.query_params.get("page_size", 50)), 1), 100)
+    page, page_size = api_pagination(request.query_params)
     service = ClientService(db)
     rows, total = await service.list_clients_with_stats(
         search=request.query_params.get("q"), page=page, page_size=page_size
@@ -364,8 +364,7 @@ async def api_client_history(
 @router.get("/suppliers")
 async def api_get_suppliers(request: Request, db: AsyncSession = Depends(get_async_session)):
     require_api_user(request, PERMISSION_CONTACTS_READ)
-    page = max(int(request.query_params.get("page", 1)), 1)
-    page_size = min(max(int(request.query_params.get("page_size", 50)), 1), 100)
+    page, page_size = api_pagination(request.query_params)
     rows, total = await list_suppliers(search=request.query_params.get("q"), page=page, page_size=page_size, db=db)
     meta = {"page": page, "page_size": page_size, "returned": len(rows), "total": total}
     res_data = api_success(rows, meta)
@@ -462,8 +461,7 @@ async def api_delete_supplier(request: Request, supplier_id: int, db: AsyncSessi
 @router.get("/raw-materials")
 async def api_get_raw_materials(request: Request, db: AsyncSession = Depends(get_async_session)):
     require_api_user(request, PERMISSION_CATALOG_READ)
-    page = max(int(request.query_params.get("page", 1)), 1)
-    page_size = min(max(int(request.query_params.get("page_size", 50)), 1), 100)
+    page, page_size = api_pagination(request.query_params)
     rows, total = await list_raw_materials(
         search=request.query_params.get("q"),
         status=request.query_params.get("status"),
@@ -531,8 +529,7 @@ async def api_delete_raw_material(request: Request, material_id: int, db: AsyncS
 @router.get("/finished-products")
 async def api_get_finished_products(request: Request, db: AsyncSession = Depends(get_async_session)):
     require_api_user(request, PERMISSION_CATALOG_READ)
-    page = max(int(request.query_params.get("page", 1)), 1)
-    page_size = min(max(int(request.query_params.get("page_size", 50)), 1), 100)
+    page, page_size = api_pagination(request.query_params)
     rows, total = await list_finished_products(
         search=request.query_params.get("q"), page=page, page_size=page_size, db=db
     )

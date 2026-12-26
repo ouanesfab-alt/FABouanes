@@ -22,7 +22,7 @@ from app.core.models import (
 )
 from app.infra.document_numbering import next_doc_number
 from app.infra.perf_cache import invalidate_cache_domains
-from app.modules.catalog.stock_service import qty_to_kg, unit_choices, unit_price_to_kg
+from app.modules.catalog.stock_service import qty_to_kg, unit_choices, unit_price_to_kg, trade_values
 from app.modules.purchases.repository import PurchaseDocumentRepository, PurchaseRepository
 from app.modules.purchases.schemas import PurchaseFormSchema
 
@@ -104,8 +104,7 @@ class PurchaseService:
         document_id: int | None = None,
         custom_item_name: str = "",
     ) -> int:
-        d_qty = Decimal(str(qty))
-        d_unit_price = Decimal(str(unit_price))
+        d_qty, d_unit_price = trade_values(qty, unit_price)
         if d_qty <= Decimal("0"):
             raise ValidationError("La quantité doit être supérieure à zéro.")
         if d_unit_price <= Decimal("0"):

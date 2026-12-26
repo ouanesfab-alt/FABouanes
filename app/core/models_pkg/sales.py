@@ -39,9 +39,9 @@ class Sale(SQLModel, table=True):
     client_id: int | None = Field(default=None, foreign_key="clients.id")
     document_id: int | None = Field(default=None)
     finished_product_id: int = Field(foreign_key="finished_products.id")
-    quantity: Decimal = Field(sa_column=Column(Numeric(15, 2)))
+    quantity: Decimal = Field(sa_column=Column(Numeric(19, 6)))
     unit: str
-    unit_price: Decimal = Field(sa_column=Column(Numeric(15, 2)))
+    unit_price: Decimal = Field(sa_column=Column(Numeric(19, 6)))
     total: Decimal = Field(sa_column=Column(Numeric(15, 2)))
     sale_type: SaleType = Field(sa_column=Column(String, nullable=False))
     amount_paid: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))
@@ -79,9 +79,9 @@ class RawSale(SQLModel, table=True):
     client_id: int | None = Field(default=None, foreign_key="clients.id")
     document_id: int | None = Field(default=None)
     raw_material_id: int = Field(foreign_key="raw_materials.id")
-    quantity: Decimal = Field(sa_column=Column(Numeric(15, 2)))
+    quantity: Decimal = Field(sa_column=Column(Numeric(19, 6)))
     unit: str
-    unit_price: Decimal = Field(sa_column=Column(Numeric(15, 2)))
+    unit_price: Decimal = Field(sa_column=Column(Numeric(19, 6)))
     total: Decimal = Field(sa_column=Column(Numeric(15, 2)))
     sale_type: SaleType = Field(sa_column=Column(String, nullable=False))
     amount_paid: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(15, 2)))

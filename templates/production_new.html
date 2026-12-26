@@ -174,7 +174,7 @@
 
         <div class="col-md-3 col-6">
           <label for="outputQty" class="form-label mb-1">Quantité à produire (kg)</label>
-          <input name="output_quantity" id="outputQty" type="number" inputmode="decimal" step="0.01" min="0.01" class="form-control" placeholder="Ex: 1000" required>
+          <input name="output_quantity" id="outputQty" type="number" inputmode="decimal" step="0.0001" min="0.0001" class="form-control" placeholder="Ex: 1000" required>
         </div>
 
         <div class="col-md-3 col-6">
@@ -260,6 +260,7 @@
         </div>
 
         <div class="col-12">
+          <div id="recipeNotice" role="status" class="small text-body-secondary"></div>
           <div id="ingredientRows"></div>
         </div>
 
@@ -311,15 +312,13 @@ const progressBar = document.getElementById('progressBar');
 const recipeStatus = document.getElementById('recipeStatus');
 const recipeStatusSub = document.getElementById('recipeStatusSub');
 
-function fmt(n) {
-  const v = Number(n) || 0;
-  const r = Math.round(v * 100) / 100;
-  return Number.isInteger(r) ? String(r) : r.toFixed(2).replace(/\.?0+$/, '');
-}
-
-function getMaterial(id) {
-  return RAW_MATERIALS.find(r => String(r.id) === String(id));
-}
+const materials = new Map(RAW_MATERIALS.map(item => [String(item.id), item]));
+const units = value => Math.round(Number(value || 0) * 10000);
+const fmt = value => String(Number(Number(value || 0).toFixed(4)));
+const recipeNotice = document.getElementById('recipeNotice');
+const submitButton = document.getElementById('btnSubmit');
+let pendingRecipe = null;
+let rowNumber = 0;
 
 function _escHtml(val) {
   return String(val ?? '')
@@ -331,26 +330,26 @@ function _escHtml(val) {
 }
 
 function materialOptions(selectedId = '') {
-  return RAW_MATERIALS.map(r => {
+  return '<option value="">Choisir une matière</option>' + RAW_MATERIALS.map(r => {
     const isSel = String(r.id) === String(selectedId) ? 'selected' : '';
     return `<option value="${_escHtml(r.id)}" ${isSel}>${_escHtml(r.name)} (Stock: ${fmt(r.stock_qty)} ${_escHtml(r.unit)})</option>`;
   }).join('');
 }
 
-function addRow(item = {}) {
+function createRow(item = {}) {
   const row = document.createElement('div');
   row.className = 'ingredient-row context-target';
   row.innerHTML = `
     <div class="row g-2 align-items-center">
       <div class="col-md-4 col-12">
         <label class="form-label small text-muted mb-1 d-md-none">Matière première</label>
-        <select name="raw_material_id[]" class="form-select material-select">
+        <select required name="raw_material_id[]" class="form-select material-select">
           ${materialOptions(item.raw_material_id || '')}
         </select>
       </div>
       <div class="col-md-2 col-6">
         <label class="form-label small text-muted mb-1 d-md-none">Quantité</label>
-        <input name="quantity[]" type="number" inputmode="decimal" step="0.01" min="0.01" class="form-control qty-input" placeholder="Qté" value="${item.quantity || ''}" required>
+        <input name="quantity[]" type="number" inputmode="decimal" step="0.0001" min="0.0001" class="form-control qty-input" placeholder="Qté" value="${_escHtml(item.quantity || '')}" required>
       </div>
       <div class="col-md-2 col-6">
         <label class="form-label small text-muted mb-1 d-md-none">Stock restant prévu</label>
@@ -367,41 +366,42 @@ function addRow(item = {}) {
       </div>
     </div>
   `;
-  ingredientRows.appendChild(row);
-  syncRow(row);
+  rowNumber += 1;
+  row.querySelectorAll('label').forEach((label, index) => {
+    const field = label.nextElementSibling;
+    field.id = `ingredient-${rowNumber}-${index}`;
+    label.htmlFor = field.id;
+    field.setAttribute('aria-label', label.textContent);
+  });
   return row;
 }
 
-function syncRow(row) {
-  const select = row.querySelector('.material-select');
-  const qtyInput = row.querySelector('.qty-input');
-  const stockLeft = row.querySelector('.stock-left');
-  const recipeShare = row.querySelector('.recipe-share');
-  const mat = getMaterial(select.value);
-  const qty = Number(qtyInput.value || 0);
-  const stock = Number(mat?.stock_qty || 0);
-  const out = Number(outputQty.value || 0);
-
-  const left = stock - qty;
-  stockLeft.value = `${fmt(left)} ${mat?.unit || 'kg'}`;
-  if (left < 0) {
-    stockLeft.style.color = 'var(--system-red)';
-    stockLeft.style.fontWeight = '700';
-  } else {
-    stockLeft.style.color = 'var(--system-green)';
-    stockLeft.style.fontWeight = '600';
-  }
-
-  const sharePct = out > 0 ? ((qty / out) * 100).toFixed(1) : '0';
-  recipeShare.value = `${sharePct}%`;
-
-  updateRecipeSummary();
-}
-
 function updateRecipeSummary() {
-  const total = [...document.querySelectorAll('.qty-input')].reduce((s, i) => s + (Number(i.value || 0)), 0);
-  const out = Number(outputQty.value || 0);
-  const remain = out - total;
+  const rows = [...ingredientRows.children];
+  const totals = new Map();
+  let totalUnits = 0;
+  const outputUnits = units(outputQty.value);
+  for (const row of rows) {
+    const id = row.querySelector('.material-select').value;
+    const quantity = units(row.querySelector('.qty-input').value);
+    totals.set(id, (totals.get(id) || 0) + quantity);
+    totalUnits += quantity;
+  }
+  for (const row of rows) {
+    const id = row.querySelector('.material-select').value;
+    const material = materials.get(id);
+    const input = row.querySelector('.qty-input');
+    const left = units(material?.stock_qty) - totals.get(id);
+    const stock = row.querySelector('.stock-left');
+    stock.value = `${fmt(left / 10000)} ${material?.unit || 'kg'}`;
+    stock.style.color = left < 0 ? 'var(--system-red)' : 'var(--system-green)';
+    input.setCustomValidity(left < 0 ? 'Stock insuffisant pour le total de cette matière.' : '');
+    const share = outputUnits > 0 ? (units(input.value) / outputUnits * 100).toFixed(1) : '0';
+    row.querySelector('.recipe-share').value = `${share}%`;
+  }
+  const total = totalUnits / 10000;
+  const out = outputUnits / 10000;
+  const remain = (outputUnits - totalUnits) / 10000;
 
   recipeUsed.textContent = fmt(total);
   recipeRemaining.textContent = fmt(remain);
@@ -433,31 +433,62 @@ function updateRecipeSummary() {
   }
 }
 
-async function loadRecipe(recipeId) {
-  ingredientRows.innerHTML = '';
-  if (!recipeId) {
-    addRow();
-    updateRecipeSummary();
-    return;
-  }
-  let recipe = SAVED_RECIPES.find(r => String(r.id) === String(recipeId));
-  try {
-    const res = await fetch(`/api/v1/recipes/${recipeId}`);
-    const data = await res.json();
-    if (data.success && data.data) recipe = data.data;
-  } catch (e) {}
+function cancelRecipe() {
+  pendingRecipe?.abort();
+  pendingRecipe = null;
+  ingredientRows.inert = false;
+  submitButton.disabled = false;
+  document.getElementById('addIngredient').disabled = false;
+  recipeNotice.textContent = '';
+}
 
-  if (!recipe) {
-    addRow();
+async function loadRecipe(recipeId) {
+  cancelRecipe();
+  if (!recipeId) {
+    ingredientRows.replaceChildren(createRow());
+    recipeName.value = '';
     updateRecipeSummary();
     return;
   }
-  if (String(recipe.finished_product_id) !== String(finishedProduct.value)) {
-    finishedProduct.value = String(recipe.finished_product_id);
+  const controller = new AbortController();
+  pendingRecipe = controller;
+  ingredientRows.inert = true;
+  submitButton.disabled = true;
+  document.getElementById('addIngredient').disabled = true;
+  recipeNotice.textContent = 'Chargement de la recette…';
+  let recipe;
+  let notice = '';
+  try {
+    const response = await fetch(`/production/recipes/${recipeId}`, {signal: controller.signal});
+    if (response.status === 404 || response.redirected || [401, 403].includes(response.status)) {
+      if (pendingRecipe !== controller) return;
+      cancelRecipe();
+      savedRecipe.value = '';
+      recipeNotice.textContent = 'Recette indisponible. Actualisez la page avant de continuer.';
+      return;
+    }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!data.success || !Array.isArray(data.data?.items)) throw new Error('Recette invalide');
+    recipe = data.data;
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    console.warn('Chargement de recette impossible', error);
+    recipe = SAVED_RECIPES.find(item => String(item.id) === recipeId);
+    notice = 'Actualisation impossible. Vérifiez la copie locale avant enregistrement.';
   }
+  if (pendingRecipe !== controller || savedRecipe.value !== recipeId) return;
+  cancelRecipe();
+  if (!recipe?.items?.length || String(recipe.finished_product_id) !== finishedProduct.value ||
+      recipe.items.some(item => !materials.has(String(item.raw_material_id)))) {
+    savedRecipe.value = '';
+    recipeNotice.textContent = 'Recette indisponible. Les lignes précédentes sont conservées.';
+    return;
+  }
+  ingredientRows.replaceChildren(...recipe.items.map(createRow));
   recipeName.value = recipe.name || '';
-  (recipe.items || []).forEach(item => addRow(item));
-  if (!(recipe.items || []).length) addRow();
+  recipeNotice.textContent = notice;
+  updateRecipeSummary();
 }
 
 function filterRecipes() {
@@ -469,35 +500,31 @@ function filterRecipes() {
   if (savedRecipe.selectedOptions[0]?.hidden) savedRecipe.value = '';
 }
 
-document.getElementById('addIngredient').addEventListener('click', () => addRow());
-document.addEventListener('click', e => {
-  const removeBtn = e.target.closest('.remove-row');
-  if (removeBtn) {
-    const rows = document.querySelectorAll('.ingredient-row');
-    if (rows.length > 1) {
-      removeBtn.closest('.ingredient-row').remove();
-    }
+function addIngredient() {
+  ingredientRows.appendChild(createRow());
+  updateRecipeSummary();
+}
+
+document.getElementById('addIngredient').addEventListener('click', addIngredient);
+ingredientRows.addEventListener('click', event => {
+  const button = event.target.closest('.remove-row');
+  if (button && ingredientRows.children.length > 1) {
+    button.closest('.ingredient-row').remove();
     updateRecipeSummary();
   }
 });
-document.addEventListener('input', e => {
-  if (e.target.classList.contains('qty-input')) {
-    syncRow(e.target.closest('.ingredient-row'));
-  }
-  if (e.target === outputQty) {
-    document.querySelectorAll('.ingredient-row').forEach(syncRow);
-    updateRecipeSummary();
-  }
+ingredientRows.addEventListener('input', updateRecipeSummary);
+outputQty.addEventListener('input', updateRecipeSummary);
+savedRecipe.addEventListener('change', () => loadRecipe(savedRecipe.value));
+finishedProduct.addEventListener('change', () => {
+  cancelRecipe();
+  filterRecipes();
 });
-document.addEventListener('change', e => {
-  if (e.target.classList.contains('material-select')) {
-    syncRow(e.target.closest('.ingredient-row'));
-  }
-  if (e.target === savedRecipe) loadRecipe(e.target.value);
-  if (e.target === finishedProduct) filterRecipes();
+document.getElementById('productionForm').addEventListener('submit', event => {
+  if (pendingRecipe) event.preventDefault();
 });
 
 filterRecipes();
-addRow();
+addIngredient();
 </script>
 {% endblock %}

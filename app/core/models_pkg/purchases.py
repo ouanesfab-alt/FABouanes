@@ -54,9 +54,9 @@ class Purchase(SQLModel, table=True):
     document_id: int | None = Field(default=None)
     raw_material_id: int | None = Field(default=None, foreign_key="raw_materials.id")
     finished_product_id: int | None = Field(default=None, foreign_key="finished_products.id")
-    quantity: Decimal = Field(sa_column=Column(Numeric(15, 2)))
+    quantity: Decimal = Field(sa_column=Column(Numeric(19, 6)))
     unit: str = Field(default="kg")
-    unit_price: Decimal = Field(sa_column=Column(Numeric(15, 2)))
+    unit_price: Decimal = Field(sa_column=Column(Numeric(19, 6)))
     total: Decimal = Field(sa_column=Column(Numeric(15, 2)))
     purchase_date: date
     notes: str | None = Field(default=None)

@@ -15,6 +15,8 @@ from app.core.models import (
     ProductionBatch,
     ProductionBatchItem,
     RawMaterial,
+    SavedRecipe,
+    SavedRecipeItem,
 )
 from app.core.uow import unit_of_work
 from app.modules.catalog.repository import load_saved_recipes
@@ -90,7 +92,7 @@ async def _list_production_page_context_impl(args, db: AsyncSession):
 
     stmt = stmt.order_by(ProductionBatch.id.desc())
 
-    count_stmt = select(func.count()).select_from(stmt.subquery())
+    count_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
     total_res = await db.execute(count_stmt)
     total = total_res.scalar_one_or_none() or 0
 
@@ -107,15 +109,8 @@ async def _list_production_page_context_impl(args, db: AsyncSession):
 
     recipe_by_batch: dict[int, list[str]] = {batch_id: [] for batch_id in batch_ids}
     if batch_ids:
-        items_stmt = (
-            select(ProductionBatchItem.batch_id, ProductionBatchItem.quantity, RawMaterial.name, RawMaterial.unit)
-            .join(RawMaterial, RawMaterial.id == ProductionBatchItem.raw_material_id)
-            .where(ProductionBatchItem.batch_id.in_(batch_ids))
-            .order_by(ProductionBatchItem.batch_id, ProductionBatchItem.id)
-        )
-
-        items_res = await db.execute(items_stmt)
-        for item in items_res.all():
+        items = await ProductionBatchItemRepository(db).get_items_for_batches(batch_ids)
+        for item in items:
             recipe_by_batch.setdefault(int(item.batch_id), []).append(f"{item.name} {item.quantity} {item.unit}")
 
     production_rows = []
@@ -129,6 +124,19 @@ async def _list_production_page_context_impl(args, db: AsyncSession):
         "filters": {"q": q, "date": production_date},
         "pagination": pagination_context("production", args, total=total, page=page, page_size=page_size),
     }
+
+
+async def recipe_detail(recipe_id: int, db: AsyncSession) -> dict | None:
+    recipe = await db.get(SavedRecipe, recipe_id)
+    if recipe is None:
+        return None
+    statement = (
+        select(SavedRecipeItem)
+        .where(SavedRecipeItem.recipe_id == recipe_id)
+        .order_by(SavedRecipeItem.position, SavedRecipeItem.id)
+    )
+    items = (await db.execute(statement)).scalars().all()
+    return {**recipe.model_dump(), "items": [item.model_dump() for item in items]}
 
 
 async def production_form_context(db: AsyncSession | None = None):

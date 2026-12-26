@@ -67,6 +67,7 @@ class SCFService:
         total_debit = Decimal("0.00")
         total_credit = Decimal("0.00")
 
+        active_accounts = set()
         for idx, ligne in enumerate(lignes, start=1):
             compte = str(ligne.get("compte") or ligne.get("code") or "").strip()
             if not compte:
@@ -81,15 +82,21 @@ class SCFService:
             except Exception as e:
                 raise ValidationError(f"Ligne #{idx} : Montant invalide ({e}).") from e
 
+            if not debit.is_finite() or not credit.is_finite():
+                raise ValidationError(f"Ligne #{idx} : Montant non fini.")
             if debit < Decimal("0.00") or credit < Decimal("0.00"):
                 raise ValidationError(f"Ligne #{idx} : Les montants de débit et crédit ne peuvent pas être négatifs.")
 
             if debit > Decimal("0.00") and credit > Decimal("0.00"):
                 raise ValidationError(f"Ligne #{idx} : Une ligne ne peut pas avoir simultanément un débit et un crédit.")
 
+            if debit or credit:
+                active_accounts.add(compte)
             total_debit += debit
             total_credit += credit
 
+        if len(active_accounts) < 2:
+            raise ValidationError("Une écriture doit mouvementer deux comptes distincts au minimum.")
         diff = abs(total_debit - total_credit)
         if diff >= Decimal("0.01"):
             raise ValidationError(

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Request
+from app.utils.pagination import api_pagination
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import api_error, api_success, require_api_user
@@ -36,8 +37,7 @@ async def api_create_purchase(
 @router.get("/purchases")
 async def api_list_purchases(request: Request, db: AsyncSession = Depends(get_async_session)):
     require_api_user(request, PERMISSION_OPERATIONS_READ)
-    page = max(int(request.query_params.get("page", 1)), 1)
-    page_size = min(max(int(request.query_params.get("page_size", 50)), 1), 100)
+    page, page_size = api_pagination(request.query_params)
     service = PurchaseService(db)
     rows, total = await service.list_purchases(
         search=request.query_params.get("q"),

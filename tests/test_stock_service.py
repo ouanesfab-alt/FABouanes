@@ -274,7 +274,7 @@ async def test_reverse_production_stock_and_cump_restoration():
     mock_items_res.scalars.return_value.all.return_value = [item1]
 
     mock_mat_res = MagicMock()
-    mock_mat_res.scalar_one_or_none.return_value = material1
+    mock_mat_res.scalars.return_value.all.return_value = [material1]
 
     db.execute.side_effect = [
         mock_batch_res,  # batch
