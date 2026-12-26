@@ -154,6 +154,22 @@ WEBVIEW_STORAGE_DIR = DATA_DIR / "webview"
 BACKUP_DIR = DATA_DIR / "backups"
 LOCAL_BACKUP_DIR = BACKUP_DIR / "local"
 LOG_DIR = DATA_DIR / "logs"
+
+# When launched via pythonw.exe (no console window), sys.stdout / sys.stderr can be None.
+if sys.stdout is None or sys.stderr is None:
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        _gui_log = open(LOG_DIR / "desktop_app.log", "a", encoding="utf-8", buffering=1)
+        if sys.stdout is None:
+            sys.stdout = _gui_log
+        if sys.stderr is None:
+            sys.stderr = _gui_log
+    except Exception:
+        _devnull = open(os.devnull, "w", encoding="utf-8")
+        if sys.stdout is None:
+            sys.stdout = _devnull
+        if sys.stderr is None:
+            sys.stderr = _devnull
 STATE_FILE = DATA_DIR / "desktop_install_state.json"
 DESKTOP_ICON_PATH = STATIC_DIR / "FABOuanes.ico"
 FALLBACK_ICON_PATH = STATIC_DIR / "FABOuanes.ico"
@@ -1192,8 +1208,58 @@ class DesktopApi:
             return True
         return False
 
+    def is_maximized(self):
+        try:
+            if self._window and self._window.native is not None:
+                return str(self._window.native.WindowState) == "Maximized"
+        except Exception:
+            pass
+        return False
+
+    def toggle_maximize(self):
+        if not self._window:
+            return False
+        try:
+            _apply_frameless_maximized_bounds(self._window)
+            if self.is_maximized():
+                self._window.restore()
+                return False
+            self._window.maximize()
+            return True
+        except Exception:
+            return False
+
+    def close_window(self):
+        if not self._window:
+            return False
+        try:
+            if sys.platform == "win32" and self._window.native is not None:
+                import ctypes
+                hwnd = int(self._window.native.Handle.ToInt64())
+                if hwnd:
+                    ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+                    return True
+            self._window.destroy()
+            return True
+        except Exception:
+            return False
+
+    def start_drag(self):
+        if sys.platform != "win32" or not self._window or self._window.native is None:
+            return False
+        try:
+            import ctypes
+            hwnd = int(self._window.native.Handle.ToInt64())
+            if hwnd and not self.is_maximized():
+                ctypes.windll.user32.ReleaseCapture()
+                ctypes.windll.user32.SendMessageW(hwnd, 0x00A1, 2, 0)  # WM_NCLBUTTONDOWN, HTCAPTION
+                return True
+        except Exception:
+            pass
+        return False
+
     def get_app_info(self):
-        return {"version": APP_VERSION, "data_dir": str(DATA_DIR), "platform": sys.platform}
+        return {"version": APP_VERSION, "data_dir": str(DATA_DIR), "platform": sys.platform, "frameless": True}
 
 
 def load_window_state() -> dict:
@@ -1245,6 +1311,111 @@ def _apply_windows_dark_titlebar(window, dark: bool = False) -> None:
         pass
 
 
+_ICON_HANDLES: list[int] = []
+
+
+def _apply_windows_icon(window, icon_path: Path | None) -> None:
+    """Override pywebview's hardcoded python.exe icon with FABOuanes.ico on window and taskbar."""
+    if sys.platform != "win32" or icon_path is None or not icon_path.exists():
+        return
+    ico_str = str(icon_path.resolve())
+    try:
+        win = window.native
+        if win is None:
+            return
+        # 1. WinForms Form.Icon (controls taskbar button + Alt-Tab icon)
+        try:
+            from System import Func, Type
+            from System.Drawing import Icon as NetIcon
+
+            def _set_net_icon():
+                try:
+                    win.Icon = NetIcon(ico_str)
+                except Exception:
+                    pass
+
+            if getattr(win, "InvokeRequired", False):
+                win.Invoke(Func[Type](_set_net_icon))
+            else:
+                _set_net_icon()
+        except Exception:
+            pass
+
+        # 2. Win32 WM_SETICON (ICON_SMALL & ICON_BIG) at exact system DPI metrics
+        import ctypes
+        hwnd = int(win.Handle.ToInt64())
+        if hwnd:
+            user32 = ctypes.windll.user32
+            IMAGE_ICON = 1
+            LR_LOADFROMFILE = 0x0010
+            WM_SETICON = 0x0080
+            sm_cx = user32.GetSystemMetrics(49) or 16  # SM_CXSMICON
+            sm_cy = user32.GetSystemMetrics(50) or 16  # SM_CYSMICON
+            lg_cx = user32.GetSystemMetrics(11) or 32  # SM_CXICON
+            lg_cy = user32.GetSystemMetrics(12) or 32  # SM_CYICON
+            h_small = user32.LoadImageW(None, ico_str, IMAGE_ICON, sm_cx, sm_cy, LR_LOADFROMFILE)
+            h_big = user32.LoadImageW(None, ico_str, IMAGE_ICON, lg_cx, lg_cy, LR_LOADFROMFILE)
+            if h_small:
+                user32.SendMessageW(hwnd, WM_SETICON, 0, h_small)
+                _ICON_HANDLES.append(h_small)
+            if h_big:
+                user32.SendMessageW(hwnd, WM_SETICON, 1, h_big)
+                _ICON_HANDLES.append(h_big)
+    except Exception:
+        pass
+
+
+def _apply_frameless_maximized_bounds(window) -> None:
+    """Keep the Windows taskbar visible when a frameless WinForms window is maximized."""
+    if sys.platform != "win32":
+        return
+    try:
+        win = window.native
+        if win is None:
+            return
+        from System import Func, Type
+        import System.Windows.Forms as WinForms
+
+        def _set_bounds():
+            try:
+                screen = WinForms.Screen.FromHandle(win.Handle)
+                win.MaximizedBounds = screen.WorkingArea
+            except Exception:
+                pass
+
+        if getattr(win, "InvokeRequired", False):
+            win.Invoke(Func[Type](_set_bounds))
+        else:
+            _set_bounds()
+    except Exception:
+        pass
+
+
+def _apply_frameless_window_styles(window) -> None:
+    """Restore resize/snap/minimize capability on frameless WinForms windows."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        win = window.native
+        if win is None:
+            return
+        hwnd = int(win.Handle.ToInt64())
+        if not hwnd:
+            return
+        GWL_STYLE = -16
+        WS_MINIMIZEBOX = 0x00020000
+        WS_MAXIMIZEBOX = 0x00010000
+        WS_THICKFRAME = 0x00040000
+        user32 = ctypes.windll.user32
+        style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+        new_style = style | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME
+        if new_style != style:
+            user32.SetWindowLongW(hwnd, GWL_STYLE, new_style)
+    except Exception:
+        pass
+
+
 def open_ui(url: str) -> None:
     try:
         import webview
@@ -1276,14 +1447,21 @@ def open_ui(url: str) -> None:
             min_size=(1024, 640),
             resizable=True,
             maximized=w_maximized,
+            frameless=True,
+            easy_drag=False,
             confirm_close=True,
             text_select=True,
-            background_color="#F5F7FB",
+            background_color="#0f172a",
             js_api=api
         )
         api.set_window(window)
         window.events.closing += lambda: save_window_state(window)
         icon_path = get_window_icon()
+        window.events.shown += lambda: (
+            _apply_frameless_maximized_bounds(window),
+            _apply_frameless_window_styles(window),
+            _apply_windows_icon(window, icon_path),
+        )
 
         def setup_webview_permissions(win):
             import time
@@ -1298,6 +1476,16 @@ def open_ui(url: str) -> None:
                         time.sleep(0.1)
                     if win.native is None:
                         return
+
+                    # Immediately replace pywebview's hardcoded python.exe icon and clamp maximized bounds
+                    _apply_windows_icon(win, icon_path)
+                    _apply_frameless_maximized_bounds(win)
+                    _apply_frameless_window_styles(win)
+                    if w_maximized:
+                        try:
+                            win.maximize()
+                        except Exception:
+                            pass
 
                     # Wait for webview attribute
                     for _ in range(50):
@@ -1337,7 +1525,7 @@ def open_ui(url: str) -> None:
                         except Exception:
                             pass
 
-                    _apply_windows_dark_titlebar(win, dark=("--dark" in LAUNCH_ARGS))
+                    _apply_windows_icon(win, icon_path)
                     webview_ctrl.CoreWebView2InitializationCompleted += on_init_completed
                     if webview_ctrl.CoreWebView2 is not None:
                         on_init_completed(webview_ctrl, None)

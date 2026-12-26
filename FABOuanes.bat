@@ -892,6 +892,7 @@ function Initialize-Database {
 
 function New-AppShortcuts {
     Write-Step "9/9 Creation des raccourcis Bureau et Menu Demarrer"
+    $targetVbs = Join-Path $AppDir "FABOuanes.vbs"
     $targetBat = Join-Path $AppDir "LANCER.bat"
     $iconPath  = Join-Path $AppDir "static\FABOuanes.ico"
     $desktop   = [Environment]::GetFolderPath("Desktop")
@@ -903,10 +904,16 @@ function New-AppShortcuts {
             if (-not $folder -or -not (Test-Path -LiteralPath $folder)) { continue }
             $lnkPath = Join-Path $folder "FABOuanes.lnk"
             $shortcut = $shell.CreateShortcut($lnkPath)
-            $shortcut.TargetPath = $targetBat
+            if (Test-Path -LiteralPath $targetVbs) {
+                $shortcut.TargetPath = "wscript.exe"
+                $shortcut.Arguments = """$targetVbs"""
+            } else {
+                $shortcut.TargetPath = $targetBat
+                $shortcut.Arguments = ""
+            }
             $shortcut.WorkingDirectory = $AppDir
             if (Test-Path -LiteralPath $iconPath) {
-                $shortcut.IconLocation = $iconPath
+                $shortcut.IconLocation = "$iconPath,0"
             }
             $shortcut.WindowStyle = 7
             $shortcut.Description = "FABOuanes"

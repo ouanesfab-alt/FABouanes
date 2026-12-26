@@ -9,7 +9,7 @@
   .doc-lines-list{display:flex;flex-direction:column;gap:12px;}
   .doc-line-card{border:1px solid var(--vf-border-outer, var(--line));border-radius:14px;padding:16px;background:var(--vf-bg-subtle, var(--surface));}
   .doc-line-top{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap;}
-  .doc-line-grid{display:grid;grid-template-columns:minmax(0,2.4fr) repeat(3,minmax(120px,1fr)) auto;gap:12px;align-items:end;}
+  .doc-line-grid{display:grid;grid-template-columns:minmax(0,2.4fr) repeat(3,minmax(120px,1fr)) auto;gap:12px;align-items:start;}
   .doc-line-meta{font-size:.9rem;color:var(--muted);}
   .doc-line-remove{white-space:nowrap;}
   .doc-summary-box{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:12px;align-items:start;}
@@ -78,7 +78,7 @@
         <div class="span-12 doc-lines-shell">
           <div class="doc-lines-header">
             <div>
-              <label class="form-label mb-1">Lignes de vente</label>
+              <span class="form-label mb-1 d-block">Lignes de vente</span>
             </div>
             <div class="doc-lines-actions">
               <button type="button" class="btn btn-page-action-secondary" id="addSaleLine" {% if edit_locked %}disabled{% endif %}>
@@ -260,7 +260,30 @@ import { lineTotalCents } from '/static/js/modules/forms.js';
     updateDocumentTotal();
   }
  
+  let saleEditLineSeq = 0;
+
+  function linkLineLabels(row){
+    const seq = ++saleEditLineSeq;
+    const pairs = [
+      ['.sale-item', `saleEditItem_${seq}`],
+      ['.sale-custom-name', `saleEditCustom_${seq}`],
+      ['.sale-qty', `saleEditQty_${seq}`],
+      ['.sale-unit', `saleEditUnit_${seq}`],
+      ['.sale-price', `saleEditPrice_${seq}`],
+      ['.sale-total', `saleEditTotal_${seq}`],
+    ];
+    pairs.forEach(([sel, id]) => {
+      const input = row.querySelector(sel);
+      const label = input?.closest('div')?.querySelector('label.form-label');
+      if (input && label) {
+        input.id = id;
+        label.htmlFor = id;
+      }
+    });
+  }
+
   function attachLine(row, hasPrefill){
+    linkLineLabels(row);
     const itemSelect = row.querySelector('.sale-item');
     const unitSelect = row.querySelector('.sale-unit');
     const qtyInput = row.querySelector('.sale-qty');

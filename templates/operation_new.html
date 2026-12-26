@@ -52,7 +52,7 @@
     display: grid;
     grid-template-columns: minmax(0, 2.4fr) repeat(3, minmax(120px, 1fr)) auto;
     gap: 12px;
-    align-items: end;
+    align-items: start;
   }
 
   .doc-line-meta {
@@ -127,7 +127,7 @@
         <div class="span-12 doc-lines-shell">
           <div class="doc-lines-header">
             <div>
-              <label class="form-label mb-1">Lignes d'achat</label>
+              <span class="form-label mb-1 d-block">Lignes d'achat</span>
             </div>
             <div class="doc-lines-actions">
               <button type="button" class="btn btn-page-action-secondary" id="addPurchaseLine">
@@ -190,7 +190,7 @@
         <div class="span-12 doc-lines-shell">
           <div class="doc-lines-header">
             <div>
-              <label class="form-label mb-1">Lignes de vente</label>
+              <span class="form-label mb-1 d-block">Lignes de vente</span>
             </div>
             <div class="doc-lines-actions">
               <button type="button" class="btn btn-page-action-secondary" id="addSaleLine">
@@ -545,7 +545,30 @@
       updateDocumentTotal();
     }
 
+    let purchaseLineSeq = 0;
+
+    function linkLineLabels(row) {
+      const seq = ++purchaseLineSeq;
+      const pairs = [
+        ['.purchase-material', `purchaseMaterial_${seq}`],
+        ['.purchase-custom-name', `purchaseCustom_${seq}`],
+        ['.purchase-qty', `purchaseQty_${seq}`],
+        ['.purchase-unit', `purchaseUnit_${seq}`],
+        ['.purchase-price', `purchasePrice_${seq}`],
+        ['.purchase-total', `purchaseTotal_${seq}`],
+      ];
+      pairs.forEach(([sel, id]) => {
+        const input = row.querySelector(sel);
+        const label = input?.closest('div')?.querySelector('label.form-label');
+        if (input && label) {
+          input.id = id;
+          label.htmlFor = id;
+        }
+      });
+    }
+
     function attachLine(row) {
+      linkLineLabels(row);
       const materialSelect = row.querySelector('.purchase-material');
       const unitSelect = row.querySelector('.purchase-unit');
       const qtyInput = row.querySelector('.purchase-qty');
@@ -729,7 +752,30 @@
       updateDocumentTotal();
     }
 
+    let saleLineSeq = 0;
+
+    function linkLineLabels(row) {
+      const seq = ++saleLineSeq;
+      const pairs = [
+        ['.sale-item', `saleItem_${seq}`],
+        ['.sale-custom-name', `saleCustom_${seq}`],
+        ['.sale-qty', `saleQty_${seq}`],
+        ['.sale-unit', `saleUnit_${seq}`],
+        ['.sale-price', `salePrice_${seq}`],
+        ['.sale-total', `saleTotal_${seq}`],
+      ];
+      pairs.forEach(([sel, id]) => {
+        const input = row.querySelector(sel);
+        const label = input?.closest('div')?.querySelector('label.form-label');
+        if (input && label) {
+          input.id = id;
+          label.htmlFor = id;
+        }
+      });
+    }
+
     function attachLine(row, hasPrefill = false) {
+      linkLineLabels(row);
       const itemSelect = row.querySelector('.sale-item');
       const unitSelect = row.querySelector('.sale-unit');
       const qtyInput = row.querySelector('.sale-qty');

@@ -20,10 +20,17 @@
     .contacts-actions{width:100%;}
   }
   @media(max-width:767px){
-    .contacts-table-card{padding:14px;}
+    .contacts-table-card{padding:12px 10px;}
     .contacts-actions{flex-direction:column;align-items:stretch;}
     .contacts-filter-row > *{width:100%;}
-    .contacts-table .col-name{min-width:170px;}
+    .contacts-table th,.contacts-table td{padding:8px 6px;}
+    .contacts-table .col-name{min-width:0;width:auto;}
+    .contacts-link{max-width:18ch;font-size:.85rem;}
+  }
+  @media(max-width:575px){
+    .contacts-table .list-avatar{width:28px;height:28px;font-size:.7rem;border-radius:8px;}
+    .contacts-table .list-entity-cell{gap:6px;}
+    .contacts-table .list-pill{padding:2px 6px;font-size:.7rem;}
   }
 </style>
 

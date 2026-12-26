@@ -527,6 +527,22 @@
 
   // Digital Clock -- font+color animation (data loaded from external JSON)
   (function navClockRotator() {
+    const mTime = document.getElementById('mobileClockTime');
+    const mDate = document.getElementById('mobileClockDate');
+    if (mTime || mDate) {
+      function tickMobile() {
+        const now = new Date();
+        if (mTime) {
+          mTime.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        }
+        if (mDate) {
+          mDate.textContent = now.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+        }
+      }
+      tickMobile();
+      setInterval(tickMobile, 30000);
+    }
+
     const clock = document.getElementById('navClock');
     if (!clock) return;
     clock.style.cursor = 'pointer';
@@ -543,12 +559,32 @@
       clock.textContent = `${hh}:${mm}:${ss}`;
     }
 
+    function hexLuminance(hex) {
+      if (typeof hex !== 'string') return 0.5;
+      const m = hex.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+      if (!m) return 0.5;
+      let h = m[1];
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      const r = parseInt(h.slice(0, 2), 16) / 255;
+      const g = parseInt(h.slice(2, 4), 16) / 255;
+      const b = parseInt(h.slice(4, 6), 16) / 255;
+      const lin = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    }
+
     function rotateClockColor(colors) {
+      const theme = document.documentElement.getAttribute('data-theme') || 'light';
+      const isDark = theme === 'dark' || theme === 'windows-dark';
+      const readable = colors.filter((c) => {
+        const lum = hexLuminance(c);
+        return isDark ? lum > 0.38 : lum < 0.26;
+      });
+      const pool = readable.length ? readable : [isDark ? '#e2e8f0' : '#1e293b'];
       let idx;
-      do { idx = Math.floor(Math.random() * colors.length); }
-      while (idx === currentColorIdx && colors.length > 1);
+      do { idx = Math.floor(Math.random() * pool.length); }
+      while (idx === currentColorIdx && pool.length > 1);
       currentColorIdx = idx;
-      clock.style.setProperty('color', colors[idx], 'important');
+      clock.style.setProperty('color', pool[idx], 'important');
     }
 
     function rotateClockFont(fonts) {
@@ -647,6 +683,64 @@
         fetch('/api/v1/session/ping').catch(() => {});
       }
     }, 10000); // vérification toutes les 10 secondes
+  })();
+
+  // Frameless Windows PyWebView controls (minimize / maximize / close / drag)
+  (function initDesktopWindowControls() {
+    let bound = false;
+
+    function syncMaxIcon() {
+      const api = window.pywebview && window.pywebview.api;
+      if (!api || typeof api.is_maximized !== 'function') return;
+      Promise.resolve(api.is_maximized()).then((isMax) => {
+        document.querySelectorAll('.js-win-max i').forEach((icon) => {
+          icon.className = isMax ? 'bi bi-copy' : 'bi bi-square';
+        });
+      }).catch(() => {});
+    }
+
+    function activate() {
+      if (!window.pywebview || !window.pywebview.api) return;
+      document.documentElement.classList.add('is-desktop-frameless');
+      syncMaxIcon();
+      if (bound) return;
+      bound = true;
+
+      document.addEventListener('click', (e) => {
+        const api = window.pywebview && window.pywebview.api;
+        if (!api) return;
+        if (e.target.closest('.js-win-min')) {
+          e.preventDefault();
+          api.minimize && api.minimize();
+        } else if (e.target.closest('.js-win-max')) {
+          e.preventDefault();
+          api.toggle_maximize && Promise.resolve(api.toggle_maximize()).then(syncMaxIcon).catch(() => {});
+        } else if (e.target.closest('.js-win-close')) {
+          e.preventDefault();
+          api.close_window && api.close_window();
+        }
+      });
+
+      const isInteractive = (el) => el.closest('a, button, input, select, textarea, .dropdown-menu, #navClock, .nav-btn, .nav-link-menu, .network-pill, .desktop-win-controls');
+      document.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || !e.target.closest('#appNavbar') || isInteractive(e.target)) return;
+        const api = window.pywebview && window.pywebview.api;
+        if (api && typeof api.start_drag === 'function') {
+          api.start_drag();
+        }
+      });
+      document.addEventListener('dblclick', (e) => {
+        if (!e.target.closest('#appNavbar') || isInteractive(e.target)) return;
+        const api = window.pywebview && window.pywebview.api;
+        if (api && typeof api.toggle_maximize === 'function') {
+          Promise.resolve(api.toggle_maximize()).then(syncMaxIcon).catch(() => {});
+        }
+      });
+      window.addEventListener('resize', syncMaxIcon);
+    }
+
+    activate();
+    window.addEventListener('pywebviewready', activate);
   })();
 </script>
 
