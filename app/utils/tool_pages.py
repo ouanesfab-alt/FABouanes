@@ -47,7 +47,7 @@ def _mark_notes_initialized() -> None:
 
 
 def _note_history_files(history_dir: Path, safe_id: str) -> list[Path]:
-    pattern = re.compile(rf"^history_{re.escape(safe_id)}_\d{{8}}_\d{{6}}(?:_\d+)?\.json$")
+    pattern = re.compile(rf"^history_{re.escape(safe_id)}_\d{{8}}_\d{{6}}(?:_\d+)*\.json$")
     return sorted(
         (item for item in history_dir.iterdir() if item.is_file() and pattern.match(item.name)),
         key=lambda p: p.name,
@@ -189,6 +189,10 @@ def save_user_note(
                     history_dir = paths.notes_dir / "history"
                     history_dir.mkdir(exist_ok=True)
                     history_path = history_dir / f"history_{safe_id}_{stamp}.json"
+                    counter = 1
+                    while history_path.exists():
+                        history_path = history_dir / f"history_{safe_id}_{stamp}_{counter:03d}.json"
+                        counter += 1
                     _atomic_write_json(history_path, old_note)
 
                     # Keep last 15 history items per note
