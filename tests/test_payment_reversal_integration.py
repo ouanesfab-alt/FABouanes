@@ -1,11 +1,14 @@
+import asyncio
 import json
 import re
 from datetime import date
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete, select
 
+from app.core.exceptions import ValidationError
 from app.core.models import Client, FinishedProduct, Payment, Sale, SaleDocument, StockMovement
 from app.core.uow import unit_of_work
 from app.modules.payments.service import PaymentsService, delete_payment_by_id
@@ -87,7 +90,8 @@ async def balances(client_id, document_id):
         return (document.total, document.amount_paid, document.balance_due), lines.all(), payments.all()
 
 
-def test_refused_edit_preserves_payment_and_allocations(erp_client, paid_document):
+@pytest.mark.parametrize("reference", ["finished", "finished:invalid"])
+def test_refused_edit_preserves_payment_and_allocations(erp_client, paid_document, reference):
     client_id, document_id, payment_id = paid_document
     before = erp_client.portal.call(balances, client_id, document_id)
     assert before == ((50, 35, 15), [(20, 0), (15, 15)], [(payment_id, 35)])
@@ -98,11 +102,200 @@ def test_refused_edit_preserves_payment_and_allocations(erp_client, paid_documen
     assert csrf is not None
     response = erp_client.post(endpoint, data={
         "csrf_token": csrf.group(1), "client_id": client_id, "payment_type": "versement", "amount": "5",
-        "sale_link": "finished:invalid",
+        "sale_link": reference,
     })
     assert response.status_code == 422
     assert "Identifiant de créance invalide" in response.text
     assert erp_client.portal.call(balances, client_id, document_id) == before
+
+
+@pytest.mark.parametrize("method", ["post", "put"])
+def test_missing_link_separator_never_triggers_fifo(erp_client, paid_document, method):
+    client_id, document_id, payment_id = paid_document
+    before = erp_client.portal.call(balances, client_id, document_id)
+    endpoint = "/api/v1/payments" + (f"/{payment_id}" if method == "put" else "")
+    response = erp_client.request(method, endpoint, json={
+        "client_id": client_id, "amount": "5.01", "sale_link": "finished",
+    })
+    assert response.status_code == 400
+    assert erp_client.portal.call(balances, client_id, document_id) == before
+
+
+@pytest.mark.parametrize("endpoint", ["/operations/sales/new", "/sales/new"])
+def test_credit_refusal_preserves_submitted_lines_without_stock_change(erp_client, paid_document, endpoint, monkeypatch):
+    from app.modules.sales import web
+
+    client_id, document_id, payment_id = paid_document
+
+    async def set_limit():
+        async with unit_of_work() as session:
+            customer = await session.get(Client, client_id)
+            customer.credit_limit = Decimal("25.00")
+            return await session.scalar(select(Sale.finished_product_id).where(Sale.document_id == document_id))
+
+    product_id = erp_client.portal.call(set_limit)
+
+    async def persisted_state():
+        async with unit_of_work() as session:
+            product = await session.get(FinishedProduct, product_id)
+            movements = await session.scalars(select(StockMovement.id).where(
+                StockMovement.item_kind == "finished", StockMovement.item_id == product_id
+            ).order_by(StockMovement.id))
+            sales = await session.scalars(select(Sale.id).where(Sale.client_id == client_id).order_by(Sale.id))
+            return product.stock_qty, movements.all(), sales.all(), await PaymentsService(session).get_client_balance(client_id)
+
+    before = erp_client.portal.call(persisted_state)
+    assert before[-1] == 15
+    page = erp_client.get("/operations/new?mode=vente")
+    csrf = re.search(r'name="csrf_token" value="([^"]+)"', page.text)
+    assert csrf is not None
+    fields = {
+        "client_id": str(client_id), "sale_type": "credit", "sale_date": date.today().isoformat(),
+        "notes": "Bon d'essai & devis", "print_after": "1",
+    }
+    key = f"finished:{product_id}"
+    rendered = {}
+    build_context = web.template_context
+
+    def observe_context(request, **context):
+        rendered.update(context)
+        return build_context(request, **context)
+
+    monkeypatch.setattr(web, "template_context", observe_context)
+    response = erp_client.post(endpoint, data={
+        **fields, "csrf_token": csrf.group(1), "item_key[]": [key, key], "unit[]": ["kg", "kg"],
+        "unit_price[]": ["5,00", "5,01"], "quantity[]": ["1", "1"], "custom_item_name[]": ["", ""],
+    })
+    assert erp_client.portal.call(persisted_state) == before
+    assert response.status_code == 422
+    assert rendered["mode"] == "vente"
+    assert "Plafond" in rendered["errors"]["form"]
+    assert rendered["submitted"] == {
+        **fields, "mode": "vente", "allow_overlimit": "",
+        "lines": [
+            {"item_key": key, "quantity": "1", "unit": "kg", "unit_price": price, "custom_item_name": ""}
+            for price in ["5,00", "5,01"]
+        ],
+    }
+
+
+def test_equal_payments_on_distinct_sales_are_not_duplicates(erp_client, paid_document, monkeypatch):
+    from app.modules.payments import service
+
+    client_id, document_id, payment_id = paid_document
+    assert erp_client.delete(f"/api/v1/payments/{payment_id}").status_code == 200
+
+    async def sale_ids():
+        async with unit_of_work() as session:
+            return (await session.scalars(select(Sale.id).where(Sale.document_id == document_id).order_by(Sale.id))).all()
+
+    first, second = erp_client.portal.call(sale_ids)
+    instant = service._now()
+    monkeypatch.setattr(service, "_now", lambda: instant)
+    payload = {"client_id": client_id, "amount": "5", "sale_link": f"finished:{first}"}
+    endpoint = "/api/v1/payments"
+    assert erp_client.post(endpoint, json=payload).status_code == 201
+    assert erp_client.post(endpoint, json=payload).status_code == 400
+    payload["sale_link"] = f"finished:{second}"
+    assert erp_client.post(endpoint, json=payload).status_code == 201
+    totals, lines, payments = erp_client.portal.call(balances, client_id, document_id)
+    assert totals == (50, 10, 40)
+    assert lines == [(5, 15), (5, 25)]
+    assert len(payments) == 2
+
+
+def test_opening_credit_reconciles_with_history_after_edit_and_cancellation(erp_client, paid_document):
+    client_id, document_id, payment_id = paid_document
+    contact = f"/api/v1/clients/{client_id}"
+    name = uuid4().hex
+    assert erp_client.put(contact, json={"name": name, "opening_credit": "7,03", "notes": "Solde"}).status_code == 200
+    assert erp_client.put(contact, json={"name": name + " bis"}).status_code == 200
+
+    async def read_account():
+        async with unit_of_work() as session:
+            client = await session.get(Client, client_id)
+            return client.opening_credit, client.notes, await PaymentsService(session).get_client_balance(client_id)
+
+    def reconcile(expected, count):
+        opening, notes, balance = erp_client.portal.call(read_account)
+        assert (opening, notes) == (Decimal("7.03"), "Solde")
+        totals, lines, payments = erp_client.portal.call(balances, client_id, document_id)
+        assert len(payments) == count
+        assert totals[1] == sum(paid for paid, due in lines) == sum(amount for identifier, amount in payments)
+        assert totals[2] == sum(due for paid, due in lines) == Decimal(expected) - opening
+        assert Decimal(str(balance)) == Decimal(expected)
+        summary = erp_client.get(contact).json()["data"]["summary"]
+        assert Decimal(str(summary["current_balance"])) == Decimal(expected)
+        rows = erp_client.get(contact + "/history").json()["data"]["rows"]
+        assert Decimal(str(rows[-1]["solde_cumule"])) == Decimal(expected)
+        assert sum(Decimal(str(row["montant_verse"])) for row in rows) == totals[1]
+
+    reconcile("22.03", 1)
+    edited = erp_client.put(f"/api/v1/payments/{payment_id}", json={"client_id": client_id, "amount": "12,51"})
+    assert edited.status_code == 200
+    reconcile("44.52", 1)
+    endpoint = f"/api/v1/payments/{edited.json()['data']['id']}"
+    assert erp_client.delete(endpoint).status_code == 200
+    assert erp_client.delete(endpoint).status_code == 404
+    reconcile("57.03", 0)
+
+
+def test_concurrent_duplicate_payment_applies_only_once(erp_client, paid_document):
+    client_id, document_id, payment_id = paid_document
+
+    async def submit_twice():
+        ready = asyncio.Barrier(2)
+
+        async def submit():
+            async with unit_of_work() as session:
+                await session.connection()
+                await ready.wait()
+                return await PaymentsService(session).create_payment_record(client_id, 5, date.today(), "simultaneous")
+
+        return await asyncio.wait_for(asyncio.gather(submit(), submit(), return_exceptions=True), timeout=10)
+
+    results = erp_client.portal.call(submit_twice)
+    assert sum(isinstance(result, int) for result in results) == 1, results
+    assert sum(isinstance(result, ValidationError) and "identique" in str(result) for result in results) == 1, results
+    totals, lines, payments = erp_client.portal.call(balances, client_id, document_id)
+    assert totals == (50, 40, 10)
+    assert lines == [(20, 0), (20, 10)]
+    assert (payment_id, 35) in payments
+    assert sorted(amount for identifier, amount in payments) == [5, 35]
+
+
+@pytest.mark.parametrize("interrupt", [True, False])
+def test_edit_publication_follows_transaction(erp_client, paid_document, monkeypatch, interrupt):
+    from app.modules.payments import service
+
+    client_id, document_id, payment_id = paid_document
+    before = erp_client.portal.call(balances, client_id, document_id)
+    publications = []
+    for channel in ("emit", "log_activity", "audit_event", "mark_backup_needed", "invalidate_cache_domains"):
+        monkeypatch.setattr(service, channel, lambda *args, name=channel, **kwargs: publications.append(name))
+
+    async def edit():
+        async with unit_of_work() as session:
+            replacement = await service.edit_payment_from_form(
+                payment_id, {"client_id": client_id, "amount": "12.50"}, db=session
+            )
+            if interrupt:
+                raise RuntimeError("interruption avant commit")
+            assert publications == []
+            return replacement
+
+    if interrupt:
+        with pytest.raises(RuntimeError, match="interruption avant commit"):
+            erp_client.portal.call(edit)
+        assert erp_client.portal.call(balances, client_id, document_id) == before
+        assert publications == []
+    else:
+        replacement = erp_client.portal.call(edit)
+        assert sorted(publications) == ["audit_event", "emit", "invalidate_cache_domains", "log_activity", "mark_backup_needed"]
+        totals, lines, payments = erp_client.portal.call(balances, client_id, document_id)
+        assert totals == (50, 12.5, 37.5)
+        assert lines == [(12.5, 7.5), (0, 30)]
+        assert payments == [(replacement, 12.5)]
 
 
 def test_edit_then_cancel_payment_via_api(erp_client, paid_document):

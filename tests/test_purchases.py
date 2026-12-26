@@ -5,15 +5,21 @@ Conforme à la Règle 4 de GEMINI.md.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, timedelta
 from decimal import Decimal
 from unittest import mock
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
+from sqlalchemy import delete, select
 
-from app.core.exceptions import NotFoundError, ValidationError
-from app.core.models import FinishedProduct, Purchase, RawMaterial
+from app.core.async_db import get_async_engine, get_async_sessionmaker
+from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.models import FinishedProduct, Purchase, RawMaterial, StockMovement, Supplier, SupplierPayment
+from app.modules.assistant.tool_actions_operations import handle_operations
+from app.modules.catalog import stock_service
 from app.modules.purchases.schemas import (
     PurchaseFormSchema,
     PurchaseLineSchema,
@@ -150,70 +156,71 @@ async def test_create_purchase_record_validation():
 
 
 @pytest.mark.asyncio
-async def test_reverse_purchase_finished_product():
-    session = mock.AsyncMock()
-    session.add = MagicMock()
-    service = PurchaseService(session)
-
-    purchase_row = Purchase(
-        id=10,
-        supplier_id=1,
-        finished_product_id=2,
-        raw_material_id=None,
-        quantity=Decimal("5.00"),
-        unit="kg",
-        unit_price=Decimal("100.00"),
-        total=Decimal("500.00"),
-        purchase_date=date.today(),
-    )
-    product = FinishedProduct(id=2, name="Couscous", stock_qty=Decimal("20.00"), avg_cost=Decimal("80.00"), sale_price=Decimal("120.00"))
-
-    mock_res_p = MagicMock()
-    mock_res_p.scalar_one_or_none.return_value = purchase_row
-
-    mock_res_prod = MagicMock()
-    mock_res_prod.scalar_one_or_none.return_value = product
-
-    session.execute.side_effect = [mock_res_p, mock_res_prod]
-
-    with mock.patch.object(service, "record_stock_movement", return_value=None):
-        ok = await service.reverse_purchase(10, recalc=False)
-        assert ok is True
-        assert product.stock_qty == Decimal("15.00")
-        assert session.delete.called
+@pytest.mark.integration
+@pytest.mark.parametrize("kind", ["raw", "finished"])
+async def test_reverse_purchase_checks_remaining_stock_and_prevents_replay(kind):
+    async with get_async_sessionmaker()() as session:
+        model = FinishedProduct if kind == "finished" else RawMaterial
+        item = model(name=uuid4().hex, stock_qty=2, avg_cost=10)
+        session.add(item)
+        await session.flush()
+        service = PurchaseService(session)
+        purchase_id = await service.create_purchase_record(None, kind, item.id, 5, "kg", 20, date.today(), "")
+        item.stock_qty = 4
+        await session.flush()
+        assert not await service.reverse_purchase(purchase_id)
+        assert await session.get(Purchase, purchase_id) is not None
+        item.stock_qty = 7
+        await session.flush()
+        assert await service.reverse_purchase(purchase_id)
+        assert not await service.reverse_purchase(purchase_id)
+        await session.refresh(item)
+        assert (item.stock_qty, item.avg_cost) == (2, 10)
+        directions = await session.scalars(select(StockMovement.direction).where(
+            StockMovement.item_kind == kind, StockMovement.item_id == item.id
+        ).order_by(StockMovement.id))
+        assert directions.all() == ["in", "out"]
 
 
 @pytest.mark.asyncio
-async def test_reverse_purchase_insufficient_stock():
-    session = mock.AsyncMock()
-    service = PurchaseService(session)
+@pytest.mark.integration
+async def test_two_sessions_reversing_one_purchase_restore_stock_once():
+    maker = get_async_sessionmaker()
+    async with maker.begin() as writer:
+        material = RawMaterial(name=uuid4().hex, stock_qty=3, avg_cost=Decimal("10.1234"))
+        writer.add(material)
+        await writer.flush()
+        material_id = material.id
+        purchase_id = await PurchaseService(writer).create_purchase_record(
+            None, "raw", material_id, 7, "kg", 20, date.today(), ""
+        )
 
-    purchase_row = Purchase(
-        id=10,
-        supplier_id=1,
-        raw_material_id=1,
-        quantity=Decimal("50.00"),
-        unit="kg",
-        unit_price=Decimal("10.00"),
-        total=Decimal("500.00"),
-        purchase_date=date.today(),
-    )
-    # Available stock is only 10kg, cannot reverse 50kg!
-    material = RawMaterial(id=1, name="Blé", stock_qty=Decimal("10.00"), avg_cost=Decimal("10.00"), sale_price=Decimal("15.00"))
+    ready = asyncio.Barrier(2)
+    movement_filter = (StockMovement.item_kind == "raw", StockMovement.item_id == material_id)
 
-    mock_res_p = MagicMock()
-    mock_res_p.scalar_one_or_none.return_value = purchase_row
+    async def cancel():
+        async with maker.begin() as session:
+            cached = await session.get(Purchase, purchase_id)
+            assert cached.quantity == 7
+            await ready.wait()
+            return await PurchaseService(session).reverse_purchase(purchase_id)
 
-    mock_res_mat = MagicMock()
-    mock_res_mat.scalar_one_or_none.return_value = material
-
-    session.execute.side_effect = [mock_res_p, mock_res_mat]
-
-    ok = await service.reverse_purchase(10)
-    assert ok is False
-
-
-# ── Supplier Payment Tests ───────────────────────────────────────────────────
+    try:
+        results = await asyncio.wait_for(asyncio.gather(cancel(), cancel(), return_exceptions=True), timeout=15)
+        assert results.count(True) == results.count(False) == 1, results
+        async with maker() as reader:
+            item = await reader.get(RawMaterial, material_id)
+            assert (item.stock_qty, item.avg_cost) == (3, Decimal("10.1234"))
+            assert await reader.get(Purchase, purchase_id) is None
+            movements = await reader.execute(select(
+                StockMovement.direction, StockMovement.stock_before, StockMovement.stock_after
+            ).where(*movement_filter).order_by(StockMovement.id))
+            assert movements.all() == [("in", 3, 10), ("out", 10, 3)]
+    finally:
+        async with maker.begin() as cleanup:
+            await cleanup.execute(delete(StockMovement).where(*movement_filter))
+            await cleanup.execute(delete(Purchase).where(Purchase.id == purchase_id))
+            await cleanup.execute(delete(RawMaterial).where(RawMaterial.id == material_id))
 
 
 @pytest.mark.asyncio
@@ -223,27 +230,64 @@ async def test_create_supplier_payment_negative_amount():
 
 
 @pytest.mark.asyncio
-async def test_create_supplier_payment_success():
-    mock_session = mock.AsyncMock()
+@pytest.mark.integration
+@pytest.mark.parametrize("scenario", ["valid", "other_supplier", "precision", "unknown_type"])
+async def test_supplier_payment_and_purchase_reversal(scenario):
+    async with get_async_engine().connect() as connection:
+        await connection.begin()
+        maker = get_async_sessionmaker()
 
-    mock_supplier_check = MagicMock()
-    mock_supplier_check.fetchone.return_value = (1,)
-    mock_session.execute.return_value = mock_supplier_check
+        def session_factory():
+            return maker(bind=connection, join_transaction_mode="create_savepoint")
 
-    def mock_add(obj):
-        obj.id = 99
+        async with session_factory() as session:
+            owner = Supplier(name=uuid4().hex)
+            other = Supplier(name=uuid4().hex)
+            material = RawMaterial(name=uuid4().hex, stock_qty=2, avg_cost=10)
+            session.add_all([owner, other, material])
+            await session.flush()
+            purchase_id = await PurchaseService(session).create_purchase_record(
+                owner.id, "raw", material.id, 2, "kg", 20, date.today(), ""
+            )
+            owner_id, other_id, material_id = owner.id, other.id, material.id
+            await session.commit()
 
-    mock_session.add = MagicMock(side_effect=mock_add)
+        result = await handle_operations("add_supplier_payment", {
+            "supplier_id": other_id if scenario == "other_supplier" else owner_id,
+            "purchase_id": purchase_id,
+            "amount": "0.001" if scenario == "precision" else "15.01",
+            "payment_type": "unknown" if scenario == "unknown_type" else "versement",
+            "notes": "Acompte orge",
+        }, session_factory)
 
-    payment_id = await create_supplier_payment(
-        supplier_id=1,
-        amount=Decimal("1500.00"),
-        payment_type="versement",
-        notes="Acompte",
-        db=mock_session,
-    )
-    assert payment_id == 99
-    mock_session.add.assert_called_once()
+        async with session_factory() as observer:
+            payments = (await observer.scalars(select(SupplierPayment).where(
+                SupplierPayment.supplier_id.in_([owner_id, other_id])
+            ))).all()
+            if scenario != "valid":
+                assert "error" in result, result
+                assert payments == []
+                return
+
+            payment, = payments
+            assert result["success"] and result["payment_id"] == payment.id
+            assert (payment.supplier_id, payment.purchase_id, payment.amount) == (owner_id, purchase_id, Decimal("15.01"))
+            assert payment.notes == "Acompte orge"
+            item = await observer.get(RawMaterial, material_id)
+            assert (item.stock_qty, item.avg_cost) == (4, 15)
+            purchases = PurchaseService(observer)
+            with pytest.raises(ConflictError, match="paiement"):
+                await purchases.reverse_purchase(purchase_id)
+            with pytest.raises(ConflictError, match="paiement"):
+                await stock_service.reverse_purchase(purchase_id, db=observer)
+            await observer.refresh(item)
+            await observer.refresh(payment)
+            assert (item.stock_qty, item.avg_cost) == (4, 15)
+            assert payment.purchase_id == purchase_id and payment.amount == Decimal("15.01")
+            directions = await observer.scalars(select(StockMovement.direction).where(
+                StockMovement.item_kind == "raw", StockMovement.item_id == material_id
+            ).order_by(StockMovement.id))
+            assert directions.all() == ["in"]
 
 
 @pytest.mark.asyncio

@@ -9,7 +9,7 @@ from sqlalchemy import Numeric, case, cast, delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events import DomainEvent, emit
-from app.core.exceptions import NotFoundError, ValidationError
+from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.core.uow import load_for_update, unit_of_work
 from app.core.models import (
     FinishedProduct,
@@ -22,6 +22,7 @@ from app.core.models import (
     RawSale,
     Sale,
     SaleDocument,
+    SupplierPayment,
 )
 from app.infra.perf_cache import invalidate_cache_domains, invalidate_client_cache
 from app.core.request_state import get_state_value
@@ -779,8 +780,17 @@ async def reverse_purchase(purchase_id: int, db: AsyncSession | None = None) -> 
         return await _reverse_purchase_impl(purchase_id, session)
 
 
-async def _reverse_purchase_impl(purchase_id: int, db: AsyncSession) -> bool:
+async def load_reversible_purchase(db: AsyncSession, purchase_id: int) -> Purchase | None:
     row = await load_for_update(db, Purchase, purchase_id)
+    if row is not None:
+        payment = await db.scalar(select(SupplierPayment.id).where(SupplierPayment.purchase_id == purchase_id).limit(1))
+        if payment is not None:
+            raise ConflictError("Un paiement fournisseur est lié à cet achat. Annulation impossible.")
+    return row
+
+
+async def _reverse_purchase_impl(purchase_id: int, db: AsyncSession) -> bool:
+    row = await load_reversible_purchase(db, purchase_id)
     if not row:
         return False
 

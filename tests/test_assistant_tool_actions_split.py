@@ -593,17 +593,6 @@ async def test_handle_operations():
         assert res["success"] is True
         mock_rem_exp.assert_called_once()
 
-    # 8. add_supplier_payment
-    mock_session.execute = AsyncMock()
-    mock_res = MagicMock()
-    mock_res.fetchone.side_effect = [(3,), (90,)]  # Supplier exists check, and RETURNING id
-    mock_session.execute.return_value = mock_res
-    res = await handle_operations("add_supplier_payment", {
-        "supplier_id": 3, "amount": "15000", "notes": "Acompte orge"
-    }, session_maker)
-    assert res["success"] is True
-    assert res["payment_id"] == 90
-
     # 9. get_print_link
     res = await handle_operations("get_print_link", {
         "doc_type": "sale_finished", "item_id": 50

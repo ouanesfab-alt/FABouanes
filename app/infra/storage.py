@@ -7,12 +7,14 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlparse
+from uuid import uuid4
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -197,11 +199,9 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
         return create_hot_sqlite_backup(reason=reason)
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    import re as _re
-
-    safe_reason = _re.sub(r"[^a-zA-Z0-9_-]", "_", str(reason or "backup")).strip("_")[:64] or "backup"
+    safe_reason = re.sub(r"[^a-zA-Z0-9_-]", "_", str(reason or "backup")).strip("_")[:64] or "backup"
     # Nom final (compressé et chiffré)
-    final_name = f"database_{stamp}_{safe_reason}{BACKUP_SUFFIX}"
+    final_name = f"database_{stamp}_{uuid4().hex}_{safe_reason}{BACKUP_SUFFIX}"
     final_path = LOCAL_BACKUP_DIR / final_name
 
     parsed = urlparse(DATABASE_URL)
@@ -278,12 +278,12 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
 
     # ── 2. Fallback Python ──────────────────────────────────────────────────
     # Génération via pg8000 dans une transaction READ ONLY pour cohérence.
-    # On utilise COPY TO STDOUT … pour éviter les TRUNCATE CASCADE risqués.
     try:
         from app.core.database import connect_database
 
         conn = connect_database(DATABASE_URL)
         try:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").close()
             # 1. Fetch tables
             cur = conn.execute(
                 """
@@ -379,10 +379,11 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
                     rows = cur.fetchall()
                     cur.close()
 
+                    cols_str = ", ".join(f'"{column}"' for column in cols)
                     for row in rows:
                         vals = []
-                        for col in cols:
-                            val = row[col] if hasattr(row, "keys") else row[cols.index(col)]
+                        for position, col in enumerate(cols):
+                            val = row[col] if hasattr(row, "keys") else row[position]
                             if val is None:
                                 vals.append("NULL")
                             elif isinstance(val, bool):
@@ -405,7 +406,6 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
                             else:
                                 escaped = str(val).replace("'", "''")
                                 vals.append(f"'{escaped}'")
-                        cols_str = ", ".join(f'"{c}"' for c in cols)
                         vals_str = ", ".join(vals)
                         tmp_f.write(f'INSERT INTO "{table}" ({cols_str}) VALUES ({vals_str});\n')
                     tmp_f.write("\n")
@@ -468,6 +468,26 @@ def backup_database(reason: str = "manual", backup_type: str = "event") -> Path:
     return target
 
 
+def _restore_statements(script: str) -> list[str]:
+    from app.core.database import split_sql_script
+
+    header = re.match(r"\A(?:\s*--[^\n]*\n)*\s*\\restrict[ \t]+([a-zA-Z0-9]+)[ \t]*\r?\n", script)
+    if header:
+        footer = re.search(r"\n\\unrestrict[ \t]+" + header.group(1) + r"\s*\Z", script)
+        if not footer:
+            raise RuntimeError("Archive PostgreSQL incomplète : fin de sauvegarde absente.")
+        script = script[header.end():footer.start()]
+    statements = split_sql_script(script)
+    if statements and statements[0].upper() == "BEGIN" and statements[-1].upper() == "COMMIT":
+        statements = statements[1:-1]
+    if not statements:
+        raise RuntimeError("Sauvegarde sans instruction SQL.")
+    for statement in statements:
+        if re.match(r"(?:BEGIN|COMMIT|END|ROLLBACK|ABORT|START\s+TRANSACTION|PREPARE\s+TRANSACTION)\b", statement, re.I):
+            raise RuntimeError("Transaction interne incompatible avec une restauration atomique.")
+    return statements
+
+
 def restore_database_from(path_str: str) -> None:
     """
     Restaure la BDD depuis un fichier .sql.gz (ou .sql legacy).
@@ -481,72 +501,62 @@ def restore_database_from(path_str: str) -> None:
     stored_sha256 = _get_stored_sha256(path)
     verify_backup_file(path, expected_sha256=stored_sha256)
 
-    from app.core.database import connect_database, split_sql_script
+    from app.core.database import db_manager
 
     # Lire le SQL (déchiffrement puis décompression si applicable)
     if path.name.endswith(".enc"):
         decrypted_bytes = _decrypt_file_content(path)
         if path.name.endswith(".sql.gz.enc"):
-            sql_content = gzip.decompress(decrypted_bytes).decode("utf-8", errors="replace")
+            sql_content = gzip.decompress(decrypted_bytes).decode("utf-8")
         else:
-            sql_content = decrypted_bytes.decode("utf-8", errors="replace")
+            sql_content = decrypted_bytes.decode("utf-8")
     elif path.suffix == ".gz" or path.name.endswith(".sql.gz"):
         with gzip.open(path, "rt", encoding="utf-8") as fz:
             sql_content = fz.read()
     else:
         sql_content = path.read_text(encoding="utf-8")
 
-    conn = connect_database(DATABASE_URL)
+    statements = _restore_statements(sql_content)
+    engine = db_manager.create_database_engine(DATABASE_URL)
     try:
-        # Transaction globale unique : tout réussit ou rien ne change
-        conn.execute("BEGIN")
-        for stmt in split_sql_script(sql_content):
-            if stmt.strip():
-                conn.execute(stmt)
-        # Recalibration systématique des séquences d'identifiants PostgreSQL
-        fix_sequences_sql = """
-        DO $$
-        DECLARE
-            r RECORD;
-        BEGIN
-            FOR r IN (
-                SELECT table_name, column_name
-                FROM information_schema.columns
-                WHERE table_schema = 'public'
-                  AND (column_default LIKE 'nextval%' OR is_identity = 'YES')
-            ) LOOP
+        with engine.begin() as conn:
+            for statement in statements:
+                conn.exec_driver_sql(statement)
+            conn.exec_driver_sql("""
+                DO $restore$
+                DECLARE
+                    target RECORD;
+                    sequence_name text;
+                    highest_id bigint;
                 BEGIN
-                    EXECUTE format('SELECT setval(pg_get_serial_sequence(%L, %L), COALESCE(MAX(%I), 1)) FROM %I',
-                                   r.table_name, r.column_name, r.column_name, r.table_name);
-                EXCEPTION WHEN OTHERS THEN
-                    NULL;
-                END;
-            END LOOP;
-        END $$;
-        """
-        try:
-            conn.execute(fix_sequences_sql)
-        except Exception as exc:
-            _logger.warning("Sequence resync after restore failed: %s", exc)
-        try:
-            conn.execute("REFRESH MATERIALIZED VIEW mv_client_balances")
-        except Exception as exc:
-            _logger.debug("mv_client_balances refresh skipped after restore: %s", exc)
-        conn.execute("COMMIT")
-        try:
-            from app.infra.perf_cache import clear_cache
-
-            clear_cache()
-        except Exception as exc:
-            _logger.debug("Cache clear skipped after restore: %s", exc)
+                    IF EXISTS (SELECT FROM pg_matviews WHERE schemaname = 'public' AND matviewname = 'mv_client_balances') THEN
+                        REFRESH MATERIALIZED VIEW public.mv_client_balances;
+                    END IF;
+                    FOR target IN
+                        SELECT table_name, column_name FROM information_schema.columns
+                        WHERE table_schema = 'public' AND (column_default LIKE 'nextval%' OR is_identity = 'YES')
+                    LOOP
+                        sequence_name := pg_get_serial_sequence(format('public.%I', target.table_name), target.column_name);
+                        IF sequence_name IS NOT NULL THEN
+                            EXECUTE format('SELECT max(%I) FROM public.%I', target.column_name, target.table_name) INTO highest_id;
+                            IF highest_id IS NOT NULL AND COALESCE(pg_sequence_last_value(sequence_name::regclass), 0) < highest_id THEN
+                                EXECUTE format('ALTER SEQUENCE %s RESTART WITH %s', sequence_name::regclass, highest_id + 1);
+                            END IF;
+                        END IF;
+                    END LOOP;
+                END $restore$;
+            """)
     except Exception as exc:
-        try:
-            conn.execute("ROLLBACK")
-        except Exception as rb_exc:
-            _logger.debug("Rollback after failed restore raised: %s", rb_exc)
-        raise RuntimeError(f"Restauration annulée (ROLLBACK effectué) : {exc}") from exc
+        raise RuntimeError("Restauration annulée (ROLLBACK) : échec de la transaction PostgreSQL.") from exc
     finally:
-        conn.close()
+        engine.dispose()
+
+    try:
+        from app.infra.perf_cache import clear_cache
+
+        clear_cache()
+    except Exception as exc:
+        _logger.debug("Cache clear skipped after restore: %s", exc)
 
 
 def _get_stored_sha256(backup_path: Path) -> str | None:

@@ -455,6 +455,11 @@ async def new_operation_page(request: Request, db: AsyncSession = Depends(get_as
     if denied:
         return denied
 
+    context = await new_operation_context(db, request.query_params.get("mode", "achat"))
+    return templates.TemplateResponse("operation_new.html", template_context(request, **context))
+
+
+async def new_operation_context(db: AsyncSession, mode: str) -> dict:
     p_ctx = await PurchaseService(db).purchase_form_context()
     s_ctx = await SalesService(db).sale_form_context()
     pay_ctx = await new_payment_context(db=db)
@@ -470,9 +475,8 @@ async def new_operation_page(request: Request, db: AsyncSession = Depends(get_as
 
     suppliers_res = await db.execute(select(Supplier).order_by(Supplier.name))
     context["suppliers"] = [s.model_dump() for s in suppliers_res.scalars().all()]
-    context["mode"] = request.query_params.get("mode", "achat")
-
-    return templates.TemplateResponse("operation_new.html", template_context(request, **context))
+    context["mode"] = mode
+    return context
 
 
 @router.get("/print/{doc_type}/{item_id}", name="print_document")
