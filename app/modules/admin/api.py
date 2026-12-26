@@ -300,7 +300,7 @@ async def api_save_backup_settings(request: Request, db: AsyncSession = Depends(
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.")
 
-    validated = {}
+    validated: dict[str, str | int] = {}
 
     for ret_key in ("backup_local_retention", "backup_event_retention"):
         if ret_key not in data:
