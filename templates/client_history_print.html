@@ -89,9 +89,11 @@
       padding-top: 0 !important;
       background: #ffffff !important;
     }
+    body.print-route .app-content,
     .app-content {
       padding: 0 !important;
       margin: 0 !important;
+      min-width: 0 !important;
       max-width: none !important;
       height: auto !important;
       min-height: 0 !important;
@@ -133,6 +135,13 @@
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
+  }
+  @media print and (max-width: 560px){
+    .print-doc-paper{padding:4mm !important;}
+    .print-doc-top,.print-doc-bottom,.print-doc-signatures{grid-template-columns:minmax(0,1fr);gap:4mm;}
+    .print-doc-signatures{gap:8mm;}
+    .print-doc-signature-line{width:100%;max-width:58mm;}
+    .print-doc-refrow{grid-template-columns:minmax(0,auto) minmax(0,1fr);}
   }
 </style>
 

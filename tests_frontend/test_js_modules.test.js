@@ -92,10 +92,51 @@ function offlineQueue(operations, fetch, elements = {}) {
         .replace(/import\s*\{([^}]+)\}\s*from '\.\/offline-db.js';/, 'const {$1} = storage;')
         .replace(/^export /gm, '');
     const init = new Function('storage', 'navigator', 'document', 'fetch', 'setTimeout', 'window', 'setInterval',
-        source + '\nreturn {syncOperationsBulk, syncPendingOperations, initOfflineSync};');
+        source + '\nreturn {syncOperationsBulk, syncPendingOperations, initOfflineSync, cacheReferenceData};');
     const dom = {...document, getElementById: id => elements[id], body: {appendChild() {}, classList: {contains: () => true}}};
     return {...init(storage, {onLine: true}, dom, fetch, () => {}, {addEventListener() {}}, () => {}), changes};
 }
+
+test('cacheReferenceData skips /api/v1 prefetch on web session without Bearer token and preserves offline sync', async () => {
+    const requestedUrls = [];
+    const storage = {
+        getOperationsByStatus: async () => [{id: 11, status: 'pending', mutation_id: 'sale-11', type: 'create_sale'}],
+        updateOperationStatus: async () => {},
+        countPending: async () => 1,
+        countConflicts: async () => 0,
+        cacheRefData: async () => {},
+    };
+    const source = fs.readFileSync('static/js/offline-sync.js', 'utf8')
+        .replace(/import\s*\{([^}]+)\}\s*from '\.\/offline-db.js';/, 'const {$1} = storage;')
+        .replace(/^export /gm, '');
+    const init = new Function('storage', 'navigator', 'document', 'fetch', 'setTimeout', 'window', 'setInterval',
+        source + '\nreturn {initOfflineSync, cacheReferenceData, syncPendingOperations};');
+    const dom = {...document, getElementById: () => null, body: {appendChild() {}, classList: {contains: () => false}}};
+    const mockFetch = async (url, opts) => {
+        requestedUrls.push({url: String(url), auth: opts?.headers?.Authorization || ''});
+        if (String(url).includes('/offline/sync')) {
+            return Response.json({ok: true, mutation_id: 'sale-11'});
+        }
+        return Response.json({data: [], meta: {returned: 0, total: 0}});
+    };
+    const mod = init(storage, {onLine: true}, dom, mockFetch, () => {}, {addEventListener() {}}, () => {});
+    const skipRes = await mod.cacheReferenceData();
+    assert.equal(skipRes.skipped, true);
+    assert.equal(skipRes.reason, 'no-bearer-token');
+    assert.equal(requestedUrls.length, 0);
+
+    mod.initOfflineSync();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requestedUrls.filter(r => r.url.startsWith('/api/v1/')).length, 0);
+
+    const syncRes = await mod.syncPendingOperations();
+    assert.equal(syncRes.synced, 1);
+
+    await mod.cacheReferenceData({authorization: 'Bearer synthetic-token'});
+    const refCalls = requestedUrls.filter(r => r.url.startsWith('/api/v1/'));
+    assert.equal(refCalls.length, 4);
+    assert.ok(refCalls.every(r => r.auth === 'Bearer synthetic-token'));
+});
 
 test('Manual sync keeps a validation conflict visible instead of announcing success', async () => {
     const classes = new Set();
@@ -202,6 +243,46 @@ test('credit projection compares cents and respects a disabled limit', async con
     option.value = '';
     forms.updateClientCreditStatus(client);
     assert.equal(badge.style.display, 'none');
+
+    // Half-cent ROUND_HALF_EVEN precision (Codex FE-02-C contract from API_CONTRACTS.md)
+    assert.equal(forms.lineTotalCents('1', '5,004') + forms.lineTotalCents('1', '5,004'), 1000);
+    assert.equal(forms.lineTotalCents('2', '5,004'), 1001);
+    assert.equal(forms.lineTotalCents('1', '5,005'), 500);
+    assert.equal(forms.lineTotalCents('1', '5,015'), 502);
+    assert.equal(forms.toCentsHalfEven('1,005'), 100);
+    assert.equal(forms.toCentsHalfEven('1,015'), 102);
+    assert.equal(forms.toCentsHalfEven('-5,015'), -502);
+
+    // Badge respects exact integer data-total-cents and ROUND_HALF_EVEN tie
+    option.value = '1';
+    option.dataset.balance = '0.00';
+    option.dataset.creditLimit = '10.00';
+    fields['#saleDocumentTotal'].dataset = {totalCents: '1000'};
+    fields['#saleDocumentTotal'].textContent = '10,00 DA';
+    forms.updateClientCreditStatus(client);
+    assert.doesNotMatch(badge.innerHTML, /allow_overlimit/);
+    fields['#saleDocumentTotal'].dataset = {totalCents: '1001'};
+    fields['#saleDocumentTotal'].textContent = '10,01 DA';
+    forms.updateClientCreditStatus(client);
+    assert.match(badge.innerHTML, /allow_overlimit/);
+    delete fields['#saleDocumentTotal'].dataset.totalCents;
+
+    // initFormsModule initializes pre-selected credit badge on edit pages
+    badge.style.display = 'none';
+    badge.innerHTML = '';
+    fields['#saleDocumentTotal'].textContent = '10,00 DA';
+    option.dataset.balance = '15.00';
+    option.dataset.creditLimit = '25.00';
+    const preselected = {
+        value: '1',
+        selectedOptions: [option],
+        closest: () => ({querySelector: selector => fields[selector]}),
+    };
+    context.mock.method(document, 'querySelectorAll', selector => selector === 'select[name="client_id"]' ? [preselected] : []);
+    forms.initFormsModule();
+    assert.equal(badge.style.display, 'block');
+    assert.match(badge.innerHTML, /15,00 DA/);
+    assert.doesNotMatch(badge.innerHTML, /allow_overlimit/);
 });
 
 test('api.js exports dynamic getCsrfToken helper', () => {

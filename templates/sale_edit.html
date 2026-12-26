@@ -41,24 +41,24 @@
       <form method="post" class="entity-form-grid" id="saleDocumentEditForm">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="span-4">
-          <label class="form-label">Client</label>
+          <label for="saleEditClientSelect" class="form-label">Client</label>
           {{ macros.render_client_select(clients, selected_id=sale_document.client_id, name='client_id', id='saleEditClientSelect', placeholder='Comptoir (cash)', disabled=edit_locked) }}
           {{ macros.render_client_credit_badge('saleEditClientCreditBadge') }}
         </div>
         <div class="span-4">
-          <label class="form-label">Règlement</label>
+          <label for="saleEditTypeSelect" class="form-label">Règlement</label>
           <select name="sale_type" class="form-select" id="saleEditTypeSelect" {% if edit_locked %}disabled{% endif %}>
             <option value="cash" id="optSaleEditCash" {% if sale_document.sale_type == 'cash' %}selected{% endif %}>Au comptant (payé)</option>
             <option value="credit" id="optSaleEditCredit" {% if sale_document.sale_type != 'cash' %}selected{% endif %}>À crédit (dette)</option>
           </select>
         </div>
         <div class="span-4">
-          <label class="form-label">Date de vente</label>
+          <label for="saleDate" class="form-label">Date de vente</label>
           <input name="sale_date" type="date" class="form-control" id="saleDate" value="{{ sale_document.sale_date }}" {% if edit_locked %}disabled{% endif %}>
         </div>
         <div class="span-12">
-          <label class="form-label mb-1">Notes</label>
-          <textarea name="notes" class="form-control" rows="2" placeholder="Observation globale de la facture" {% if edit_locked %}disabled{% endif %}>{{ sale_document.notes or '' }}</textarea>
+          <label for="saleNotes" class="form-label mb-1">Notes</label>
+          <textarea id="saleNotes" name="notes" class="form-control" rows="2" placeholder="Observation globale de la facture" {% if edit_locked %}disabled{% endif %}>{{ sale_document.notes or '' }}</textarea>
         </div>
         <div class="span-12 doc-summary-box{% if not edit_locked %} is-single{% endif %}">
           {% if edit_locked %}
@@ -145,7 +145,8 @@
 </template>
 {% endblock %}
 {% block scripts %}
-<script nonce="{{ csp_nonce }}">
+<script type="module" nonce="{{ csp_nonce }}">
+import { lineTotalCents } from '/static/js/modules/forms.js';
 (function(){
   const linesHost = document.getElementById('saleLines');
   const lineTemplate = document.getElementById('saleLineTemplate');
@@ -163,6 +164,7 @@
       return 50.0;
     }
     if (unit === 'qt' || unit === 'quintal') return 100;
+    if (unit === 'tonne' || unit === 'tonnes' || unit === 't') return 1000;
     return 1;
   }
   function parseNum(value){ return parseFloat(String(value||'0').replace(',','.').replace(/\s/g,'')) || 0; }
@@ -180,11 +182,15 @@
   }
 
   function updateDocumentTotal(){
-    let total = 0;
+    let totalCents = 0;
     linesHost.querySelectorAll('.doc-line-card').forEach((row) => {
-      total += parseNum(row.querySelector('.sale-qty')?.value) * parseNum(row.querySelector('.sale-price')?.value);
+      totalCents += lineTotalCents(
+        row.querySelector('.sale-qty')?.value,
+        row.querySelector('.sale-price')?.value
+      );
     });
-    totalNode.textContent = fmtMoney(total);
+    totalNode.dataset.totalCents = String(totalCents);
+    totalNode.textContent = fmtMoney(totalCents / 100);
     totalNode.dispatchEvent(new Event('fab:sale-total', { bubbles: true }));
   }
 
@@ -245,9 +251,12 @@
   }
  
   function updateLineTotal(row){
-    const qty = parseNum(row.querySelector('.sale-qty')?.value);
-    const price = parseNum(row.querySelector('.sale-price')?.value);
-    row.querySelector('.sale-total').value = qty > 0 && price > 0 ? fmtMoney(qty * price) : '';
+    const qtyRaw = row.querySelector('.sale-qty')?.value;
+    const priceRaw = row.querySelector('.sale-price')?.value;
+    const qty = parseNum(qtyRaw);
+    const price = parseNum(priceRaw);
+    const lineCents = lineTotalCents(qtyRaw, priceRaw);
+    row.querySelector('.sale-total').value = qty > 0 && price > 0 ? fmtMoney(lineCents / 100) : '';
     updateDocumentTotal();
   }
  
