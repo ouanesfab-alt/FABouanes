@@ -1051,8 +1051,9 @@ async def _reverse_production_impl(batch_id: int, db: AsyncSession) -> bool:
         )
         # Restore raw material PMP using the batch item's own unit_cost_snapshot
         # instead of summing all historical purchases (which corrupts PMP).
-        item_cost = Decimal(str(getattr(item, "unit_cost_snapshot", 0) or 0))
-        if material and item_cost > Decimal("0") and mat_stock_after > Decimal("0"):
+        snapshot = item.unit_cost_snapshot
+        item_cost = Decimal(str(snapshot)) if snapshot is not None else None
+        if item_cost is not None and item_cost >= 0 and mat_stock_after > 0:
             mat_before_val = max(Decimal("0"), mat_stock_before) * Decimal(str(material.avg_cost or 0))
             material.avg_cost = round((mat_before_val + item_qty_dec * item_cost) / mat_stock_after, 4)
         await db.delete(item)

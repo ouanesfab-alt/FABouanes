@@ -59,7 +59,7 @@ class DomainEvent:
     extra: dict = field(default_factory=dict)
 
 
-class EventJSONEncoder(json.JSONEncoder):  # pragma: no cover
+class EventJSONEncoder(json.JSONEncoder):
     def default(self, obj):
         if isinstance(obj, (datetime.date, datetime.datetime)):
             return obj.isoformat()
@@ -73,7 +73,7 @@ class EventJSONEncoder(json.JSONEncoder):  # pragma: no cover
             return str(obj)
 
 
-def _serialize_event(event: DomainEvent, sender_id: str) -> str:  # pragma: no cover
+def _serialize_event(event: DomainEvent, sender_id: str) -> str:
     data = {
         "action": event.action,
         "entity_type": event.entity_type,
@@ -88,7 +88,7 @@ def _serialize_event(event: DomainEvent, sender_id: str) -> str:  # pragma: no c
     return json.dumps(data, cls=EventJSONEncoder)
 
 
-def _deserialize_event(json_str: str) -> tuple[DomainEvent, str] | None:  # pragma: no cover
+def _deserialize_event(json_str: str) -> tuple[DomainEvent, str] | None:
     try:
         data = json.loads(json_str)
         event = DomainEvent(
@@ -244,7 +244,8 @@ def _auto_activity(event: DomainEvent) -> None:
 
 def _auto_backup(event: DomainEvent) -> None:
     """Déclenche un backup après les mutations (create/update/delete)."""
-    backup_database(f"{event.action}_{event.entity_type}")
+    reason = f"{event.action}_{event.entity_type}"
+    register_post_commit_hook(lambda: backup_database(reason))
 
 
 def _auto_websocket(event: DomainEvent) -> None:
@@ -263,7 +264,10 @@ def _auto_check_stock_alert(event: DomainEvent) -> None:
     """Déclenche la vérification des alertes de stock après une modification d'inventaire (déchargé post-commit)."""
     if event.action == "invalidate":
         return
-    if event.entity_type in ("sale", "purchase", "production_batch", "raw_material", "finished_product"):
+    if event.entity_type in (
+        "sale", "raw_sale", "sale_document", "purchase", "purchase_document",
+        "production_batch", "production", "raw_material", "finished_product",
+    ):
         register_post_commit_hook(check_stock_alerts)
 
 
@@ -275,7 +279,7 @@ def _auto_domain_cache_invalidation(event: DomainEvent) -> None:
     domains = set()
     et = event.entity_type
     if et in ("sale", "raw_sale", "sale_document"):
-        domains.update(["sales", "dashboard", "clients", "client_detail", "contacts_context"])
+        domains.update(["sales", "stock", "dashboard", "clients", "client_detail", "contacts_context"])
     elif et in ("purchase", "purchase_document"):
         domains.update(["purchases", "dashboard", "stock", "productions_context"])
     elif et in ("payment",):

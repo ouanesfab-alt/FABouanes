@@ -412,12 +412,9 @@ def search_saved_recipes(query: str, limit: int = 2) -> List[Dict[str, Any]]:
     if not words:
         return []
     try:
-        from app.core.database import db_manager
+        from app.core.database import query_db
 
-        with db_manager.db_connection() as conn:
-            rows = conn.execute(
-                "SELECT id, name, notes FROM saved_recipes ORDER BY id DESC LIMIT 40"
-            ).fetchall()
+        rows = query_db("SELECT id, name, notes FROM saved_recipes ORDER BY id DESC LIMIT 40")
     except Exception as exc:
         _logger.debug("search_saved_recipes skipped: %s", exc)
         return []

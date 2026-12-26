@@ -300,11 +300,13 @@ async def api_save_backup_settings(request: Request, db: AsyncSession = Depends(
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.")
 
-    validated = dict(data)
+    validated = {}
 
-    for ret_key, default_val in (("backup_local_retention", 30), ("backup_event_retention", 100)):
-        raw_ret = data.get(ret_key, default_val)
-        if isinstance(raw_ret, bool) or raw_ret is None or str(raw_ret).strip() == "":
+    for ret_key in ("backup_local_retention", "backup_event_retention"):
+        if ret_key not in data:
+            continue
+        raw_ret = data[ret_key]
+        if isinstance(raw_ret, bool) or not isinstance(raw_ret, (int, str)):
             raise HTTPException(status_code=400, detail=f"La valeur de {ret_key} doit être un entier positif.")
         try:
             ret_int = int(raw_ret)
@@ -317,7 +319,8 @@ async def api_save_backup_settings(request: Request, db: AsyncSession = Depends(
     snapshot_time = str(data.get("backup_snapshot_time", "02:00") or "").strip()
     if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", snapshot_time):
         raise HTTPException(status_code=400, detail="backup_snapshot_time doit être au format HH:MM (00:00 à 23:59).")
-    validated["backup_snapshot_time"] = snapshot_time
+    if "backup_snapshot_time" in data:
+        validated["backup_snapshot_time"] = snapshot_time
 
     pg_dump_path = str(data.get("pg_dump_path") or "").strip()
     if pg_dump_path:
@@ -325,7 +328,7 @@ async def api_save_backup_settings(request: Request, db: AsyncSession = Depends(
             validated["pg_dump_path"] = validate_pg_dump_binary_path(pg_dump_path)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-    else:
+    elif "pg_dump_path" in data:
         validated["pg_dump_path"] = ""
 
     gdrive_dir = str(data.get("gdrive_backup_dir") or "").strip()
@@ -345,7 +348,7 @@ async def api_save_backup_settings(request: Request, db: AsyncSession = Depends(
                 detail="gdrive_backup_dir ne peut pas pointer vers la racine du système de fichiers.",
             )
         validated["gdrive_backup_dir"] = str(gdrive_path)
-    else:
+    elif "gdrive_backup_dir" in data:
         validated["gdrive_backup_dir"] = ""
 
     return await save_backup_settings_from_form(validated, db=db)

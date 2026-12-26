@@ -1,6 +1,7 @@
 import csv
 import io
 import re
+import zipfile
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -76,6 +77,25 @@ def test_invalid_amount_is_rejected_before_save(erp_client, contact_name, field,
     assert response.status_code == 422
     assert response.json()["error"]["details"][0]["loc"] == ["body", field]
     assert erp_client.get("/api/v1/clients", params={"q": contact_name}).json()["data"] == []
+
+
+def test_history_distinguishes_one_cent_outstanding_from_full_payment(erp_client, contact_name):
+    identifier = create_contact(erp_client, contact_name)
+
+    async def record_history():
+        async with unit_of_work() as session:
+            for position, paid in enumerate(["10.00", "9.99"]):
+                session.add(ClientHistory(
+                    client_id=identifier, operation_date=date.today(), ordre_import=position,
+                    montant_achat=Decimal("10.00"), montant_verse=Decimal(paid),
+                    solde_cumule=Decimal("10.00") - Decimal(paid),
+                ))
+
+    erp_client.portal.call(record_history)
+    history = erp_client.get(f"/api/v1/clients/{identifier}/history").json()["data"]
+    assert [(row["type_operation"], row["solde_cumule"]) for row in history["rows"]] == [
+        ("immediat", 0), ("mixte", 0.01),
+    ]
 
 
 def test_empty_page_preserves_filtered_total(erp_client, contact_name):
@@ -173,3 +193,83 @@ def test_excel_preview_import_and_replay_use_original_filename(erp_client, conta
     history = erp_client.get(f"/api/v1/clients/{customer['id']}/history").json()["data"]
     assert history["total"] == 2
     assert [entry["solde_cumule"] for entry in history["rows"]] == [100.25, 70.25]
+
+
+def test_bulk_history_reimport_keeps_one_balance_per_customer(erp_client, contact_name, excel_book):
+    archive = io.BytesIO()
+    names = [contact_name + suffix for suffix in ("A", "B")]
+    with zipfile.ZipFile(archive, "w") as bundle:
+        for name in names:
+            bundle.writestr(f"clients/{name}.xlsx", excel_book)
+        bundle.writestr("incomplet.xlsx", b"invalid workbook")
+        bundle.writestr("notes.txt", "ignored")
+    identifiers = {}
+    for _ in range(2):
+        response = erp_client.post(
+            "/api/v1/clients/import-history/bulk", files={"file": ("dossiers.zip", archive.getvalue())}
+        )
+        assert response.status_code == 200, response.text
+        report = response.json()
+        assert report["importes"] == 2 and report["erreurs"] == 1, report
+        assert report["success"] is False
+        assert report["detail_erreurs"][0]["fichier"] == "incomplet.xlsx"
+        assert [row["client_name"] for row in report["detail_succes"]] == names
+        for row in report["detail_succes"]:
+            identifier = row["client_id"]
+            assert identifiers.setdefault(row["client_name"], identifier) == identifier
+            endpoint = f"/api/v1/clients/{identifier}"
+            assert erp_client.get(endpoint).json()["data"]["current_balance"] == 70.25
+            for page, expected in enumerate([100.25, 70.25], start=1):
+                result = erp_client.get(endpoint + "/history", params={"page": page, "page_size": 1})
+                history = result.json()["data"]
+                assert history["total"] == history["total_pages"] == 2
+                assert [entry["solde_cumule"] for entry in history["rows"]] == [expected]
+
+
+@pytest.mark.parametrize("filename", [None, "notes.txt"])
+def test_bulk_history_requires_an_excel_archive(erp_client, filename):
+    archive = io.BytesIO()
+    if filename:
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(filename, "no workbook")
+    response = erp_client.post(
+        "/api/v1/clients/import-history/bulk", files={"file": ("dossiers.zip", archive.getvalue())}
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("resource", ["suppliers", "raw-materials", "finished-products"])
+def test_directory_lifecycle_preserves_omitted_fields(erp_client, resource):
+    endpoint = f"/api/v1/{resource}"
+    marker = uuid4().hex
+    supplier = resource == "suppliers"
+    initial = {"phone": "0555012345", "notes": "Dépôt"} if supplier else {
+        "stock_qty": 3.125, "avg_cost": 12.25, "sale_price": 17.50,
+    }
+    created = erp_client.post(endpoint, json={"name": marker, **initial})
+    assert created.status_code == 201, created.text
+    identifier = created.json()["data"]["id"]
+    detail = f"{endpoint}/{identifier}"
+    updates = {"address": "Alger"} if supplier else {"unit": "kg"}
+    renamed = marker + " B"
+    try:
+        updated = erp_client.put(detail, json={"name": renamed, **updates})
+        assert updated.status_code == 200, updated.text
+        for response in (updated, erp_client.get(detail)):
+            data = response.json()["data"]
+            assert data["name"] == renamed
+            for key, expected in initial.items():
+                assert data[key] == expected, key
+            if supplier:
+                assert data["address"] == "Alger"
+        listing = erp_client.get(endpoint, params={"q": marker, "page_size": 1}).json()
+        assert listing["meta"]["total"] == 1
+        assert [row["id"] for row in listing["data"]] == [identifier]
+    finally:
+        deleted = erp_client.delete(detail)
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["data"]["deleted"] is True
+    assert erp_client.get(detail).status_code == 404
+    assert erp_client.put(detail, json={"name": marker, **updates}).status_code == 404
+    assert erp_client.delete(detail).status_code == 404
+    assert erp_client.get(endpoint, params={"q": marker}).json()["data"] == []

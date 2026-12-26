@@ -102,6 +102,7 @@ def _event_backups_enabled() -> bool:
 
 def mark_backup_needed(reason: str = "event") -> None:
     payload = {
+        "event_id": uuid4().hex,
         "reason": str(reason or "event"),
         "marked_at": datetime.now().isoformat(timespec="seconds"),
     }
@@ -123,8 +124,12 @@ def mark_backup_needed(reason: str = "event") -> None:
         _logger.debug("WS refresh_operations broadcast skipped: %s", exc)
 
 
-def get_pending_backup_marker() -> dict:
-    raw = get_setting(BACKUP_NEEDED_SETTING, "").strip()
+def read_backup_marker_value() -> str:
+    return get_setting(BACKUP_NEEDED_SETTING, "")
+
+
+def get_pending_backup_marker(value: str | None = None) -> dict:
+    raw = (read_backup_marker_value() if value is None else value).strip()
     if not raw:
         return {}
     try:
@@ -134,15 +139,12 @@ def get_pending_backup_marker() -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
-def clear_backup_needed() -> None:
-    execute_db(
-        """
-        INSERT INTO app_settings (key, value, updated_at)
-        VALUES (%s, '', CURRENT_TIMESTAMP)
-        ON CONFLICT(key) DO UPDATE SET value='', updated_at=CURRENT_TIMESTAMP
-        """,
-        (BACKUP_NEEDED_SETTING,),
-    )
+def clear_backup_needed(expected_value: str) -> None:
+    if expected_value:
+        execute_db(
+            "UPDATE app_settings SET value='', updated_at=CURRENT_TIMESTAMP WHERE key=%s AND value=%s",
+            (BACKUP_NEEDED_SETTING, expected_value),
+        )
 
 
 def ensure_runtime_dirs() -> None:
@@ -442,27 +444,28 @@ def backup_database(reason: str = "manual", backup_type: str = "event") -> Path:
     if backup_type == "event" and not _event_backups_enabled():
         mark_backup_needed(reason)
         return APP_DATA_DIR / "database.db"  # Chemin factice — aucune opération ici
+    marker = read_backup_marker_value() if backup_type in {"manual", "nightly"} else ""
     target = capture_local_backup_snapshot(reason)
     try:
         from app.modules.admin.backup_service import enqueue_backup_upload
 
         requested_by = _current_user_id()
+
+        async def queue_snapshot():
+            await enqueue_backup_upload(reason, backup_type, target, requested_by_user_id=requested_by)
+            if marker:
+                await asyncio.to_thread(clear_backup_needed, marker)
+
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             loop = None
         if loop is not None and loop.is_running():
-            task = loop.create_task(
-                enqueue_backup_upload(reason, backup_type, target, requested_by_user_id=requested_by)
-            )
+            task = loop.create_task(queue_snapshot())
             _BACKGROUND_BACKUP_TASKS.add(task)
             task.add_done_callback(_BACKGROUND_BACKUP_TASKS.discard)
         else:
-            asyncio.run(
-                enqueue_backup_upload(reason, backup_type, target, requested_by_user_id=requested_by)
-            )
-        if backup_type in {"manual", "nightly"}:
-            clear_backup_needed()
+            asyncio.run(queue_snapshot())
     except Exception as cloud_exc:
         write_text_log("errors.log", f"backup queue failed: {cloud_exc}")
     return target

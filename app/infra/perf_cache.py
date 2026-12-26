@@ -154,6 +154,7 @@ class InMemoryCache(CacheBackend):
 
     def clear(self) -> None:
         with self._lock:
+            self._global_version += 1
             self._cache.clear()
 
     def entry_count(self) -> int:
@@ -269,11 +270,10 @@ class RedisCache(CacheBackend):
 
     def clear(self) -> None:
         try:
+            self.client.incr(self.gen_key)
             keys = self.client.keys(self.prefix + "*")
             if keys:
                 self.client.delete(*keys)
-            self.client.delete(self.gen_key)
-            self.client.delete(self.domain_hash_key)
         except Exception as exc:
             logger.debug("RedisCache.clear failed: %s", exc)
 
@@ -409,14 +409,10 @@ def cache_generation() -> int:
     return _BACKEND.cache_generation()
 
 
-def _database_fingerprint() -> str:
-    version = cache_generation()
-    return f"v:{version}"
-
-
 def _snapshot_domain_versions(domain: str, tags: tuple[str, ...] = ()) -> tuple[int, dict[str, int]]:
     global_ver = cache_generation()
     names = {domain, *tags}
+    names.update(domain[:index] for index, char in enumerate(domain) if index and char in ":_")
     get_ver = getattr(_BACKEND, "_get_domain_version", None)
     if callable(get_ver):
         versions = {name: int(get_ver(name)) for name in names if name}
@@ -528,7 +524,9 @@ def get_cached(key: tuple[Hashable, ...]) -> Any:
 
 def set_cached(key: tuple[Hashable, ...], value: Any, *, ttl: float = 30.0, domain: str = "") -> None:
     """Direct cache write (mainly for testing)."""
-    fingerprint = _database_fingerprint()
+    domain_name = str(key[0]) if key else domain
+    generation, versions = _snapshot_domain_versions(domain_name)
+    fingerprint = f"v:{versions.get(domain_name, generation)}"
     _BACKEND.set(key, value, ttl, fingerprint)
 
 

@@ -1,10 +1,11 @@
+import asyncio
 from datetime import date
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from starlette.datastructures import FormData
 
 from app.core.async_db import get_async_sessionmaker
@@ -14,6 +15,33 @@ from app.modules.accounting.service import AccountingService
 from app.modules.catalog import repository, stock_service
 from app.modules.production import service, web
 from app.modules.production.schemas import ProductionCreateSchema
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_saved_recipe_search_matches_name_before_notes():
+    from app.core.models import SavedRecipe
+    from app.modules.assistant.rag import search_saved_recipes
+
+    marker = uuid4().hex
+    async with unit_of_work() as setup:
+        product = FinishedProduct(name=marker)
+        setup.add(product)
+        await setup.flush()
+        product_id = product.id
+        primary = SavedRecipe(finished_product_id=product_id, name=marker)
+        secondary = SavedRecipe(finished_product_id=product_id, name="Autre", notes=marker)
+        setup.add_all([primary, secondary])
+        await setup.flush()
+        expected = [primary.id, secondary.id]
+    try:
+        results = await asyncio.to_thread(search_saved_recipes, marker)
+        assert [row["id"] for row in results] == expected
+        assert await asyncio.to_thread(search_saved_recipes, marker, 1) == results[:1]
+    finally:
+        async with unit_of_work() as cleanup:
+            await cleanup.execute(delete(SavedRecipe).where(SavedRecipe.finished_product_id == product_id))
+            await cleanup.execute(delete(FinishedProduct).where(FinishedProduct.id == product_id))
 
 
 @pytest.mark.asyncio
@@ -45,6 +73,82 @@ async def test_production_cancel_restores_cost_before_rounding():
         await session.refresh(material)
         assert (material.stock_qty, material.avg_cost) == (1100, 10)
         assert (product.stock_qty, product.avg_cost) == (1, Decimal("1.2345"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_cancel_after_restock_includes_zero_cost_material():
+    from app.modules.purchases.service import PurchaseService
+
+    async with get_async_sessionmaker()() as session:
+        material = RawMaterial(name=uuid4().hex, stock_qty=10, avg_cost=0)
+        product = FinishedProduct(name=uuid4().hex, stock_qty=2, avg_cost=5)
+        session.add_all([material, product])
+        await session.flush()
+        with (
+            patch.object(service, "log_activity"),
+            patch.object(service, "audit_event"),
+            patch.object(service, "mark_backup_needed"),
+            patch.object(stock_service, "emit"),
+        ):
+            result = await service.create_production_from_form({
+                "finished_product_id": product.id, "output_quantity": "8",
+                "raw_material_id[]": [material.id], "quantity[]": ["10"],
+            }, db=session)
+            purchases = PurchaseService(session)
+            await purchases.create_purchase_record(None, "raw", material.id, 10, "kg", 10, date.today(), "")
+            await purchases.create_purchase_record(None, "finished", product.id, 10, "kg", 11, date.today(), "")
+            assert await service.delete_production_by_id(result["batch_id"], db=session)
+        await session.refresh(material)
+        await session.refresh(product)
+        assert (material.stock_qty, material.avg_cost) == (20, 5)
+        assert (product.stock_qty, product.avg_cost) == (12, 10)
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_concurrent_production_cancellations_restore_stock_once(monkeypatch):
+    for channel in ("log_activity", "audit_event", "mark_backup_needed"):
+        monkeypatch.setattr(service, channel, lambda *args, **kwargs: None)
+    monkeypatch.setattr(stock_service, "emit", lambda event: None)
+    async with unit_of_work() as setup:
+        material = RawMaterial(name=uuid4().hex, stock_qty=20, avg_cost=4)
+        product = FinishedProduct(name=uuid4().hex, stock_qty=12, avg_cost=5)
+        setup.add_all([material, product])
+        await setup.flush()
+        raw_id, product_id = material.id, product.id
+        result = await service.create_production_from_form({
+            "finished_product_id": product_id, "output_quantity": "8",
+            "raw_material_id[]": [raw_id], "quantity[]": ["10"],
+        }, db=setup)
+        batch_id = result["batch_id"]
+    gate = asyncio.Barrier(2)
+    movements = (
+        ((StockMovement.item_kind == "raw") & (StockMovement.item_id == raw_id))
+        | ((StockMovement.item_kind == "finished") & (StockMovement.item_id == product_id))
+    )
+
+    async def cancel():
+        async with unit_of_work() as session:
+            batch = await session.get(ProductionBatch, batch_id)
+            await gate.wait()
+            return await service.delete_production_by_id(batch.id, db=session)
+
+    try:
+        outcomes = await asyncio.wait_for(asyncio.gather(cancel(), cancel()), timeout=10)
+        assert sorted(outcomes) == [False, True]
+        async with get_async_sessionmaker()() as observer:
+            assert await observer.get(ProductionBatch, batch_id) is None
+            assert (await observer.get(RawMaterial, raw_id)).stock_qty == 20
+            assert (await observer.get(FinishedProduct, product_id)).stock_qty == 12
+            reversals = select(StockMovement.item_kind).where(movements, StockMovement.reason == "reverse_production")
+            assert sorted((await observer.scalars(reversals)).all()) == ["finished", "raw"]
+    finally:
+        async with unit_of_work() as cleanup:
+            await stock_service.reverse_production(batch_id, db=cleanup)
+            await cleanup.execute(delete(StockMovement).where(movements))
+            await cleanup.execute(delete(FinishedProduct).where(FinishedProduct.id == product_id))
+            await cleanup.execute(delete(RawMaterial).where(RawMaterial.id == raw_id))
 
 
 @pytest.mark.asyncio

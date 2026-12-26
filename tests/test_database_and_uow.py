@@ -1,6 +1,7 @@
 """Comprehensive tests for Database layer, Connection pool, and Unit of Work (app/core/database.py & app/core/uow.py)."""
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from decimal import Decimal
 from unittest import mock
@@ -203,6 +204,41 @@ def test_db_manager_settings_error():
     with mock.patch.object(db_manager, "query_db", side_effect=Exception("DB Error")):
         val_default = db_manager.get_setting("missing", "default_val")
         assert val_default == "default_val"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("nested", [False, True])
+def test_cancelled_transaction_does_not_leak_into_next_commit(nested):
+    from app.core.request_state import isolated_connection_scope
+
+    with isolated_connection_scope():
+        with db_transaction() as connection:
+            connection.execute("CREATE TEMP TABLE IF NOT EXISTS cancellation_probe (id integer)").close()
+            connection.execute("TRUNCATE pg_temp.cancellation_probe").close()
+
+        def interrupted():
+            with db_transaction() as transaction:
+                transaction.execute("INSERT INTO cancellation_probe VALUES (2)").close()
+                raise asyncio.CancelledError
+
+        if nested:
+            with db_transaction() as outer:
+                outer.execute("INSERT INTO cancellation_probe VALUES (1)").close()
+                with pytest.raises(asyncio.CancelledError):
+                    interrupted()
+        else:
+            with pytest.raises(asyncio.CancelledError):
+                interrupted()
+        with db_transaction() as transaction:
+            transaction.execute("INSERT INTO cancellation_probe VALUES (3)").close()
+            cursor = transaction.execute("SELECT id FROM cancellation_probe ORDER BY id")
+            try:
+                persisted = [row["id"] for row in cursor.fetchall()]
+            finally:
+                cursor.close()
+            transaction.execute("DROP TABLE pg_temp.cancellation_probe").close()
+        assert persisted == ([1, 3] if nested else [3])
+        assert db_manager._tx_depth() == 0
 
 
 def test_db_transaction_and_queries():

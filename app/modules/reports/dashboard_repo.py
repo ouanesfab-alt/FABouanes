@@ -10,6 +10,8 @@ from decimal import Decimal
 from sqlalchemy import Date, Numeric, case, cast, func, literal_column, select, text, true, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.model_utils import TZ_ALGIERS
+
 from app.core.models import (
     Client,
     FinishedProduct,
@@ -383,6 +385,10 @@ async def _build_debt_by_client(db: AsyncSession) -> list:
     return [dict(row._mapping) for row in result.all()]
 
 
+def _client_opening_date():
+    return cast(Client.created_at + TZ_ALGIERS.utcoffset(None), Date)
+
+
 def _live_receivables():
     return select(func.coalesce(func.sum(literal_column("current_debt")), 0)).select_from(text("clients_with_stats"))
 
@@ -579,7 +585,7 @@ async def _build_kpis_for_date(target_date: str, db: AsyncSession) -> dict[str, 
 
     receivables_val = (
         select(func.coalesce(func.sum(Client.opening_credit), 0))
-        .where(cast(Client.created_at, Date) <= target_date_obj)
+        .where(_client_opening_date() <= target_date_obj)
         .scalar_subquery()
         + select(func.coalesce(func.sum(Sale.total), 0))
         .where(Sale.sale_type == "credit", Sale.sale_date <= target_date_obj)
@@ -1015,10 +1021,11 @@ async def _build_kpi_history(metric: str, db: AsyncSession, days: int = 30) -> t
                 p_map[d] -= Decimal(str(amt or 0))
 
         # Intégrer les crédits initiaux créés sur la période à leur date de création
+        opening_date = _client_opening_date()
         oc_changes = (
-            select(cast(Client.created_at, Date), func.sum(Client.opening_credit))
-            .where(Client.opening_credit > 0, cast(Client.created_at, Date) >= start_date)
-            .group_by(cast(Client.created_at, Date))
+            select(opening_date, func.sum(Client.opening_credit))
+            .where(Client.opening_credit > 0, opening_date >= start_date)
+            .group_by(opening_date)
         )
         res_oc = await db.execute(oc_changes)
         oc_map = {d: Decimal(str(tot or 0)) for d, tot in res_oc.all()}
