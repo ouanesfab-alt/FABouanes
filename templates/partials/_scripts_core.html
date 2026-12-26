@@ -685,43 +685,46 @@
     }, 10000); // vérification toutes les 10 secondes
   })();
 
-  // Frameless Windows PyWebView controls (minimize / maximize / close / drag)
+  // Frameless Windows PyWebView keyboard shortcuts & navbar drag/maximize
   (function initDesktopWindowControls() {
     let bound = false;
 
-    function syncMaxIcon() {
-      const api = window.pywebview && window.pywebview.api;
-      if (!api || typeof api.is_maximized !== 'function') return;
-      Promise.resolve(api.is_maximized()).then((isMax) => {
-        document.querySelectorAll('.js-win-max i').forEach((icon) => {
-          icon.className = isMax ? 'bi bi-copy' : 'bi bi-square';
-        });
-      }).catch(() => {});
-    }
-
     function activate() {
-      if (!window.pywebview || !window.pywebview.api) return;
-      document.documentElement.classList.add('is-desktop-frameless');
-      syncMaxIcon();
-      if (bound) return;
+      if (!window.pywebview || !window.pywebview.api || bound) return;
       bound = true;
 
-      document.addEventListener('click', (e) => {
+      document.addEventListener('keydown', (e) => {
         const api = window.pywebview && window.pywebview.api;
         if (!api) return;
-        if (e.target.closest('.js-win-min')) {
+        const key = (e.key || '').toLowerCase();
+        const isCtrl = (e.ctrlKey || e.metaKey) && !e.altKey;
+
+        // Ctrl + M : Minimize window
+        if (isCtrl && !e.shiftKey && key === 'm') {
           e.preventDefault();
           api.minimize && api.minimize();
-        } else if (e.target.closest('.js-win-max')) {
+          return;
+        }
+        // Alt + F10 : Toggle maximize / restore
+        if (e.altKey && !e.ctrlKey && e.key === 'F10') {
           e.preventDefault();
-          api.toggle_maximize && Promise.resolve(api.toggle_maximize()).then(syncMaxIcon).catch(() => {});
-        } else if (e.target.closest('.js-win-close')) {
+          api.toggle_maximize && api.toggle_maximize();
+          return;
+        }
+        // F11 : Toggle fullscreen
+        if (!e.ctrlKey && !e.altKey && e.key === 'F11') {
+          e.preventDefault();
+          api.toggle_fullscreen && api.toggle_fullscreen();
+          return;
+        }
+        // Alt + F4 or Ctrl + Q : Close window
+        if ((e.altKey && !e.ctrlKey && e.key === 'F4') || (isCtrl && !e.shiftKey && key === 'q')) {
           e.preventDefault();
           api.close_window && api.close_window();
         }
       });
 
-      const isInteractive = (el) => el.closest('a, button, input, select, textarea, .dropdown-menu, #navClock, .nav-btn, .nav-link-menu, .network-pill, .desktop-win-controls');
+      const isInteractive = (el) => el.closest('a, button, input, select, textarea, .dropdown-menu, #navClock, .nav-btn, .nav-link-menu, .network-pill');
       document.addEventListener('mousedown', (e) => {
         if (e.button !== 0 || !e.target.closest('#appNavbar') || isInteractive(e.target)) return;
         const api = window.pywebview && window.pywebview.api;
@@ -733,10 +736,9 @@
         if (!e.target.closest('#appNavbar') || isInteractive(e.target)) return;
         const api = window.pywebview && window.pywebview.api;
         if (api && typeof api.toggle_maximize === 'function') {
-          Promise.resolve(api.toggle_maximize()).then(syncMaxIcon).catch(() => {});
+          api.toggle_maximize();
         }
       });
-      window.addEventListener('resize', syncMaxIcon);
     }
 
     activate();
