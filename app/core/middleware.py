@@ -11,7 +11,7 @@ from starlette.datastructures import FormData, Headers, UploadFile
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.staticfiles import StaticFiles
 
-from app.core.request_state import get_request_state, push_request_state, reset_request_state, set_state_value
+from app.core.request_state import close_request_connections, push_request_state, reset_request_state, set_state_value
 from app.core.sanitizer import sanitize_string
 from app.core.security import security_headers
 from app.web.deps import ensure_csrf_token, load_user_from_session
@@ -102,24 +102,12 @@ class CachedStaticFiles(StaticFiles):
         return response
 
 
-def _close_request_connections() -> None:
-    state = get_request_state()
-    for name in ("db", "read_db"):
-        connection = getattr(state, name, None)
-        if connection is not None:
-            setattr(state, name, None)
-            try:
-                connection.close()
-            except Exception:
-                _logger.warning("Erreur de fermeture de la connexion %s", name, exc_info=True)
-
-
 def _read_session_user(request: Request):
     token = push_request_state(request=request)
     try:
         return load_user_from_session(request)
     finally:
-        _close_request_connections()
+        close_request_connections()
         reset_request_state(token)
 
 
@@ -170,7 +158,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             response = await call_next(request)
         finally:
             try:
-                await asyncio.to_thread(_close_request_connections)
+                await asyncio.to_thread(close_request_connections)
             finally:
                 reset_request_state(token)
         return security_headers(response)

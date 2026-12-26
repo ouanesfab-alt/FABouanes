@@ -11,8 +11,9 @@ import functools
 import inspect
 import logging
 from contextlib import asynccontextmanager
-from typing import Any, AsyncGenerator, Callable
+from typing import Any, AsyncGenerator, Callable, TypeVar
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.async_db import get_async_sessionmaker
@@ -86,6 +87,16 @@ async def execute_post_commit_hooks(hooks: list[Callable[..., Any]] | None = Non
                     await res
         except Exception as exc:
             logger.warning("Post-commit action failed: %s", exc)
+
+
+Model = TypeVar("Model")
+
+
+async def load_for_update(session: AsyncSession, model: type[Model], row_id: int) -> Model | None:
+    """Flush pending changes before replacing cached values with the locked database row."""
+    await session.flush()
+    statement = select(model).where(model.id == row_id).with_for_update().execution_options(populate_existing=True)
+    return (await session.execute(statement)).scalar_one_or_none()
 
 
 async def rollback_request(session: AsyncSession) -> None:

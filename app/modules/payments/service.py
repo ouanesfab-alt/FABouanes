@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import logging
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import json
-import os
 from datetime import date, timedelta
 from typing import Any, Tuple
 
@@ -15,14 +14,13 @@ from app.core import events
 from app.modules.admin.activity_service import log_activity
 from app.core.audit import audit_delete_event, audit_event
 from app.core.events import DomainEvent, emit
-from app.core.exceptions import ValidationError
-from app.utils.formatters import to_float
+from app.core.exceptions import ConflictError, ValidationError
 from app.core.model_utils import _now
 from app.core.models import Client, FinishedProduct, Payment, RawMaterial, RawSale, Sale, User
 import app.infra.perf_cache as perf_cache
 from app.infra.perf_cache import invalidate_cache_domains
 from app.infra.storage import mark_backup_needed
-from app.core.uow import unit_of_work
+from app.core.uow import load_for_update, register_post_commit_hook, unit_of_work
 from app.modules.payments.repository import PaymentRepository, attach_client_balances, payment_form_context
 from app.modules.payments.schemas import PaymentFormSchema
 from app.modules.sales.service import SalesService
@@ -39,23 +37,6 @@ def _to_decimal(val: Any, default: str = "0") -> Decimal:
         return Decimal(val_str)
     except Exception:
         return Decimal(default)
-
-
-def _resolve_scalar(res: Any) -> Any:
-    scalar = getattr(res, "scalar_one_or_none", None)
-    obj = scalar() if callable(scalar) else None
-    if obj is None or (hasattr(obj, "_mock_name") and not hasattr(obj, "id")):
-        scalars_fn = getattr(res, "scalars", None)
-        if scalars_fn and callable(scalars_fn):
-            try:
-                first_fn = getattr(scalars_fn(), "first", None)
-                if first_fn and callable(first_fn):
-                    mock_first = first_fn()
-                    if mock_first is not None:
-                        return mock_first
-            except Exception as exc:
-                logger.debug("Fallback scalar resolution failed: %s", exc)
-    return obj
 
 
 class PaymentsService:
@@ -124,126 +105,74 @@ class PaymentsService:
         if dec_amount <= Decimal("0"):
             return Decimal("0.00")
 
-        sales_service = SalesService(self.session)
-        if kind == "finished":
-            stmt = select(Sale).where(Sale.id == row_id).with_for_update()
-            res = await self.session.execute(stmt)
-            sale = _resolve_scalar(res)
-            if not sale:
-                return Decimal("0.00")
-            sale_bal = _to_decimal(getattr(sale, "balance_due", 0))
-            sale_paid = _to_decimal(getattr(sale, "amount_paid", 0))
-            paid = min(dec_amount, sale_bal).quantize(Decimal("0.01"))
-            sale.balance_due = max(Decimal("0.00"), sale_bal - paid).quantize(Decimal("0.01"))
-            sale.amount_paid = (sale_paid + paid).quantize(Decimal("0.01"))
-            self.session.add(sale)
-            await self.session.flush()
-            if getattr(sale, "document_id", None):
-                await sales_service.recalc_sale_document_totals(int(sale.document_id))
-            return paid
-        else:
-            stmt = select(RawSale).where(RawSale.id == row_id).with_for_update()
-            res = await self.session.execute(stmt)
-            sale = _resolve_scalar(res)
-            if not sale:
-                return Decimal("0.00")
-            sale_bal = _to_decimal(getattr(sale, "balance_due", 0))
-            sale_paid = _to_decimal(getattr(sale, "amount_paid", 0))
-            paid = min(dec_amount, sale_bal).quantize(Decimal("0.01"))
-            sale.balance_due = max(Decimal("0.00"), sale_bal - paid).quantize(Decimal("0.01"))
-            sale.amount_paid = (sale_paid + paid).quantize(Decimal("0.01"))
-            self.session.add(sale)
-            await self.session.flush()
-            if getattr(sale, "document_id", None):
-                await sales_service.recalc_sale_document_totals(int(sale.document_id))
-            return paid
+        model = Sale if kind == "finished" else RawSale
+        sale = await load_for_update(self.session, model, row_id)
+        if sale is None:
+            return Decimal("0.00")
+        balance = _to_decimal(sale.balance_due)
+        paid = min(dec_amount, balance).quantize(Decimal("0.01"))
+        sale.balance_due = (balance - paid).quantize(Decimal("0.01"))
+        sale.amount_paid = (_to_decimal(sale.amount_paid) + paid).quantize(Decimal("0.01"))
+        await self.session.flush()
+        if sale.document_id:
+            await SalesService(self.session).recalc_sale_document_totals(int(sale.document_id))
+        return paid
+
+    @staticmethod
+    def _payment_allocations(payment_row: dict) -> dict[tuple[str, int], Decimal]:
+        meta = payment_row.get("allocation_meta")
+        try:
+            if meta:
+                entries = json.loads(meta)
+                if not isinstance(entries, list) or not entries:
+                    raise ValueError
+            else:
+                kind = payment_row.get("sale_kind")
+                row_id = payment_row.get("sale_id" if kind == "finished" else "raw_sale_id")
+                if payment_row.get("payment_type") != "versement" or not row_id:
+                    return {}
+                entries = [{"kind": kind, "id": row_id, "amount": payment_row["amount"]}]
+
+            amounts = {}
+            for entry in entries:
+                kind = entry["kind"]
+                row_id = int(str(entry["id"]))
+                amount = Decimal(str(entry["amount"]))
+                if kind not in ("finished", "raw") or row_id <= 0 or not amount.is_finite():
+                    raise ValueError
+                if amount <= 0 or amount != amount.quantize(Decimal("0.01")):
+                    raise ValueError
+                key = (kind, row_id)
+                amounts[key] = amounts.get(key, Decimal("0")) + amount
+            if "amount" in payment_row and sum(amounts.values()) > Decimal(str(payment_row["amount"])):
+                raise ValueError
+            return amounts
+        except (ValueError, KeyError, TypeError, InvalidOperation) as exc:
+            raise ConflictError("Répartition du paiement invalide. Vérifiez les créances associées.") from exc
 
     async def reverse_payment_allocations(self, payment_row: dict) -> None:
-        sales_service = SalesService(self.session)
-        meta_raw = payment_row.get("allocation_meta")
-        if meta_raw:
-            try:
-                allocations = json.loads(meta_raw)
-            except Exception:
-                allocations = []
-            for allocation in allocations or []:
-                if not isinstance(allocation, dict):
-                    continue
-                kind = allocation.get("kind")
-                try:
-                    row_id = int(allocation.get("id") or 0)
-                except (ValueError, TypeError):
-                    continue
-                if not row_id:
-                    continue
-                try:
-                    dec_amount = _to_decimal(allocation.get("amount", 0))
-                except Exception as exc:
-                    logger.debug("Skipping invalid allocation amount %r: %s", allocation.get("amount"), exc)
-                    continue
-                if dec_amount <= Decimal("0"):
-                    continue
-                if kind == "finished":
-                    stmt = select(Sale).where(Sale.id == row_id).with_for_update()
-                    res = await self.session.execute(stmt)
-                    doc_row = _resolve_scalar(res)
-                    if doc_row:
-                        curr_paid = _to_decimal(getattr(doc_row, "amount_paid", 0))
-                        curr_bal = _to_decimal(getattr(doc_row, "balance_due", 0))
-                        doc_row.amount_paid = max(Decimal("0.00"), curr_paid - dec_amount).quantize(Decimal("0.01"))
-                        doc_row.balance_due = (curr_bal + dec_amount).quantize(Decimal("0.01"))
-                        self.session.add(doc_row)
-                        await self.session.flush()
-                        if getattr(doc_row, "document_id", None):
-                            await sales_service.recalc_sale_document_totals(int(doc_row.document_id))
-                elif kind == "raw":
-                    stmt = select(RawSale).where(RawSale.id == row_id).with_for_update()
-                    res = await self.session.execute(stmt)
-                    doc_row = _resolve_scalar(res)
-                    if doc_row:
-                        curr_paid = _to_decimal(getattr(doc_row, "amount_paid", 0))
-                        curr_bal = _to_decimal(getattr(doc_row, "balance_due", 0))
-                        doc_row.amount_paid = max(Decimal("0.00"), curr_paid - dec_amount).quantize(Decimal("0.01"))
-                        doc_row.balance_due = (curr_bal + dec_amount).quantize(Decimal("0.01"))
-                        self.session.add(doc_row)
-                        await self.session.flush()
-                        if getattr(doc_row, "document_id", None):
-                            await sales_service.recalc_sale_document_totals(int(doc_row.document_id))
-            return
+        allocations = self._payment_allocations(payment_row)
+        changes = []
+        documents = set()
+        for (kind, row_id), amount in sorted(allocations.items()):
+            model = Sale if kind == "finished" else RawSale
+            sale = await load_for_update(self.session, model, row_id)
+            if sale is None or amount > _to_decimal(sale.amount_paid):
+                raise ConflictError("Répartition incompatible avec le montant payé sur la vente.")
+            if payment_row.get("client_id") is not None and sale.client_id != payment_row["client_id"]:
+                raise ConflictError("La vente et le paiement ne concernent pas le même client.")
+            changes.append((sale, amount))
+            if sale.document_id:
+                documents.add(int(sale.document_id))
 
-        if payment_row.get("payment_type") != "versement":
+        if not changes:
             return
-
-        if payment_row.get("sale_kind") == "finished" and payment_row.get("sale_id"):
-            sale_id = int(payment_row["sale_id"])
-            amount = Decimal(str(payment_row["amount"] or 0))
-            stmt = select(Sale).where(Sale.id == sale_id).with_for_update()
-            res = await self.session.execute(stmt)
-            doc_row = res.scalar_one_or_none()
-            if doc_row:
-                curr_paid = _to_decimal(getattr(doc_row, "amount_paid", 0))
-                curr_bal = _to_decimal(getattr(doc_row, "balance_due", 0))
-                doc_row.amount_paid = max(Decimal("0.00"), curr_paid - amount).quantize(Decimal("0.01"))
-                doc_row.balance_due = (curr_bal + amount).quantize(Decimal("0.01"))
-                self.session.add(doc_row)
-                await self.session.flush()
-                if doc_row.document_id:
-                    await sales_service.recalc_sale_document_totals(int(doc_row.document_id))
-        elif payment_row.get("sale_kind") == "raw" and payment_row.get("raw_sale_id"):
-            raw_sale_id = int(payment_row["raw_sale_id"])
-            amount = Decimal(str(payment_row["amount"] or 0))
-            stmt = select(RawSale).where(RawSale.id == raw_sale_id).with_for_update()
-            res = await self.session.execute(stmt)
-            doc_row = res.scalar_one_or_none()
-            if doc_row:
-                curr_paid = _to_decimal(getattr(doc_row, "amount_paid", 0))
-                curr_bal = _to_decimal(getattr(doc_row, "balance_due", 0))
-                doc_row.amount_paid = max(Decimal("0.00"), curr_paid - amount).quantize(Decimal("0.01"))
-                doc_row.balance_due = (curr_bal + amount).quantize(Decimal("0.01"))
-                self.session.add(doc_row)
-                await self.session.flush()
-                if doc_row.document_id:
-                    await sales_service.recalc_sale_document_totals(int(doc_row.document_id))
+        for sale, amount in changes:
+            sale.amount_paid = _to_decimal(sale.amount_paid) - amount
+            sale.balance_due = _to_decimal(sale.balance_due) + amount
+        await self.session.flush()
+        for document_id in sorted(documents):
+            await SalesService(self.session).recalc_sale_document_totals(document_id)
 
     async def create_payment_record(
         self,
@@ -268,29 +197,28 @@ class PaymentsService:
             raise ValidationError("Client introuvable.")
 
         # ── Double-submit guard: reject identical click within 5s window ──
-        if not os.getenv("PYTEST_CURRENT_TEST"):
-            cutoff = _now() - timedelta(seconds=5)
-            clean_notes = notes or ("Avance client" if payment_type == "avance" else "Versement client")
-            dup_check = await self.session.execute(
-                select(Payment.id)
-                .where(
-                    Payment.client_id == client_id,
-                    Payment.amount == dec_amount,
-                    Payment.notes == clean_notes,
-                    Payment.payment_date
-                    == (
-                        payment_date
-                        if isinstance(payment_date, date)
-                        else date.fromisoformat(str(payment_date).strip())
-                    ),
-                    Payment.created_at >= cutoff,
-                )
-                .limit(1)
+        cutoff = _now() - timedelta(seconds=5)
+        clean_notes = notes or ("Avance client" if payment_type == "avance" else "Versement client")
+        dup_check = await self.session.execute(
+            select(Payment.id)
+            .where(
+                Payment.client_id == client_id,
+                Payment.amount == dec_amount,
+                Payment.notes == clean_notes,
+                Payment.payment_date
+                == (
+                    payment_date
+                    if isinstance(payment_date, date)
+                    else date.fromisoformat(str(payment_date).strip())
+                ),
+                Payment.created_at >= cutoff,
             )
-            if dup_check.first():
-                raise ValidationError(
-                    "Un paiement identique vient d'être soumis. Veuillez patienter avant de réessayer."
-                )
+            .limit(1)
+        )
+        if dup_check.first():
+            raise ValidationError(
+                "Un paiement identique vient d'être soumis. Veuillez patienter avant de réessayer."
+            )
 
         if payment_type == "avance":
             p_row = Payment(
@@ -376,7 +304,7 @@ class PaymentsService:
         await self.session.flush()
         return p_row.id
 
-    async def create_payment_from_form(self, schema: PaymentFormSchema) -> Tuple[int, str]:
+    async def create_payment_from_form(self, schema: PaymentFormSchema, *, commit: bool = True) -> Tuple[int, str]:
         client_id = schema.client_id
         sale_link = schema.sale_link
         amount = schema.amount
@@ -385,16 +313,23 @@ class PaymentsService:
         notes = schema.notes
 
         payment_id = await self.create_payment_record(client_id, amount, payment_date, notes, sale_link, payment_type)
-        await self.session.commit()
+        if commit:
+            await self.session.commit()
 
         created = await self.payment_repo.get_by_id(payment_id)
-        invalidate_cache_domains("sales", "client", "dashboard")
-        emit(
-            DomainEvent(
-                "create", "payment", payment_id, f"client #{client_id} {payment_type} montant={amount}", after=created
-            )
-        )
 
+        def publish() -> None:
+            invalidate_cache_domains("sales", "client", "dashboard")
+            emit(
+                DomainEvent(
+                    "create", "payment", payment_id, f"client #{client_id} {payment_type} montant={amount}", after=created
+                )
+            )
+
+        if commit:
+            publish()
+        else:
+            register_post_commit_hook(publish)
         return payment_id, payment_type
 
     async def get_edit_payment_context(self, payment_id: int) -> dict | None:
@@ -460,7 +395,7 @@ class PaymentsService:
         return {"payment": payment, "current_link": current_link, "clients": clients, "open_sales": open_sales}
 
     async def edit_payment_from_form(self, payment_id: int, schema: PaymentFormSchema) -> int:
-        payment = await self.payment_repo.get(payment_id)
+        payment = await load_for_update(self.session, Payment, payment_id)
         if not payment:
             raise ValidationError("Versement introuvable.")
 
@@ -508,7 +443,7 @@ class PaymentsService:
         return new_payment_id
 
     async def delete_payment_by_id(self, payment_id: int) -> bool:
-        payment = await self.payment_repo.get(payment_id)
+        payment = await load_for_update(self.session, Payment, payment_id)
         if not payment:
             return False
 
@@ -599,15 +534,13 @@ async def create_payment_from_form(form, db: AsyncSession | None = None):
 
 
 async def _create_payment_from_form_impl(form, db: AsyncSession):
-    client_raw = str(form.get("client_id") or "").strip()
-    if not client_raw:
-        raise ValueError("Choisis un client.")
-    client_id = int(client_raw)
-    sale_link = form.get("sale_link") or ""
-    amount = to_float(form.get("amount"))
-    payment_date = form.get("payment_date") or date.today().isoformat()
-    payment_type = (form.get("payment_type") or "versement").strip() or "versement"
-    notes = form.get("notes", "").strip()
+    schema = PaymentFormSchema.model_validate(form)
+    client_id = schema.client_id
+    sale_link = schema.sale_link or ""
+    amount = schema.amount
+    payment_date = schema.payment_date
+    payment_type = schema.payment_type
+    notes = (schema.notes or "").strip()
     payment_id = await PaymentsService(db).create_payment_record(
         client_id, amount, payment_date, notes, sale_link, payment_type
     )
@@ -616,9 +549,12 @@ async def _create_payment_from_form_impl(form, db: AsyncSession):
     created = created_res.scalar_one_or_none()
     created_dict = created.model_dump() if created else None
 
-    log_activity("create_payment", "payment", payment_id, f"client #{client_id} {payment_type} montant={amount}")
-    audit_event("create_payment", "payment", payment_id, after=created_dict)
-    mark_backup_needed("create_payment")
+    def publish_payment() -> None:
+        log_activity("create_payment", "payment", payment_id, f"client #{client_id} {payment_type} montant={amount}")
+        audit_event("create_payment", "payment", payment_id, after=created_dict)
+        mark_backup_needed("create_payment")
+
+    register_post_commit_hook(publish_payment)
     return payment_id, payment_type
 
 
@@ -717,19 +653,19 @@ async def edit_payment_from_form(payment_id: int, form, db: AsyncSession | None 
 
 
 async def _edit_payment_from_form_impl(payment_id: int, form, db: AsyncSession):
-    payment_res = await db.execute(select(Payment).where(Payment.id == payment_id))
-    payment = payment_res.scalar_one_or_none()
+    payment = await load_for_update(db, Payment, payment_id)
     if not payment:
         raise ValueError("Versement introuvable.")
     payment_dict = payment.model_dump()
     was_initial = bool(getattr(payment, "is_initial_payment", False))
 
-    client_id = int(form["client_id"])
-    sale_link = form.get("sale_link") or ""
-    amount = to_float(form.get("amount"))
-    payment_date = form.get("payment_date") or date.today().isoformat()
-    payment_type = (form.get("payment_type") or "versement").strip() or "versement"
-    notes = form.get("notes", "").strip()
+    schema = PaymentFormSchema.model_validate(form)
+    client_id = schema.client_id
+    sale_link = schema.sale_link or ""
+    amount = schema.amount
+    payment_date = schema.payment_date
+    payment_type = schema.payment_type
+    notes = (schema.notes or "").strip()
     before = dict(payment_dict)
 
     service = PaymentsService(db)
@@ -779,27 +715,27 @@ async def delete_payment_by_id(payment_id: int, db: AsyncSession | None = None) 
 
 
 async def _delete_payment_by_id_impl(payment_id: int, db: AsyncSession) -> bool:
-    payment_res = await db.execute(select(Payment).where(Payment.id == payment_id))
-    payment = payment_res.scalar_one_or_none()
+    payment = await load_for_update(db, Payment, payment_id)
     if not payment:
         return False
     payment_dict = payment.model_dump()
 
-    before = dict(payment_dict)
-    audit_delete_event("payment", payment_id, before)
-
     await PaymentsService(db).reverse_payment_allocations(payment_dict)
     await db.execute(delete(Payment).where(Payment.id == payment_id))
-    perf_cache.invalidate_cache_domains("sales", "client", "dashboard")
-    events.emit(
-        DomainEvent(
-            "delete", "payment", payment_id, "Suppression transaction client", before=before, after=None
-        )
-    )
 
-    log_activity("delete_payment", "payment", payment_id, "Suppression transaction client")
-    audit_event("delete_payment", "payment", payment_id, before=before, after=None)
-    mark_backup_needed("delete_payment")
+    def publish_deletion() -> None:
+        audit_delete_event("payment", payment_id, payment_dict)
+        perf_cache.invalidate_cache_domains("sales", "client", "dashboard")
+        events.emit(
+            DomainEvent(
+                "delete", "payment", payment_id, "Suppression transaction client", before=payment_dict, after=None
+            )
+        )
+        log_activity("delete_payment", "payment", payment_id, "Suppression transaction client")
+        audit_event("delete_payment", "payment", payment_id, before=payment_dict, after=None)
+        mark_backup_needed("delete_payment")
+
+    register_post_commit_hook(publish_deletion)
     return True
 
 

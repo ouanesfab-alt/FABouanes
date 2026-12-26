@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events import DomainEvent, emit
 from app.core.exceptions import NotFoundError, ValidationError
-from app.core.uow import unit_of_work
+from app.core.uow import load_for_update, unit_of_work
 from app.core.models import (
     FinishedProduct,
     Payment,
@@ -72,6 +72,25 @@ def unit_price_to_kg(unit_price: Decimal | float | int | str, unit: str | None) 
     if unit_name in {"tonne", "tonnes", "t"}:
         return price_val / Decimal("1000")
     return price_val
+
+
+def purchase_cost_snapshot(
+    item: RawMaterial | FinishedProduct, qty_kg: Decimal, unit_price_kg: Decimal
+) -> dict[str, Decimal]:
+    quantity = Decimal(str(item.stock_qty or 0))
+    cost = Decimal(str(item.avg_cost or 0))
+    weighted = unit_price_kg
+    if quantity > 0:
+        weighted = (quantity * cost + qty_kg * unit_price_kg) / (quantity + qty_kg)
+    return {"stock_qty_before": quantity, "avg_cost_before": cost, "avg_cost_after": round(weighted, 4)}
+
+
+def reversed_purchase_cost(row: Purchase, item: RawMaterial | FinishedProduct, remaining: Decimal) -> Decimal:
+    cost = Decimal(str(item.avg_cost or 0))
+    if row.stock_qty_before == remaining and row.avg_cost_after == cost and row.avg_cost_before is not None:
+        return row.avg_cost_before
+    value = Decimal(str(item.stock_qty)) * cost - Decimal(str(row.total))
+    return round(value / remaining, 4) if remaining > 0 and value > 0 else cost
 
 
 def unit_choices() -> list[str]:
@@ -429,12 +448,9 @@ async def _create_purchase_record_impl(
     custom_item_name = str(custom_item_name or "").strip()
     qty_dec, unit_price_dec = trade_values(qty, unit_price)
     total = round(qty_dec * unit_price_dec, 2)
-    qty_kg = qty_to_kg(qty_dec, unit)
-    unit_price_kg = unit_price_to_kg(unit_price_dec, unit)
 
     if item_kind == "raw":
-        material_res = await db.execute(select(RawMaterial).where(RawMaterial.id == real_item_id).with_for_update())
-        material = material_res.scalar_one_or_none()
+        material = await load_for_update(db, RawMaterial, real_item_id)
         if not material:
             raise NotFoundError("Matière première", real_item_id)
         if is_other_operation_name(material.name):
@@ -444,7 +460,10 @@ async def _create_purchase_record_impl(
         else:
             custom_item_name = ""
 
+        qty_kg = qty_to_kg(qty_dec, unit)
+        unit_price_kg = unit_price_to_kg(unit_price_dec, unit)
         p = Purchase(
+            **purchase_cost_snapshot(material, qty_kg, unit_price_kg),
             supplier_id=supplier_id,
             document_id=document_id,
             raw_material_id=real_item_id,
@@ -463,12 +482,7 @@ async def _create_purchase_record_impl(
 
         stock_before = Decimal(str(material.stock_qty or 0))
         stock_after = round(stock_before + qty_kg, 4)
-        if stock_before <= Decimal("0"):
-            avg_cost = round(unit_price_kg, 4) if stock_after > Decimal("0") else Decimal("0.0")
-        else:
-            current_value = stock_before * Decimal(str(material.avg_cost or 0))
-            added_value = qty_kg * unit_price_kg
-            avg_cost = round((current_value + added_value) / stock_after, 4) if stock_after > Decimal("0") else Decimal("0.0")
+        avg_cost = p.avg_cost_after
         sale_price = round(Decimal(str(material.sale_price or 0)) or unit_price_kg, 2)
 
         material.stock_qty = stock_after
@@ -480,7 +494,7 @@ async def _create_purchase_record_impl(
             real_item_id,
             "in",
             qty_kg,
-            "kg",
+            OTHER_OPERATION_UNIT if unit == OTHER_OPERATION_UNIT else "kg",
             stock_before,
             stock_after,
             "create_purchase",
@@ -489,14 +503,14 @@ async def _create_purchase_record_impl(
             db=db,
         )
     else:
-        product_res = await db.execute(
-            select(FinishedProduct).where(FinishedProduct.id == real_item_id).with_for_update()
-        )
-        product = product_res.scalar_one_or_none()
+        product = await load_for_update(db, FinishedProduct, real_item_id)
         if not product:
             raise NotFoundError("Produit fini", real_item_id)
 
+        qty_kg = qty_to_kg(qty_dec, unit)
+        unit_price_kg = unit_price_to_kg(unit_price_dec, unit)
         p = Purchase(
+            **purchase_cost_snapshot(product, qty_kg, unit_price_kg),
             supplier_id=supplier_id,
             document_id=document_id,
             raw_material_id=None,
@@ -515,12 +529,7 @@ async def _create_purchase_record_impl(
 
         stock_before = Decimal(str(product.stock_qty or 0))
         stock_after = round(stock_before + qty_kg, 4)
-        if stock_before <= Decimal("0"):
-            avg_cost = round(unit_price_kg, 4) if stock_after > Decimal("0") else Decimal("0.0")
-        else:
-            current_value = stock_before * Decimal(str(product.avg_cost or 0))
-            added_value = qty_kg * unit_price_kg
-            avg_cost = round((current_value + added_value) / stock_after, 4) if stock_after > Decimal("0") else Decimal("0.0")
+        avg_cost = p.avg_cost_after
         sale_price = round(Decimal(str(product.sale_price or 0)) or unit_price_kg, 2)
 
         product.stock_qty = stock_after
@@ -532,7 +541,7 @@ async def _create_purchase_record_impl(
             real_item_id,
             "in",
             qty_kg,
-            "kg",
+            OTHER_OPERATION_UNIT if unit == OTHER_OPERATION_UNIT else "kg",
             stock_before,
             stock_after,
             "create_purchase",
@@ -766,83 +775,28 @@ async def reverse_purchase(purchase_id: int, db: AsyncSession | None = None) -> 
 
 
 async def _reverse_purchase_impl(purchase_id: int, db: AsyncSession) -> bool:
-    row_res = await db.execute(select(Purchase).where(Purchase.id == purchase_id).with_for_update())
-    row = row_res.scalar_one_or_none()
+    row = await load_for_update(db, Purchase, purchase_id)
     if not row:
         return False
 
-    if row.finished_product_id:
-        product_res = await db.execute(
-            select(FinishedProduct).where(FinishedProduct.id == row.finished_product_id).with_for_update()
-        )
-        product = product_res.scalar_one_or_none()
-        qty_kg = qty_to_kg(Decimal(str(row.quantity or 0)), row.unit)
-        stock_before = Decimal(str(product.stock_qty or 0)) if product else Decimal("0")
-        if not product or stock_before < qty_kg:
-            return False
-        stock_after = stock_before - qty_kg
-
-        current_value = stock_before * Decimal(str(product.avg_cost or 0))
-        removed_value = Decimal(str(row.total or (Decimal(str(row.quantity or 0)) * Decimal(str(row.unit_price or 0)))))
-        restored_value = current_value - removed_value
-        if stock_after > Decimal("0") and restored_value > Decimal("0"):
-            avg_cost_restored = round(restored_value / stock_after, 4)
-        else:
-            avg_cost_restored = Decimal(str(product.avg_cost or 0))
-
-        product.stock_qty = stock_after
-        product.avg_cost = avg_cost_restored
-        await db.delete(row)
-        await db.flush()
-        await record_stock_movement(
-            "finished",
-            int(row.finished_product_id),
-            "out",
-            qty_kg,
-            "kg",
-            stock_before,
-            stock_after,
-            "reverse_purchase",
-            "purchase",
-            purchase_id,
-            db=db,
-        )
-    else:
-        material_res = await db.execute(
-            select(RawMaterial).where(RawMaterial.id == row.raw_material_id).with_for_update()
-        )
-        material = material_res.scalar_one_or_none()
-        qty_kg = qty_to_kg(Decimal(str(row.quantity or 0)), row.unit)
-        stock_before = Decimal(str(material.stock_qty or 0)) if material else Decimal("0")
-        if not material or stock_before < qty_kg:
-            return False
-        stock_after = stock_before - qty_kg
-
-        current_value = stock_before * Decimal(str(material.avg_cost or 0))
-        removed_value = Decimal(str(row.total or (Decimal(str(row.quantity or 0)) * Decimal(str(row.unit_price or 0)))))
-        restored_value = current_value - removed_value
-        if stock_after > Decimal("0") and restored_value > Decimal("0"):
-            avg_cost_restored = round(restored_value / stock_after, 4)
-        else:
-            avg_cost_restored = Decimal(str(material.avg_cost or 0))
-
-        material.stock_qty = stock_after
-        material.avg_cost = avg_cost_restored
-        await db.delete(row)
-        await db.flush()
-        await record_stock_movement(
-            "raw",
-            int(row.raw_material_id),
-            "out",
-            qty_kg,
-            "kg",
-            stock_before,
-            stock_after,
-            "reverse_purchase",
-            "purchase",
-            purchase_id,
-            db=db,
-        )
+    finished = row.finished_product_id is not None
+    model = FinishedProduct if finished else RawMaterial
+    item_id = row.finished_product_id if finished else row.raw_material_id
+    item = await load_for_update(db, model, item_id)
+    qty_kg = qty_to_kg(row.quantity, row.unit)
+    if not item or Decimal(str(item.stock_qty)) < qty_kg:
+        return False
+    stock_before = Decimal(str(item.stock_qty))
+    stock_after = stock_before - qty_kg
+    item.avg_cost = reversed_purchase_cost(row, item, stock_after)
+    item.stock_qty = stock_after
+    await db.delete(row)
+    await db.flush()
+    movement_unit = OTHER_OPERATION_UNIT if row.unit == OTHER_OPERATION_UNIT else "kg"
+    await record_stock_movement(
+        "finished" if finished else "raw", item_id, "out", qty_kg, movement_unit, stock_before, stock_after,
+        "reverse_purchase", "purchase", purchase_id, db=db,
+    )
 
     if row.document_id:
         await _recalc_purchase_document_totals_impl(int(row.document_id), db)
@@ -1035,14 +989,10 @@ async def reverse_production(batch_id: int, db: AsyncSession | None = None) -> b
 
 
 async def _reverse_production_impl(batch_id: int, db: AsyncSession) -> bool:
-    batch_res = await db.execute(select(ProductionBatch).where(ProductionBatch.id == batch_id).with_for_update())
-    batch = batch_res.scalar_one_or_none()
+    batch = await load_for_update(db, ProductionBatch, batch_id)
     if not batch:
         return False
-    product_res = await db.execute(
-        select(FinishedProduct).where(FinishedProduct.id == batch.finished_product_id).with_for_update()
-    )
-    product = product_res.scalar_one_or_none()
+    product = await load_for_update(db, FinishedProduct, batch.finished_product_id)
     prod_stock_before = Decimal(str(product.stock_qty if product else 0))
     prod_output_qty = Decimal(str(batch.output_quantity or 0))
     if not product or prod_stock_before < prod_output_qty:
@@ -1053,6 +1003,7 @@ async def _reverse_production_impl(batch_id: int, db: AsyncSession) -> bool:
     material_ids = {item.raw_material_id for item in items}
     material_res = await db.execute(
         select(RawMaterial).where(RawMaterial.id.in_(material_ids)).order_by(RawMaterial.id).with_for_update()
+        .execution_options(populate_existing=True)
     )
     materials = {material.id: material for material in material_res.scalars().all()}
     if material_ids != materials.keys():

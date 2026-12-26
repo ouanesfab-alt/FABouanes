@@ -31,6 +31,30 @@ from app.core.database import (
 from app.core.uow import unit_of_work, with_uow
 
 
+def test_isolated_connections_close_on_error_without_closing_parent():
+    from app.core.request_state import (
+        get_request_state, isolated_connection_scope, push_request_state, reset_request_state,
+    )
+
+    parent, writer, reader = mock.Mock(), mock.Mock(), mock.Mock()
+    token = push_request_state(db=parent, db_tx_depth=1, user={"id": 8})
+    try:
+        with pytest.raises(RuntimeError, match="notification"):
+            with isolated_connection_scope():
+                state = get_request_state()
+                assert state.db is None and state.read_db is None and state.db_tx_depth == 0
+                assert state.user == {"id": 8}
+                state.db, state.read_db = writer, reader
+                raise RuntimeError("notification")
+        writer.close.assert_called_once_with()
+        reader.close.assert_called_once_with()
+        parent.close.assert_not_called()
+        assert get_request_state().db is parent
+        assert get_request_state().db_tx_depth == 1
+    finally:
+        reset_request_state(token)
+
+
 def test_compat_row():
     row_data = {"id": 1, "name": "Test Item", "price": 10.5}
     row = CompatRow(row_data)

@@ -217,15 +217,17 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 async def validation_error_handler(request: Request, exc: RequestValidationError):
     errors = []
+    details = []
     for err in exc.errors():
         loc = ".".join(str(x) for x in err.get("loc", []))
         msg = err.get("msg", "valeur invalide")
         errors.append(f"{loc}: {msg}")
+        details.append({"loc": err.get("loc", []), "type": err.get("type", "value_error"), "msg": msg})
     friendly_msg = "Erreur de validation des données : " + ", ".join(errors)
 
     if not is_html_request(request):
         return JSONResponse(
-            {"success": False, "error": {"code": "validation_error", "message": friendly_msg, "details": exc.errors()}},
+            {"success": False, "error": {"code": "validation_error", "message": friendly_msg, "details": details}},
             status_code=422,
         )
 

@@ -12,6 +12,7 @@ from sqlmodel import select, text
 
 from app.infra.document_numbering import next_doc_number
 from app.core.events import DomainEvent, emit
+from app.core.uow import load_for_update, register_post_commit_hook
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.core.models import FinishedProduct, Payment, RawMaterial, RawSale, Sale, SaleDocument, StockMovement
 from app.infra.perf_cache import invalidate_cache_domains
@@ -34,6 +35,14 @@ def normalize_sale_type(sale_type: str | None, client_id: int | None = None) -> 
     if st in {"credit", "crédit", "dette", "dettes", "terme"}:
         return "credit"
     return "credit" if client_id else "cash"
+
+
+def _publish_creation(event: DomainEvent) -> None:
+    def publish() -> None:
+        invalidate_cache_domains("sales_sellable_items", "sales", "client", "dashboard")
+        emit(event)
+
+    register_post_commit_hook(publish)
 
 
 class SalesCommands:
@@ -199,15 +208,11 @@ class SalesCommands:
 
     async def reverse_sale(self, kind: str, row_id: int, recalc: bool = True) -> bool:
         if kind == "finished":
-            stmt_sale = select(Sale).where(Sale.id == row_id).with_for_update()
-            res_sale = await self.session.execute(stmt_sale)
-            row = res_sale.scalar_one_or_none()
+            row = await load_for_update(self.session, Sale, row_id)
             if not row:
                 return False
 
-            stmt_prod = select(FinishedProduct).where(FinishedProduct.id == row.finished_product_id).with_for_update()
-            res_prod = await self.session.execute(stmt_prod)
-            product = res_prod.scalar_one_or_none()
+            product = await load_for_update(self.session, FinishedProduct, row.finished_product_id)
 
             stock_before = Decimal(str(product.stock_qty if product else 0))
             restore_qty = Decimal(str(qty_to_kg(Decimal(str(row.quantity or 0)), row.unit)))
@@ -247,15 +252,11 @@ class SalesCommands:
             return True
 
         # Raw material sale reversal
-        stmt_sale = select(RawSale).where(RawSale.id == row_id).with_for_update()
-        res_sale = await self.session.execute(stmt_sale)
-        row = res_sale.scalar_one_or_none()
+        row = await load_for_update(self.session, RawSale, row_id)
         if not row:
             return False
 
-        stmt_mat = select(RawMaterial).where(RawMaterial.id == row.raw_material_id).with_for_update()
-        res_mat = await self.session.execute(stmt_mat)
-        material = res_mat.scalar_one_or_none()
+        material = await load_for_update(self.session, RawMaterial, row.raw_material_id)
 
         stock_before = Decimal(str(material.stock_qty if material else 0))
         restore_qty = Decimal(str(qty_to_kg(Decimal(str(row.quantity or 0)), row.unit)))
@@ -332,6 +333,7 @@ class SalesCommands:
             await self._safe_add(movement)
         except Exception as exc:
             logger.warning("Échec d'enregistrement du mouvement de stock : %s", exc)
+            raise
 
     # SECURITY: Table name whitelist — only these hardcoded identifiers are allowed
     # in dynamic SQL. User input is never used as a table name.
@@ -450,11 +452,10 @@ class SalesCommands:
                 skip_credit_check=True,
             )
 
-            await self.session.commit()
+            await self.session.flush()
 
             created = await self.sale_repo.get_sale_detail(created_kind, created_sale_id)
-            invalidate_cache_domains("sales_sellable_items", "sales", "client", "dashboard")
-            emit(
+            _publish_creation(
                 DomainEvent(
                     "create",
                     "sale",
@@ -506,11 +507,10 @@ class SalesCommands:
                 )
             )
 
-        await self.session.commit()
+        await self.session.flush()
 
         created = await self.doc_repo.get_by_id(doc_id)
-        invalidate_cache_domains("sales_sellable_items", "sales", "client", "dashboard")
-        emit(
+        _publish_creation(
             DomainEvent(
                 "create",
                 "sale_document",

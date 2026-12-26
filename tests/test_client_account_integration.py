@@ -61,7 +61,7 @@ class CustomAccountMockSession:
                 return mock_res
             else:
                 # Return sale object scalar
-                mock_res.scalars.return_value.first.return_value = self.sale_obj
+                mock_res.scalar_one_or_none.return_value = self.sale_obj
                 return mock_res
         elif "clients" in stmt_str:
             # Client check
@@ -142,16 +142,19 @@ async def test_reverse_payment_allocations(mock_recalc):
         "keys": lambda: ["payment_type", "allocation_meta"]
     }
 
-    class SaleMock:
-        def __init__(self):
-            self.id = 101
-            self.document_id = 10
+    from types import SimpleNamespace
 
-    session = CustomAccountMockSession(sale_obj=SaleMock())
+    finished = SimpleNamespace(id=101, document_id=10, amount_paid=2000, balance_due=0)
+    raw = SimpleNamespace(id=102, document_id=10, amount_paid=1000, balance_due=500)
+    session = AsyncMock()
+    session.execute.side_effect = [
+        MagicMock(**{"scalar_one_or_none.return_value": finished}),
+        MagicMock(**{"scalar_one_or_none.return_value": raw}),
+    ]
     await reverse_payment_allocations(payment_row, db=session)
-    # Ensure update statements were executed and document totals recalculated
-    assert len(session.executed_statements) > 0
-    mock_recalc.assert_awaited()
+    assert (finished.amount_paid, finished.balance_due) == (0, 2000)
+    assert (raw.amount_paid, raw.balance_due) == (0, 1500)
+    mock_recalc.assert_awaited_once_with(10)
 
 
 @pytest.mark.asyncio

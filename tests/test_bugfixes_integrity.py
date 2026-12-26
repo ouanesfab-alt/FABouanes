@@ -1,3 +1,4 @@
+from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -147,10 +148,17 @@ async def test_apply_raw_material_consumption_accepts_model_and_int():
         def __init__(self, id):
             self.id = id
 
-    with patch("app.modules.catalog.stock_service.record_stock_movement", new=AsyncMock()):
+    with patch("app.modules.catalog.stock_service.record_stock_movement", new=AsyncMock()) as movement:
         await apply_raw_material_consumption(FakeModel(5), 10.0, "production", 1, db=session)
         # 2. As an integer directly
         await apply_raw_material_consumption(5, 5.0, "production", 1, db=session)
+        await apply_raw_material_consumption({"id": 5}, 2, "production", 1, db=session)
+        assert mock_db_mat.stock_qty == Decimal("33")
+        assert [call.args[:7] for call in movement.await_args_list] == [
+            ("raw", 5, "out", 10, "kg", 50, 40),
+            ("raw", 5, "out", 5, "kg", 40, 35),
+            ("raw", 5, "out", 2, "kg", 35, 33),
+        ]
 
 
 @pytest.mark.asyncio
@@ -171,9 +179,18 @@ async def test_apply_finished_production_accepts_model_and_int():
         def __init__(self, id):
             self.id = id
 
-    with patch("app.modules.catalog.stock_service.record_stock_movement", new=AsyncMock()):
+    with patch("app.modules.catalog.stock_service.record_stock_movement", new=AsyncMock()) as movement:
         await apply_finished_production(FakeModel(8), 5.0, 500.0, 1, db=session)
         await apply_finished_production(8, 5.0, 500.0, 1, db=session)
+        await apply_finished_production({"id": 8}, 10, 1400, 1, db=session)
+        assert mock_db_prod.stock_qty == Decimal("40")
+        assert mock_db_prod.avg_cost == Decimal("110")
+        assert mock_db_prod.sale_price == Decimal("150")
+        assert [call.args[:7] for call in movement.await_args_list] == [
+            ("finished", 8, "in", 5, "kg", 20, 25),
+            ("finished", 8, "in", 5, "kg", 25, 30),
+            ("finished", 8, "in", 10, "kg", 30, 40),
+        ]
 
 
 def test_tonne_unit_conversion():
@@ -303,9 +320,8 @@ async def test_expense_repository_date_parsing_resilience():
 
 
 @pytest.mark.asyncio
-async def test_payment_double_submit_guard_uses_local_time():
+async def test_payment_double_submit_guard_rejects_recent_duplicate():
     """Verify PaymentsService double submit guard checks recent submissions correctly."""
-    import os
     from datetime import date
     from app.modules.payments.service import PaymentsService
 
@@ -322,45 +338,38 @@ async def test_payment_double_submit_guard_uses_local_time():
 
     session.execute.side_effect = [mock_client_res, mock_dup_res]
 
-    # Temporarily unset PYTEST_CURRENT_TEST to test the production guard branch
-    old_env = os.environ.pop("PYTEST_CURRENT_TEST", None)
-    try:
-        with pytest.raises(ValidationError) as exc:
-            await service.create_payment_record(
-                client_id=10,
-                amount=500.0,
-                payment_date=date.today(),
-                notes="Versement client",
-                payment_type="versement",
-            )
-        assert "vient d'être soumis" in str(exc.value)
-    finally:
-        if old_env is not None:
-            os.environ["PYTEST_CURRENT_TEST"] = old_env
+    with pytest.raises(ValidationError) as exc:
+        await service.create_payment_record(
+            client_id=10,
+            amount=500.0,
+            payment_date=date.today(),
+            notes="Versement client",
+            payment_type="versement",
+        )
+    assert "vient d'être soumis" in str(exc.value)
+    session.add.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_reverse_payment_allocations_handles_malformed_json_and_none_ids():
-    """reverse_payment_allocations should safely ignore invalid or None ids in allocation_meta."""
-    import json
+@pytest.mark.parametrize("meta", [
+    "invalid-json{",
+    "[]",
+    '["not-a-dict"]',
+    '[{"kind":"finished","id":null,"amount":100}]',
+    '[{"kind":"finished","id":"invalid","amount":100}]',
+    '[{"kind":"raw","id":0,"amount":100}]',
+    '[{"kind":"finished","id":1,"amount":"invalid-amount"}]',
+    '[{"kind":"finished","id":2,"amount":-50}]',
+])
+async def test_reverse_payment_rejects_malformed_allocations_before_writing(meta):
+    from app.core.exceptions import ConflictError
     from app.modules.payments.service import PaymentsService
 
     session = AsyncMock()
-    service = PaymentsService(session)
-
-    # 1. Invalid JSON string
-    await service.reverse_payment_allocations({"allocation_meta": "invalid-json{"})
-
-    # 2. Malformed objects (missing/null id, non-dict, non-numeric amount)
-    malformed_meta = json.dumps([
-        "not-a-dict",
-        {"kind": "finished", "id": None, "amount": 100},
-        {"kind": "finished", "id": "invalid", "amount": 100},
-        {"kind": "raw", "id": 0, "amount": 100},
-        {"kind": "finished", "id": 1, "amount": "invalid-amount"},
-        {"kind": "finished", "id": 2, "amount": -50},
-    ])
-    await service.reverse_payment_allocations({"allocation_meta": malformed_meta})
+    with pytest.raises(ConflictError, match="Répartition"):
+        await PaymentsService(session).reverse_payment_allocations({"allocation_meta": meta})
+    session.execute.assert_not_awaited()
+    session.flush.assert_not_awaited()
 
 
 

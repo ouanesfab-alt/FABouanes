@@ -57,9 +57,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest httpx pytest-cov pytest-timeout ruff
-      - name: Run Python Backend tests
-        run: python -m pytest --cov=app --cov-fail-under=75 --timeout=30 --cov-report=term-missing --cov-report=xml -q
+          pip install pytest "pytest-asyncio>=1.0" httpx pytest-cov pytest-timeout ruff
+          python -m pip check
+      - name: Run backend tests and enforce full application coverage (68%)
+        run: python -m pytest --cov=app --cov-fail-under=68 --timeout=30 --cov-report=term-missing --cov-report=xml -q
+
+      - name: Enforce historical core coverage (75%)
+        run: python -m coverage report --rcfile=coverage-core.ini
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -68,6 +72,12 @@ jobs:
 
       - name: Run Frontend Unit tests
         run: node --test tests_frontend/test_js_modules.test.js
+
+      - name: Check payment form on mobile and desktop Chromium
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          python -m pytest tests/browser_payment_edit.py --timeout=60
 
       - name: Upload coverage
         if: always()

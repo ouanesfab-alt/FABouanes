@@ -6,9 +6,10 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.async_db import get_async_session
-from app.core.exceptions import get_friendly_error_message
+from app.core.exceptions import BusinessError, get_friendly_error_message
 from app.core.permissions import PERMISSION_OPERATIONS_DELETE, PERMISSION_OPERATIONS_READ, PERMISSION_OPERATIONS_WRITE
 from app.core.request_state import set_state_value
+from app.core.uow import rollback_request
 from app.modules.payments.schemas import PaymentFormSchema
 from app.modules.payments.service import PaymentsService
 from app.web.deps import csrf_protect, flash, require_permission, template_context, templates, wants_print_after_submit
@@ -46,6 +47,7 @@ async def payments_submit(request: Request, db: AsyncSession = Depends(get_async
         await service.create_payment_from_form(schema)
         flash(request, "Paiement enregistré.", "success")
     except Exception as exc:
+        await rollback_request(db)
         errors = (
             [err["msg"] for err in exc.errors()]
             if isinstance(exc, ValidationError)
@@ -92,6 +94,7 @@ async def new_payment_submit(request: Request, db: AsyncSession = Depends(get_as
             return RedirectResponse(f"/print/payment/{payment_id}", status_code=303)
         return RedirectResponse(PAYMENTS_FILTER_URL, status_code=303)
     except Exception as exc:
+        await rollback_request(db)
         errors = (
             [err["msg"] for err in exc.errors()]
             if isinstance(exc, ValidationError)
@@ -139,12 +142,28 @@ async def edit_payment_submit(request: Request, payment_id: int, db: AsyncSessio
         await service.edit_payment_from_form(payment_id, schema)
         flash(request, "Transaction client modifiée.", "success")
     except Exception as exc:
-        errors = (
-            [err["msg"] for err in exc.errors()]
-            if isinstance(exc, ValidationError)
-            else [get_friendly_error_message(exc)]
-        )
-        flash(request, f"Erreur : {', '.join(errors)}", "danger")
+        await rollback_request(db)
+        if isinstance(exc, (ValidationError, BusinessError, ValueError)):
+            context = await service.get_edit_payment_context(payment_id)
+            if context:
+                errors = {}
+                if isinstance(exc, ValidationError):
+                    messages = {
+                        "amount": "Saisissez un montant positif avec deux décimales au maximum.",
+                        "payment_date": "Indiquez une date valide, au plus tard aujourd’hui.",
+                        "client_id": "Choisissez un client.",
+                        "notes": "Limitez les notes à 2 000 caractères.",
+                    }
+                    for error in exc.errors():
+                        field = next(iter(error["loc"]), "form")
+                        errors[field] = messages.get(field, error["msg"].removeprefix("Value error, "))
+                else:
+                    errors["form"] = get_friendly_error_message(exc)
+                return templates.TemplateResponse(
+                    "payment_edit.html", template_context(request, **context, submitted=form, errors=errors),
+                    status_code=422,
+                )
+        flash(request, get_friendly_error_message(exc), "danger")
         return RedirectResponse(str(request.url), status_code=303)
     return RedirectResponse(PAYMENTS_FILTER_URL, status_code=303)
 

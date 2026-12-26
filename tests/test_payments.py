@@ -103,8 +103,8 @@ async def test_apply_payment_to_entry_partial():
     assert paid == Decimal("300.00")
     assert sale.amount_paid == Decimal("500.00")
     assert sale.balance_due == Decimal("500.00")
-    assert session.add.called
-    assert session.flush.called
+    assert sale.amount_paid + sale.balance_due == sale.total
+    session.flush.assert_awaited()
 
 
 @pytest.mark.asyncio
@@ -148,9 +148,11 @@ async def test_create_payment_record_advance():
     # Mock client existence check
     mock_client_res = MagicMock()
     mock_client_res.first.return_value = (1,)
-    session.execute.return_value = mock_client_res
+    no_duplicate = MagicMock()
+    no_duplicate.first.return_value = None
+    session.execute.side_effect = [mock_client_res, no_duplicate]
 
-    payment_id = await service.create_payment_record(
+    await service.create_payment_record(
         client_id=1,
         amount=Decimal("5000.00"),
         payment_date=date.today(),

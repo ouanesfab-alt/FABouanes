@@ -1,18 +1,27 @@
 {% extends 'base.html' %}
 {% import 'partials/macros.html' as macros %}
 {% block content %}
+{% set submitted = submitted|default({}) %}
+{% set errors = errors|default({}) %}
+{% set current_link = submitted.get('sale_link', current_link) %}
+{% set selected_type = submitted.get('payment_type', payment.payment_type) %}
 <style nonce="{{ csp_nonce }}">
   .payment-edit-page{display:flex;flex-direction:column;gap:16px;}
   .payment-edit-summary{color:var(--muted);font-size:.92rem;}
   .payment-edit-shell{max-width:920px;margin:0 auto;width:100%;}
   .payment-edit-card{padding:20px;}
   .payment-edit-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;}
+  .payment-edit-grid > *{min-width:0;}
+  .payment-edit-grid .entity-form-actions{display:flex;flex-wrap:wrap;gap:8px;}
+  .payment-edit-grid .alert{margin:0;overflow-wrap:anywhere;}
   .payment-edit-grid .span-12{grid-column:span 12;}
   .payment-edit-grid .span-6{grid-column:span 6;}
   .payment-edit-note{padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);
     color:var(--muted);font-size:.9rem;line-height:1.55;}
   @media(max-width:767px){
     .payment-edit-card{padding:16px;}
+    .payment-edit-page .page-hero{flex-wrap:wrap;}
+    .payment-edit-grid .entity-form-actions > *{width:100%;min-height:44px;}
     .payment-edit-grid .span-6{grid-column:span 12;}
   }
 </style>
@@ -30,36 +39,44 @@
     <div class="card payment-edit-card">
       <form method="post" class="payment-edit-grid">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% if errors %}
+        <div class="span-12 alert alert-danger" id="paymentErrors" role="alert" tabindex="-1" autofocus>
+          {% for message in errors.values() %}<div>{{ message }}</div>{% endfor %}
+        </div>
+        {% endif %}
         <div class="span-6">
-          <label class="form-label">Type</label>
-          <select name="payment_type" class="form-select">
-            <option value="versement" {% if payment.payment_type != "avance" %}selected{% endif %}>Versement</option>
-            <option value="avance" {% if payment.payment_type == "avance" %}selected{% endif %}>Avance</option>
+          <label for="paymentType" class="form-label">Type</label>
+          <select id="paymentType" name="payment_type" class="form-select">
+            <option value="versement" {% if selected_type != "avance" %}selected{% endif %}>Versement</option>
+            <option value="avance" {% if selected_type == "avance" %}selected{% endif %}>Avance</option>
           </select>
         </div>
         <div class="span-6">
-          <label class="form-label">Client</label>
-          {{ macros.render_client_select(clients, selected_id=payment.client_id, required=true) }}
+          <label for="client_id" class="form-label">Client</label>
+          {{ macros.render_client_select(clients, selected_id=submitted.get('client_id', payment.client_id), required=true) }}
           {{ macros.render_client_credit_badge('paymentEditClientCreditBadge') }}
         </div>
         <div class="span-6">
-          <label class="form-label">Créance liée</label>
-          <select name="sale_link" class="form-select">
+          <label for="paymentSale" class="form-label">Créance liée</label>
+          <select id="paymentSale" name="sale_link" class="form-select">
             <option value="">Affectation automatique FIFO</option>
             {% for s in open_sales %}<option value="{{ s.item_kind }}:{{ s.id }}" {% if current_link == (s.item_kind ~ ":" ~ s.id) %}selected{% endif %}>{{ s.client_name }} · {{ s.item_name }} · reste {{ s.balance_due|money }}</option>{% endfor %}
           </select>
         </div>
         <div class="span-6">
-          <label class="form-label">Montant</label>
-          <input name="amount" type="text" inputmode="decimal" class="form-control" value="{{ "%.2f"|format(payment.amount|float) }}" required>
+          <label for="paymentAmount" class="form-label">Montant</label>
+          <input id="paymentAmount" name="amount" type="text" inputmode="decimal" class="form-control"
+                 value="{{ submitted.get('amount', payment.amount) }}" required
+                 {% if errors.amount %}aria-invalid="true" aria-describedby="paymentErrors"{% endif %}>
         </div>
         <div class="span-6">
-          <label class="form-label">Date</label>
-          <input name="payment_date" type="date" class="form-control" value="{{ payment.payment_date }}">
+          <label for="paymentDate" class="form-label">Date</label>
+          <input id="paymentDate" name="payment_date" type="date" class="form-control" value="{{ submitted.get('payment_date', payment.payment_date) }}"
+                 {% if errors.payment_date %}aria-invalid="true" aria-describedby="paymentErrors"{% endif %}>
         </div>
         <div class="span-12">
-          <label class="form-label">Notes</label>
-          <textarea name="notes" class="form-control" rows="3">{{ payment.notes or "" }}</textarea>
+          <label for="paymentNotes" class="form-label">Notes</label>
+          <textarea id="paymentNotes" name="notes" class="form-control" rows="3" maxlength="2000">{{ submitted.get('notes', payment.notes or "") }}</textarea>
         </div>
         <div class="span-12 entity-form-actions">
           <button type="submit" class="btn btn-indigo"><i class="bi bi-check-lg me-1"></i>Enregistrer</button>

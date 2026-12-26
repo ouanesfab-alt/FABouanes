@@ -28,12 +28,17 @@ def _normalize_key(key: str | None, user_id: int | None = None) -> str | None:
 
 
 async def check_idempotency(key: str | None, db=None, *, user_id: int | None = None) -> dict[str, Any] | None:
-    """Checks if a request with the given idempotency key has already been processed."""
+    """With a caller-owned transaction, serialize retries until the receipt is committed."""
     scoped_key = _normalize_key(key, user_id=user_id)
     if not scoped_key:
         return None
 
     async with unit_of_work(db) as session:
+        if db is not None:
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": scoped_key},
+            )
         stmt = text("SELECT response_json FROM idempotent_requests WHERE key = :key")
         res = await session.execute(stmt, {"key": scoped_key})
         val = res.scalar_one_or_none()

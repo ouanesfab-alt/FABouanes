@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from starlette.datastructures import FormData
 
 from app.core.async_db import get_async_sessionmaker
@@ -14,6 +14,52 @@ from app.modules.accounting.service import AccountingService
 from app.modules.catalog import repository, stock_service
 from app.modules.production import service, web
 from app.modules.production.schemas import ProductionCreateSchema
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_production_cannot_be_reversed_using_stale_stock():
+    async with get_async_sessionmaker()() as session:
+        product = FinishedProduct(name=uuid4().hex, stock_qty=10, avg_cost=3)
+        session.add(product)
+        await session.flush()
+        batch = ProductionBatch(finished_product_id=product.id, output_quantity=10, production_date=date.today())
+        session.add(batch)
+        await session.flush()
+        await session.execute(update(FinishedProduct).where(FinishedProduct.id == product.id)
+                              .values(stock_qty=7).execution_options(synchronize_session=False))
+        assert product.stock_qty == 10
+        with patch.object(stock_service, "emit"):
+            assert not await stock_service.reverse_production(batch.id, db=session)
+        await session.refresh(product)
+        assert product.stock_qty == 7
+        assert await session.get(ProductionBatch, batch.id) is not None
+        assert not await session.scalar(select(StockMovement.id).where(
+            StockMovement.reference_type == "production", StockMovement.reference_id == batch.id
+        ))
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("kind", ["raw", "finished"])
+async def test_stock_audit_checks_only_latest_movement(kind):
+    async with get_async_sessionmaker()() as session:
+        model = RawMaterial if kind == "raw" else FinishedProduct
+        item = model(name=uuid4().hex, stock_qty=4, avg_cost=2)
+        session.add(item)
+        await session.flush()
+        for quantity in (3, 4):
+            session.add(StockMovement(item_kind=kind, item_id=item.id, direction="in", quantity=1,
+                                      stock_before=quantity - 1, stock_after=quantity))
+            await session.flush()
+            report = await AccountingService.reconcile_stock_balance(session)
+            assert not report.get("error")
+            issues = [entry for entry in report["discrepancies"] if entry["name"] == item.name]
+            if quantity == 3:
+                assert len(issues) == 1
+                assert issues[0]["last_stock_after"] == 3
+            else:
+                assert not issues
 
 
 def test_production_api_accepts_equivalent_recipes_and_rejects_partial_lines():

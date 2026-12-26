@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.async_db import get_async_session
+from app.core.uow import rollback_request
 from app.core.exceptions import get_friendly_error_message
 from app.core.models import Client
 from app.core.permissions import PERMISSION_OPERATIONS_DELETE, PERMISSION_OPERATIONS_READ, PERMISSION_OPERATIONS_WRITE
@@ -47,6 +48,7 @@ async def sales_submit(request: Request, db: AsyncSession = Depends(get_async_se
         if wants_print_after_submit():
             return RedirectResponse(f"/print/{created['print_doc_type']}/{created['print_item_id']}", status_code=303)
     except Exception as exc:
+        await rollback_request(db)
         errors = (
             [err["msg"] for err in exc.errors()]
             if isinstance(exc, ValidationError)
@@ -91,6 +93,7 @@ async def new_sale_submit(request: Request, db: AsyncSession = Depends(get_async
             return RedirectResponse(f"/print/{created['print_doc_type']}/{created['print_item_id']}", status_code=303)
         return RedirectResponse(SALES_FILTER_URL, status_code=303)
     except Exception as exc:
+        await rollback_request(db)
         errors = (
             [err["msg"] for err in exc.errors()]
             if isinstance(exc, ValidationError)
@@ -148,6 +151,7 @@ async def edit_sale_document_submit(request: Request, document_id: int, db: Asyn
         await service.edit_sale_document_from_form(document_id, schema)
         flash(request, "Facture modifiée.", "success")
     except Exception as exc:
+        await rollback_request(db)
         errors = (
             [err["msg"] for err in exc.errors()]
             if isinstance(exc, ValidationError)
@@ -208,6 +212,7 @@ async def edit_sale_submit(request: Request, kind: str, row_id: int, db: AsyncSe
         await service.edit_single_sale_from_form(kind, row_id, schema)
         flash(request, "Vente modifiée.", "success")
     except Exception as exc:
+        await rollback_request(db)
         errors = (
             [err["msg"] for err in exc.errors()]
             if isinstance(exc, ValidationError)

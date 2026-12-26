@@ -9,6 +9,56 @@ from app.modules.admin.system_service import reconcile_client_balances, get_syst
 
 
 @pytest.mark.asyncio
+@pytest.mark.integration
+async def test_reconciliation_refreshes_one_cent_client_difference():
+    from decimal import Decimal
+    from uuid import uuid4
+    from sqlalchemy import text
+    from app.core.async_db import get_async_sessionmaker
+    from app.core.models import Client
+
+    async with get_async_sessionmaker()() as session:
+        client = Client(name=uuid4().hex, opening_credit=Decimal("0.01"))
+        session.add(client)
+        await session.flush()
+        report = await reconcile_client_balances(session)
+        assert not report.get("error")
+        balance = await session.scalar(text("SELECT balance FROM mv_client_balances WHERE client_id=:client"),
+                                       {"client": client.id})
+        assert balance == Decimal("0.01")
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_supplier_report_aggregates_before_comparing_cents():
+    from datetime import date
+    from decimal import Decimal
+    from uuid import uuid4
+    from app.core.async_db import get_async_sessionmaker
+    from app.core.models import Supplier, SupplierPayment, Purchase, RawMaterial
+    from app.modules.accounting.service import reconcile_supplier_balances
+
+    async with get_async_sessionmaker()() as session:
+        supplier = Supplier(name=uuid4().hex)
+        material = RawMaterial(name=uuid4().hex)
+        session.add_all([supplier, material])
+        await session.flush()
+        for price in (10, 20):
+            session.add(Purchase(supplier_id=supplier.id, raw_material_id=material.id, purchase_date=date.today(),
+                                 quantity=1, unit_price=price, total=price))
+        for amount in ("10", "15", "5.01"):
+            session.add(SupplierPayment(supplier_id=supplier.id, payment_date=date.today(), amount=Decimal(amount)))
+        await session.flush()
+        report = await reconcile_supplier_balances(session)
+        assert not report.get("error")
+        matches = [row for row in report["discrepancies"] if row["supplier_id"] == supplier.id]
+        assert len(matches) == 1
+        assert matches[0]["total_purchased"] == 30
+        assert matches[0]["total_paid"] == 30.01
+        assert matches[0]["balance_due"] == -0.01
+
+
+@pytest.mark.asyncio
 async def test_reconcile_client_balances_conforme():
     # Mocking: Database query returns no discrepancies
     mock_db = MagicMock(spec=AsyncSession)
@@ -115,13 +165,11 @@ async def test_reconcile_supplier_balances_conforme():
 
     mock_db = MagicMock(spec=AsyncSession)
     mock_res_purchases = MagicMock()
-    mock_res_purchases.all.return_value = [(1, "Fournisseur A", 10000.0)]
-    mock_res_payments = MagicMock()
-    mock_res_payments.all.return_value = [(1, 5000.0)]
-
-    mock_db.execute.side_effect = [mock_res_purchases, mock_res_payments]
+    mock_res_purchases.all.return_value = []
+    mock_db.execute.return_value = mock_res_purchases
 
     res = await reconcile_supplier_balances(mock_db)
+    mock_db.execute.assert_awaited_once()
     assert res["ok"] is True
     assert res["status"] == "Conforme"
     assert res["count"] == 0
@@ -134,11 +182,8 @@ async def test_reconcile_supplier_balances_discrepancy():
     mock_db = MagicMock(spec=AsyncSession)
     # Purchased 2,000 but paid 5,000 -> excess payment of 3,000
     mock_res_purchases = MagicMock()
-    mock_res_purchases.all.return_value = [(2, "Fournisseur B", 2000.0)]
-    mock_res_payments = MagicMock()
-    mock_res_payments.all.return_value = [(2, 5000.0)]
-
-    mock_db.execute.side_effect = [mock_res_purchases, mock_res_payments]
+    mock_res_purchases.all.return_value = [(2, "Fournisseur B", 2000.0, 5000.0)]
+    mock_db.execute.return_value = mock_res_purchases
 
     res = await reconcile_supplier_balances(mock_db)
     assert res["ok"] is False
@@ -160,9 +205,9 @@ async def test_reconcile_stock_balance():
     rm_mock = MagicMock(id=2, name="Matière Première", stock_qty=Decimal("20.0"), avg_cost=Decimal("50.0"))
 
     res_fp = MagicMock()
-    res_fp.scalars.return_value.all.return_value = [fp_mock]
+    res_fp.all.return_value = [(fp_mock, fp_mock.stock_qty)]
     res_rm = MagicMock()
-    res_rm.scalars.return_value.all.return_value = [rm_mock]
+    res_rm.all.return_value = [(rm_mock, rm_mock.stock_qty)]
 
     mock_db.execute.side_effect = [res_fp, res_rm]
     res = await reconcile_stock_balance(mock_db)
@@ -174,9 +219,9 @@ async def test_reconcile_stock_balance():
     rm_bad = MagicMock(id=4, name="Matière Sans PMP", stock_qty=Decimal("15.0"), avg_cost=Decimal("0.0"))
 
     res_fp_bad = MagicMock()
-    res_fp_bad.scalars.return_value.all.return_value = [fp_bad]
+    res_fp_bad.all.return_value = [(fp_bad, None)]
     res_rm_bad = MagicMock()
-    res_rm_bad.scalars.return_value.all.return_value = [rm_bad]
+    res_rm_bad.all.return_value = [(rm_bad, None)]
 
     mock_db.execute.side_effect = [res_fp_bad, res_rm_bad]
     res_anomalies = await reconcile_stock_balance(mock_db)
@@ -212,6 +257,25 @@ async def test_reconcile_scf_balance():
         assert res_bad["ok"] is False
         assert res_bad["status"] == "Déséquilibre balance SCF"
         assert res_bad["imbalance"] == 3000.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("difference", ["0.01", "0.03", "0.05", "0.06", "-0.01"])
+async def test_scf_audit_reports_every_unbalanced_cent(difference):
+    from decimal import Decimal
+    from app.modules.accounting.service import reconcile_scf_balance
+
+    session = MagicMock(spec=AsyncSession)
+    amount = Decimal(difference)
+    balance = [
+        {"code": "411", "solde_debiteur": Decimal("100.00")},
+        {"code": "530", "solde_crediteur": Decimal("100.00") + amount},
+    ]
+    with patch("app.modules.accounting.scf_service.SCFService.get_balance_generale", return_value=balance):
+        report = await reconcile_scf_balance(session)
+    assert report["ok"] is False
+    assert report["count"] == len(report["discrepancies"]) == 1
+    assert Decimal(str(report["imbalance"])) == abs(amount)
 
 
 @pytest.mark.asyncio

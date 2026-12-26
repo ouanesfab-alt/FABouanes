@@ -1,5 +1,9 @@
 import os
+import re
+import secrets
 import sys
+
+import pytest
 
 # Silence known Python 3.11 Windows ProactorEventLoop __del__ access violation during GC
 if sys.platform == "win32":
@@ -64,14 +68,41 @@ def _ensure_test_db_exists():
 
 _ensure_test_db_exists()
 
-try:
-    from app.core.database import bootstrap_and_migrate
-    bootstrap_and_migrate()
-except Exception as e:
-    import logging
-    logging.warning("Could not bootstrap test database: %s", e)
+from app.core.database import bootstrap_and_migrate
 
-import pytest
+bootstrap_and_migrate()
+
+
+@pytest.fixture(scope="module")
+def erp_credentials():
+    return {"username": "qa_" + secrets.token_hex(6), "password": str(1000 + secrets.randbelow(9000))}
+
+
+@pytest.fixture(scope="module")
+def erp_client(erp_credentials):
+    from fastapi.testclient import TestClient
+    from werkzeug.security import generate_password_hash
+
+    from app.main import app
+    from app.modules.users.repository import create_user, delete_user
+
+    username = erp_credentials["username"]
+    password = erp_credentials["password"]
+    with TestClient(app, follow_redirects=False) as client:
+        user_id = client.portal.call(create_user, username, generate_password_hash(password), "admin")
+        try:
+            login = client.get("/login")
+            assert login.status_code == 200
+            csrf = re.search(r'name="csrf_token" value="([^"]+)"', login.text)
+            assert csrf is not None
+            response = client.post("/login", data={**erp_credentials, "csrf_token": csrf.group(1)})
+            assert response.status_code == 303 and response.headers["location"] == "/"
+            api = client.post("/api/v1/auth/login", json=erp_credentials)
+            assert api.status_code == 200
+            client.headers["Authorization"] = "Bearer " + api.json()["data"]["access_token"]
+            yield client
+        finally:
+            client.portal.call(delete_user, user_id)
 
 @pytest.fixture
 def db_session():

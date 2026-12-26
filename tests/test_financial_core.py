@@ -148,20 +148,15 @@ class TestExceptionsComplete:
     def test_get_friendly_error_pydantic(self):
         """Pydantic validation errors go through a specific branch."""
         from app.core.exceptions import get_friendly_error_message
-        try:
-            from pydantic import BaseModel, ValidationError as PydanticValidationError
+        from pydantic import BaseModel, ValidationError as PydanticValidationError
 
-            class _M(BaseModel):
-                x: int
+        class Amount(BaseModel):
+            value: int
 
-            try:
-                _M(x="not_an_int")  # type: ignore[arg-type]
-            except PydanticValidationError as pve:
-                msg = get_friendly_error_message(pve)
-                assert isinstance(msg, str)
-                assert len(msg) > 0
-        except ImportError:
-            pytest.skip("pydantic not available")
+        with pytest.raises(PydanticValidationError) as error:
+            Amount(value="not_an_int")
+        message = get_friendly_error_message(error.value)
+        assert isinstance(message, str) and message.strip()
 
 
 # =============================================================================
@@ -612,15 +607,12 @@ class TestApiValidationSchemas:
         assert p.client_id == 1
         assert p.amount == Decimal("5000.00")
 
-    def test_payment_create_schema_zero_amount(self):
-        """Zero amount is accepted by PaymentCreateSchema (business rule enforced in service layer)."""
+    def test_payment_create_schema_rejects_zero_amount(self):
+        from pydantic import ValidationError
         from app.modules.payments.schemas import PaymentCreateSchema
-        from decimal import Decimal
-        p = PaymentCreateSchema(
-            client_id=1, amount=Decimal("0"),
-            payment_date="2026-07-01", notes=""
-        )
-        assert p.amount == Decimal("0")
+        with pytest.raises(ValidationError) as error:
+            PaymentCreateSchema(client_id=1, amount="0")
+        assert error.value.errors()[0]["loc"] == ("amount",)
 
     def test_production_create_schema_valid(self):
         from app.modules.production.schemas import ProductionCreateSchema

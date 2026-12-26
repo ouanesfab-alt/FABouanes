@@ -537,6 +537,13 @@ async def warm_cache() -> None:
 
     Eliminates cold-start latency on first request for all primary routes.
     """
+    from app.core.request_state import isolated_connection_scope
+
+    with isolated_connection_scope():
+        await _warm_cache()
+
+
+async def _warm_cache() -> None:
     logger.info("RAM Cache warming started …")
     try:
         from datetime import date

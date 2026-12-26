@@ -20,6 +20,7 @@ COPY app/ app/
 COPY templates/ templates/
 COPY static/ static/
 COPY scripts/build_css.py scripts/build_css.py
+COPY scripts/check_deployment.py scripts/check_deployment.py
 COPY launcher.py .
 
 RUN python scripts/build_css.py && \

@@ -221,8 +221,9 @@
       <table class="print-doc-summary">
         <tbody>
           <tr><td>Cr&eacute;dit initial</td><td>{{ stats.opening_credit|money }}</td></tr>
-          <tr><td>Achats / cr&eacute;dits</td><td>{{ stats.credit_sales_total|money }}</td></tr>
+          <tr><td>Achats à crédit</td><td>{{ stats.credit_sales_excluding_opening|money }}</td></tr>
           <tr><td>Versements</td><td>{{ stats.total_paid|money }}</td></tr>
+          <tr><td>Avances</td><td>{{ stats.total_advance|money }}</td></tr>
           <tr class="total {{ 'is-due' if client_balance > 0 else 'is-ok' }}"><td>Solde actuel</td><td>{{ client_balance|money }}</td></tr>
         </tbody>
       </table>
@@ -267,8 +268,9 @@
         'Client : ' + {{ client.name|tojson }},
         'Date : ' + {{ printed_date|tojson }},
         'Crédit initial : ' + {{ (stats.opening_credit|money)|tojson }},
-        'Achats / crédits : ' + {{ (stats.credit_sales_total|money)|tojson }},
+        'Achats à crédit : ' + {{ (stats.credit_sales_excluding_opening|money)|tojson }},
         'Versements : ' + {{ (stats.total_paid|money)|tojson }},
+        'Avances : ' + {{ (stats.total_advance|money)|tojson }},
         'Solde actuel : ' + {{ (client_balance|money)|tojson }}
       ];
       const shareText = summaryLines.join('\n');

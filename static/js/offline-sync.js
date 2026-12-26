@@ -148,6 +148,10 @@ async function _doSyncPendingOperations() {
       });
 
       if (res.ok) {
+        const receipt = await res.json();
+        if (res.status === 202 || receipt.ok !== true || receipt.mutation_id !== mutationId) {
+          throw new Error('Confirmation de synchronisation manquante ou incorrecte.');
+        }
         await updateOperationStatus(op.id, 'synced');
         synced++;
       } else {
@@ -244,18 +248,22 @@ async function _doSyncOperationsBulk(operations) {
     }
 
     const data = await res.json();
-    const results = data.results || [];
+    const receipts = new Map();
+    for (const result of data.results || []) {
+      const identifier = result.mutation_id;
+      if (identifier) receipts.set(identifier, receipts.has(identifier) ? null : result);
+    }
 
-    for (let i = 0; i < operations.length; i++) {
-      const op = operations[i];
-      const match = results.find(r => r.mutation_id === (op.mutation_id || op.uuid)) || results[i];
+    for (const op of operations) {
+      const match = receipts.get(op.mutation_id || op.uuid);
       if (!match) continue;
 
       const statusCode = Number(match.status_code || 0);
+      if (match.status === 'staged' || statusCode === 202) continue;
       if (match.status === 'conflict' || CONFLICT_STATUS_CODES.has(statusCode)) {
         const reason = match.error || match.response?.reason || 'Conflit de validation';
         await updateOperationStatus(op.id, 'conflict', reason);
-      } else if (match.status === 'synced' || (statusCode >= 200 && statusCode < 300)) {
+      } else if (match.status === 'synced' && statusCode >= 200 && statusCode < 300) {
         await updateOperationStatus(op.id, 'synced');
       } else if (statusCode === 429 || statusCode >= 500 || statusCode === 0) {
         const nextRetry = (op.retry_count || 0) + 1;
@@ -392,7 +400,7 @@ export function initOfflineSync() {
       const res = await syncPendingOperations();
 
       pill.classList.remove('is-syncing');
-      if (res.failed === 0) {
+      if (res.failed === 0 && res.conflicts === 0 && await countConflicts() === 0 && await countPending() === 0) {
         pill.classList.add('is-success');
         if (icon) {
           icon.className = 'bi bi-check2 network-pill-icon';

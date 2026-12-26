@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import sqlite3
 from unittest.mock import MagicMock, patch
 
@@ -134,6 +135,17 @@ def test_sqlite_hot_backup_with_integrity_check(tmp_path):
 
     assert res_path.exists()
     assert res_path.stat().st_size > 0
+    restored = tmp_path / "restored.db"
+    with gzip.open(res_path, "rb") as archive:
+        restored.write_bytes(archive.read())
+    connection = sqlite3.connect(restored)
+    try:
+        assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert connection.execute("SELECT id, name FROM products ORDER BY id").fetchall() == [
+            (1, "Savon"), (2, "Shampoing")
+        ]
+    finally:
+        connection.close()
 
     # 3. Test integrity check failure handling on corrupted DB
     corrupt_db = tmp_path / "corrupted.db"
@@ -141,5 +153,5 @@ def test_sqlite_hot_backup_with_integrity_check(tmp_path):
     with open(corrupt_db, "wb") as f:
         f.write(b"NOT A SQLITE FILE")
 
-    with pytest.raises(Exception):
+    with pytest.raises(sqlite3.DatabaseError):
         backup_sqlite_hot(corrupt_db, tmp_path / "bad_backup.db.gz")

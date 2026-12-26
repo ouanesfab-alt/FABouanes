@@ -395,17 +395,17 @@ class TestSalesCommandsAsync:
         assert result is True
         assert mock_material.stock_qty == pytest.approx(100.0)
 
-    async def test_record_stock_movement_silences_exception(self):
+    async def test_record_stock_movement_propagates_write_failure(self):
         from app.modules.sales.commands import SalesCommands
         session = self._session()
         session.add.side_effect = RuntimeError("DB crash")
         cmd = SalesCommands(session)
-        with patch("app.modules.sales.commands.get_state_value", return_value=None):
+        with patch("app.modules.sales.commands.get_state_value", return_value=None), pytest.raises(RuntimeError, match="DB crash"):
             await cmd.record_stock_movement(
                 "finished", 1, "out", 10.0, "kg",
                 100.0, 90.0, "test", "sale", 1
             )
-        # Ne doit pas lever d'exception
+        session.add.assert_called_once()
 
     async def test_record_stock_movement_with_user(self):
         from app.modules.sales.commands import SalesCommands

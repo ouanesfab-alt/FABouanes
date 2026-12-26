@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, text
 
 from app.core.events import DomainEvent, emit
+from app.core.uow import load_for_update, register_post_commit_hook
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.core.models import (
     FinishedProduct,
@@ -22,11 +23,22 @@ from app.core.models import (
 )
 from app.infra.document_numbering import next_doc_number
 from app.infra.perf_cache import invalidate_cache_domains
-from app.modules.catalog.stock_service import qty_to_kg, unit_choices, unit_price_to_kg, trade_values
+from app.modules.catalog.stock_service import (
+    OTHER_OPERATION_UNIT, is_other_operation_name,
+    purchase_cost_snapshot, qty_to_kg, reversed_purchase_cost, trade_values, unit_choices, unit_price_to_kg,
+)
 from app.modules.purchases.repository import PurchaseDocumentRepository, PurchaseRepository
 from app.modules.purchases.schemas import PurchaseFormSchema
 
 logger = logging.getLogger(__name__)
+
+
+def _publish_creation(event: DomainEvent) -> None:
+    def publish() -> None:
+        invalidate_cache_domains("purchases", "catalog", "supplier", "supplier_detail_context", "sales_sellable_items", "dashboard")
+        emit(event)
+
+    register_post_commit_hook(publish)
 
 
 class PurchaseService:
@@ -112,206 +124,79 @@ class PurchaseService:
 
         custom_item_name = custom_item_name.strip()
         total = d_qty * d_unit_price
+
+        raw = item_kind == "raw"
+        model = RawMaterial if raw else FinishedProduct
+        item = await load_for_update(self.session, model, item_id)
+        if not item:
+            raise NotFoundError("Matière première" if raw else "Produit fini", item_id)
+
+        if raw and is_other_operation_name(item.name):
+            unit = OTHER_OPERATION_UNIT
+            if not custom_item_name:
+                raise ValidationError("Précise le nom du produit pour la ligne AUTRE.")
+        elif raw:
+            custom_item_name = ""
+
         qty_kg = qty_to_kg(d_qty, unit)
         unit_price_kg = unit_price_to_kg(d_unit_price, unit)
+        purchase_row = Purchase(
+            supplier_id=supplier_id,
+            document_id=document_id,
+            raw_material_id=item_id if raw else None,
+            finished_product_id=None if raw else item_id,
+            quantity=d_qty,
+            unit=unit,
+            unit_price=d_unit_price,
+            total=total,
+            purchase_date=purchase_date,
+            notes=notes,
+            custom_item_name=custom_item_name,
+            **purchase_cost_snapshot(item, qty_kg, unit_price_kg),
+        )
+        self.session.add(purchase_row)
+        await self.session.flush()
+        purchase_id = purchase_row.id
 
-        if item_kind == "raw":
-            stmt = select(RawMaterial).where(RawMaterial.id == item_id).with_for_update()
-            res = await self.session.execute(stmt)
-            item = res.scalar_one_or_none()
-            if not item:
-                raise NotFoundError("Matière première", item_id)
-
-            is_other = str(item.name or "").strip().casefold() == "autre"
-            if is_other:
-                unit = "unite"
-                if not custom_item_name:
-                    raise ValidationError("Précise le nom du produit pour la ligne AUTRE.")
-            else:
-                custom_item_name = ""
-
-            purchase_row = Purchase(
-                supplier_id=supplier_id,
-                document_id=document_id,
-                raw_material_id=item_id,
-                finished_product_id=None,
-                quantity=d_qty,
-                unit=unit,
-                unit_price=d_unit_price,
-                total=total,
-                purchase_date=purchase_date,
-                notes=notes,
-                custom_item_name=custom_item_name,
-            )
-            self.session.add(purchase_row)
-            await self.session.flush()
-            purchase_id = purchase_row.id
-
-            stock_before = Decimal(str(item.stock_qty))
-            stock_after = stock_before + qty_kg
-            if stock_before <= Decimal("0"):
-                avg_cost = unit_price_kg
-            else:
-                current_value = stock_before * Decimal(str(item.avg_cost))
-                added_value = qty_kg * unit_price_kg
-                total_stock = stock_before + qty_kg
-                avg_cost = (current_value + added_value) / total_stock if total_stock > Decimal("0") else unit_price_kg
-            sale_price = Decimal(str(item.sale_price)) if item.sale_price else unit_price_kg
-
-            item.stock_qty = stock_after
-            item.avg_cost = avg_cost
-            item.sale_price = sale_price
-            self.session.add(item)
-
-            await self.record_stock_movement(
-                "raw",
-                item_id,
-                "in",
-                qty_kg,
-                "kg",
-                stock_before,
-                stock_after,
-                "create_purchase",
-                "purchase",
-                purchase_id,
-            )
-        else:
-            stmt = select(FinishedProduct).where(FinishedProduct.id == item_id).with_for_update()
-            res = await self.session.execute(stmt)
-            item = res.scalar_one_or_none()
-            if not item:
-                raise NotFoundError("Produit fini", item_id)
-
-            purchase_row = Purchase(
-                supplier_id=supplier_id,
-                document_id=document_id,
-                raw_material_id=None,
-                finished_product_id=item_id,
-                quantity=d_qty,
-                unit=unit,
-                unit_price=d_unit_price,
-                total=total,
-                purchase_date=purchase_date,
-                notes=notes,
-                custom_item_name=custom_item_name,
-            )
-            self.session.add(purchase_row)
-            await self.session.flush()
-            purchase_id = purchase_row.id
-
-            stock_before = Decimal(str(item.stock_qty))
-            stock_after = stock_before + qty_kg
-            if stock_before <= Decimal("0"):
-                avg_cost = unit_price_kg
-            else:
-                current_value = stock_before * Decimal(str(item.avg_cost))
-                added_value = qty_kg * unit_price_kg
-                total_stock = stock_before + qty_kg
-                avg_cost = (current_value + added_value) / total_stock if total_stock > Decimal("0") else unit_price_kg
-            sale_price = Decimal(str(item.sale_price)) if item.sale_price else unit_price_kg
-
-            item.stock_qty = stock_after
-            item.avg_cost = avg_cost
-            item.sale_price = sale_price
-            self.session.add(item)
-
-            await self.record_stock_movement(
-                "finished",
-                item_id,
-                "in",
-                qty_kg,
-                "kg",
-                stock_before,
-                stock_after,
-                "create_purchase",
-                "purchase",
-                purchase_id,
-            )
+        stock_before = purchase_row.stock_qty_before
+        item.stock_qty = stock_before + qty_kg
+        item.avg_cost = purchase_row.avg_cost_after
+        item.sale_price = Decimal(str(item.sale_price)) if item.sale_price else unit_price_kg
+        self.session.add(item)
+        movement_unit = OTHER_OPERATION_UNIT if unit == OTHER_OPERATION_UNIT else "kg"
+        await self.record_stock_movement(
+            "raw" if raw else "finished", item_id, "in", qty_kg, movement_unit, stock_before, item.stock_qty,
+            "create_purchase", "purchase", purchase_id,
+        )
 
         await self.recalc_purchase_document_totals(document_id)
         return purchase_id
 
     async def reverse_purchase(self, purchase_id: int, recalc: bool = True) -> bool:
-        stmt_purchase = select(Purchase).where(Purchase.id == purchase_id).with_for_update()
-        res_p = await self.session.execute(stmt_purchase)
-        row = res_p.scalar_one_or_none()
+        row = await load_for_update(self.session, Purchase, purchase_id)
         if not row:
             return False
 
-        if row.finished_product_id:
-            stmt_prod = select(FinishedProduct).where(FinishedProduct.id == row.finished_product_id).with_for_update()
-            res_prod = await self.session.execute(stmt_prod)
-            product = res_prod.scalar_one_or_none()
-            qty_kg = qty_to_kg(Decimal(str(row.quantity)), row.unit)
-            if not product or Decimal(str(product.stock_qty)) < qty_kg:
-                return False
+        finished = row.finished_product_id is not None
+        model = FinishedProduct if finished else RawMaterial
+        item_id = row.finished_product_id if finished else row.raw_material_id
+        item = await load_for_update(self.session, model, item_id)
+        qty_kg = qty_to_kg(row.quantity, row.unit)
+        if not item or Decimal(str(item.stock_qty)) < qty_kg:
+            return False
 
-            stock_before = Decimal(str(product.stock_qty))
-            stock_after = stock_before - qty_kg
-
-            current_value = stock_before * Decimal(str(product.avg_cost))
-            removed_value = Decimal(str(row.total))
-            restored_value = current_value - removed_value
-            if stock_after > Decimal("0") and restored_value > Decimal("0"):
-                avg_cost_restored = (restored_value / stock_after).quantize(Decimal("0.0001"))
-            else:
-                avg_cost_restored = Decimal(str(product.avg_cost))
-
-            product.stock_qty = stock_after
-            product.avg_cost = avg_cost_restored
-            self.session.add(product)
-            await self.session.delete(row)
-            await self.session.flush()
-
-            await self.record_stock_movement(
-                "finished",
-                int(row.finished_product_id),
-                "out",
-                qty_kg,
-                "kg",
-                stock_before,
-                stock_after,
-                "reverse_purchase",
-                "purchase",
-                purchase_id,
-            )
-        else:
-            stmt_mat = select(RawMaterial).where(RawMaterial.id == row.raw_material_id).with_for_update()
-            res_mat = await self.session.execute(stmt_mat)
-            material = res_mat.scalar_one_or_none()
-            qty_kg = qty_to_kg(Decimal(str(row.quantity)), row.unit)
-            if not material or Decimal(str(material.stock_qty)) < qty_kg:
-                return False
-
-            stock_before = Decimal(str(material.stock_qty))
-            stock_after = stock_before - qty_kg
-
-            current_value = stock_before * Decimal(str(material.avg_cost))
-            removed_value = Decimal(str(row.total))
-            restored_value = current_value - removed_value
-            if stock_after > Decimal("0") and restored_value > Decimal("0"):
-                avg_cost_restored = (restored_value / stock_after).quantize(Decimal("0.0001"))
-            else:
-                avg_cost_restored = Decimal(str(material.avg_cost))
-
-            material.stock_qty = stock_after
-            material.avg_cost = avg_cost_restored
-            self.session.add(material)
-            await self.session.delete(row)
-            await self.session.flush()
-
-            await self.record_stock_movement(
-                "raw",
-                int(row.raw_material_id),
-                "out",
-                qty_kg,
-                "kg",
-                stock_before,
-                stock_after,
-                "reverse_purchase",
-                "purchase",
-                purchase_id,
-            )
+        stock_before = Decimal(str(item.stock_qty))
+        stock_after = stock_before - qty_kg
+        item.avg_cost = reversed_purchase_cost(row, item, stock_after)
+        item.stock_qty = stock_after
+        self.session.add(item)
+        await self.session.delete(row)
+        await self.session.flush()
+        movement_unit = OTHER_OPERATION_UNIT if row.unit == OTHER_OPERATION_UNIT else "kg"
+        await self.record_stock_movement(
+            "finished" if finished else "raw", item_id, "out", qty_kg, movement_unit, stock_before, stock_after,
+            "reverse_purchase", "purchase", purchase_id,
+        )
 
         if recalc and row.document_id:
             await self.recalc_purchase_document_totals(int(row.document_id))
@@ -357,6 +242,7 @@ class PurchaseService:
             self.session.add(movement)
         except Exception as exc:
             logger.warning("Failed to record purchase stock movement (%s #%s): %s", item_kind, item_id, exc)
+            raise
 
     async def recalc_purchase_document_totals(self, document_id: int | None) -> None:
         if not document_id:
@@ -424,11 +310,10 @@ class PurchaseService:
                 notes,
                 custom_item_name=line.custom_item_name,
             )
-            await self.session.commit()
+            await self.session.flush()
 
             created = await self.purchase_repo.get_by_id(created_purchase_id)
-            invalidate_cache_domains("purchases", "catalog", "supplier", "supplier_detail_context", "sales_sellable_items", "dashboard")
-            emit(
+            _publish_creation(
                 DomainEvent(
                     "create",
                     "purchase",
@@ -470,11 +355,10 @@ class PurchaseService:
                 )
             )
 
-        await self.session.commit()
+        await self.session.flush()
 
         created = await self.doc_repo.get_by_id(doc_id)
-        invalidate_cache_domains("purchases", "catalog", "supplier", "supplier_detail_context", "sales_sellable_items", "dashboard")
-        emit(DomainEvent("create", "purchase_document", doc_id, f"{len(lines)} ligne(s)", after=created))
+        _publish_creation(DomainEvent("create", "purchase_document", doc_id, f"{len(lines)} ligne(s)", after=created))
 
         return {
             "mode": "document",
@@ -503,7 +387,7 @@ class PurchaseService:
         }
 
         # Reverse previous lines without deleting parent document
-        for line in context["purchase_lines"]:
+        for line in reversed(context["purchase_lines"]):
             if not await self.reverse_purchase(int(line["row_id"]), recalc=False):
                 raise ValueError("Impossible de modifier cet achat car le stock ne permet pas de l'annuler.")
 

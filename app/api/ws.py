@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect, status
 from app.core.auth_cookie import AUTH_COOKIE_NAME, read_auth_cookie_payload
 from app.core.database import query_db
 from app.core.jwt_auth import decode_token
+from app.core.request_state import isolated_connection_scope
 from app.core.security import client_ip as get_client_ip
 from app.core.security import get_client_fingerprint
 from app.infra.websockets import manager
@@ -146,7 +147,8 @@ def _authenticate_websocket(websocket: WebSocket) -> int | None:
 async def websocket_endpoint(websocket: WebSocket):
     client_ip = get_client_ip(websocket)
 
-    user_id = _authenticate_websocket(websocket)
+    with isolated_connection_scope():
+        user_id = _authenticate_websocket(websocket)
     if user_id is None:
         logger.warning("WebSocket Rejected: Unauthenticated connection from %s", client_ip)
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required.")

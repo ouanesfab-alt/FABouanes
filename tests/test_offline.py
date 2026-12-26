@@ -165,7 +165,7 @@ async def test_offline_bulk_staging_uses_async_session_and_allowlist():
 
     mock_db = MagicMock(spec=AsyncSession)
     mock_db.begin_nested.return_value = nested_cm
-    mock_db.execute = AsyncMock()
+    mock_db.execute = AsyncMock(return_value=MagicMock())
     mock_db.commit = AsyncMock()
 
     with patch("app.api.v1.offline.require_api_user"):
@@ -184,4 +184,4 @@ async def test_offline_bulk_staging_uses_async_session_and_allowlist():
     assert "offline_sales_staging" in stmt
     assert ":idempotency_key" in stmt
     mock_db.commit.assert_awaited_once()
-    mock_enqueue.assert_awaited_once_with("process_offline_staging_task")
+    mock_enqueue.assert_awaited_once_with("process_offline_staging_task", db=mock_db)

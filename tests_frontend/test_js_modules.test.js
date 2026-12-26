@@ -4,6 +4,7 @@
  */
 
 import test from 'node:test';
+import {spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -66,30 +67,95 @@ test('Service Worker sw.js syntax and structure', () => {
     assert.strictEqual(code.includes('fetch'), true);
 });
 
-test('Client JS Modules static/js/modules availability', () => {
-    const modulesDir = path.join(process.cwd(), 'static', 'js', 'modules');
-    if (fs.existsSync(modulesDir)) {
-        const files = fs.readdirSync(modulesDir).filter(f => f.endsWith('.js'));
-        assert.ok(files.length > 0);
-        for (const file of files) {
-            const content = fs.readFileSync(path.join(modulesDir, file), 'utf8');
-            assert.strictEqual(content.length > 0, true);
-        }
+test('Modules and offline scripts exist and parse as JavaScript modules', () => {
+    const directory = 'static/js/modules';
+    const modules = fs.readdirSync(directory).filter(name => name.endsWith('.js'));
+    assert.ok(modules.length > 0);
+    for (const file of [...modules.map(name => path.join(directory, name)),
+        'static/js/offline-sync.js', 'static/js/offline-db.js']) {
+        const input = fs.readFileSync(file, 'utf8');
+        assert.ok(input.trim(), file);
+        const result = spawnSync(process.execPath, ['--input-type=module', '--check'], {input, encoding: 'utf8'});
+        assert.equal(result.status, 0, file + ' ' + result.stderr);
     }
 });
 
-test('Offline Sync and DB scripts exist and parse cleanly', () => {
-    const offlineDbPath = path.join(process.cwd(), 'static', 'js', 'offline-db.js');
-    const offlineSyncPath = path.join(process.cwd(), 'static', 'js', 'offline-sync.js');
+function offlineQueue(operations, fetch, elements = {}) {
+    const changes = [];
+    const storage = {
+        getOperationsByStatus: async status => operations.filter(op => op.status === status),
+        updateOperationStatus: async (id, status) => changes.push([id, status]),
+        countPending: async () => 0,
+        countConflicts: async () => changes.filter(([, status]) => status === 'conflict').length,
+    };
+    const source = fs.readFileSync('static/js/offline-sync.js', 'utf8')
+        .replace(/import\s*\{([^}]+)\}\s*from '\.\/offline-db.js';/, 'const {$1} = storage;')
+        .replace(/^export /gm, '');
+    const init = new Function('storage', 'navigator', 'document', 'fetch', 'setTimeout', 'window', 'setInterval',
+        source + '\nreturn {syncOperationsBulk, syncPendingOperations, initOfflineSync};');
+    const dom = {...document, getElementById: id => elements[id], body: {appendChild() {}, classList: {contains: () => true}}};
+    return {...init(storage, {onLine: true}, dom, fetch, () => {}, {addEventListener() {}}, () => {}), changes};
+}
 
-    if (fs.existsSync(offlineDbPath)) {
-        const code = fs.readFileSync(offlineDbPath, 'utf8');
-        assert.ok(code.length > 0);
-    }
+test('Manual sync keeps a validation conflict visible instead of announcing success', async () => {
+    const classes = new Set();
+    const pill = {
+        dataset: {},
+        classList: {
+            add: name => classes.add(name),
+            remove: (...names) => names.forEach(name => classes.delete(name)),
+            contains: name => classes.has(name),
+        },
+        setAttribute() {},
+        addEventListener(name, handler) { this[name] = handler; },
+    };
+    const label = {};
+    const queue = offlineQueue([{id: 7, status: 'pending', mutation_id: 'sale-7'}],
+        async () => Response.json({status: 'conflict'}, {status: 409}),
+        {navNetworkStatus: pill, networkPillLabel: label});
+    queue.initOfflineSync();
+    await pill.click({preventDefault() {}});
+    assert.deepEqual(queue.changes, [[7, 'conflict']]);
+    assert.equal(label.textContent, '1 conflit(s)');
+    assert.equal(classes.has('is-success'), false);
+});
 
-    if (fs.existsSync(offlineSyncPath)) {
-        const code = fs.readFileSync(offlineSyncPath, 'utf8');
-        assert.ok(code.length > 0);
+test('Offline bulk matches receipts by mutation ID even when reversed or missing', async () => {
+    const operations = ['alpha', 'beta', 'gamma'].map((mutation_id, id) => ({id, mutation_id, type: 'create_sale'}));
+    const queue = offlineQueue(operations, async () => Response.json({results: [
+        {mutation_id: 'beta', status: 'synced', status_code: 200},
+        {mutation_id: 'gamma', status: 'conflict', status_code: 422},
+    ]}));
+    await queue.syncOperationsBulk(operations);
+    assert.deepEqual(queue.changes, [[1, 'synced'], [2, 'conflict']]);
+});
+
+test('Offline bulk never confirms a staged mutation as final', async () => {
+    const operations = [{id: 42, mutation_id: 'sale-42'}];
+    const queue = offlineQueue(operations, async () => Response.json({results: [
+        {mutation_id: 'sale-42', status: 'staged', status_code: 202},
+    ]}));
+    await queue.syncOperationsBulk(operations);
+    assert.deepEqual(queue.changes, []);
+});
+
+test('Offline single operation requires a matching receipt and coalesces double clicks', async () => {
+    const operations = [{id: 9, status: 'pending', mutation_id: 'sale-9', type: 'create_sale'}];
+    for (const [body, expected] of [
+        ['<html>login</html>', 'pending'],
+        [{ok: true, mutation_id: 'other'}, 'pending'],
+        [{ok: false, mutation_id: 'sale-9'}, 'pending'],
+        [{ok: true, mutation_id: 'sale-9'}, 'synced'],
+    ]) {
+        let calls = 0;
+        const queue = offlineQueue(operations, async () => {
+            calls++;
+            return typeof body === 'string' ? new Response(body) : Response.json(body);
+        });
+        const [result] = await Promise.all([queue.syncPendingOperations(), queue.syncPendingOperations()]);
+        assert.equal(calls, 1);
+        assert.deepEqual(queue.changes, [[9, expected]]);
+        assert.equal(result.synced, expected === 'synced' ? 1 : 0);
     }
 });
 

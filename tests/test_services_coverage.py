@@ -13,6 +13,9 @@ from decimal import Decimal
 from unittest.mock import MagicMock
 from collections import OrderedDict
 
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.sql import ClauseElement
+
 # ── 1. Configuration des Mocks Redis et Caching AVANT tout import ────────────
 class MockPubSub:
     def subscribe(self, *args, **kwargs): pass
@@ -333,6 +336,8 @@ def mock_dbapi_rows_for_sql(sql: str, params: tuple | dict = (), *args, **kwargs
         return cols, rows
 
     # 9. Payments (check before client to avoid matches on client_id etc in joins)
+    if "from payments" in q and "payments.created_at >=" in q and "payments.amount =" in q:
+        return [("id",)], []
     if "payments" in q or "payment" in q:
         cols = [("id",), ("client_id",), ("amount",), ("payment_date",), ("payment_type",), ("notes",), ("client_name",), ("sale_link",), ("sale_ref",), ("partner_name",), ("partner_phone",), ("partner_address",)]
         rows = [(1, 1, 200.0, "2026-05-31", "versement", "", "Client Dupont", "", "-", "Client Dupont", "0606060606", "Paris")]
@@ -699,6 +704,8 @@ class MockResult:
         return MockMappingResult(self.statement)
 
 class MockAsyncSession:
+    dialect = postgresql.dialect(paramstyle="named")
+
     def __init__(self, *args, **kwargs): pass
     def begin(self):
         class MockTransaction:
@@ -708,6 +715,8 @@ class MockAsyncSession:
     def begin_nested(self):
         return self.begin()
     async def execute(self, statement, *args, **kwargs):
+        if isinstance(statement, ClauseElement):
+            statement = statement.compile(dialect=self.dialect)
         return MockResult(str(statement))
     async def scalar(self, statement, *args, **kwargs):
         res = await self.execute(statement, *args, **kwargs)
@@ -853,9 +862,22 @@ def _isolate_services_mocks():
         yield
 
 class TestHTTPRoutes:
-    def test_health_check(self):
-        response = client.get("/health")
-        assert response.status_code in (200, 503)
+    @pytest.mark.parametrize("db_ok,expected_code,expected_status", [
+        (True, 200, "ok"), (False, 503, "degraded")
+    ])
+    def test_health_check(self, db_ok, expected_code, expected_status):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+
+        with (
+            patch("app.core.async_db.async_healthcheck", return_value=db_ok),
+            patch("app.main.BACKGROUND_STATE", {"started": True}),
+            patch("app.main.shutil.disk_usage", return_value=SimpleNamespace(free=1024**3)),
+        ):
+            response = client.get("/health")
+        assert response.status_code == expected_code
+        assert response.json()["status"] == expected_status
+        assert response.json()["db"] == ("ok" if db_ok else "error")
 
     def test_api_version(self):
         response = client.get("/api/v1/version")
@@ -883,7 +905,9 @@ class TestHTTPRoutes:
         # List
         assert client.get("/api/v1/clients").status_code == 200
         # Create
-        assert client.post("/api/v1/clients", json={"name": unique_name, "phone": "06"}).status_code in (200, 201, 409)
+        duplicate = client.post("/api/v1/clients", json={"name": unique_name, "phone": "06"})
+        assert duplicate.status_code == 409
+        assert duplicate.json()["error"]["code"] == "conflict"
         # Detail
         assert client.get("/api/v1/clients/1").status_code == 200
         # Update
@@ -894,21 +918,29 @@ class TestHTTPRoutes:
     def test_sales_endpoints(self):
         assert client.get("/api/v1/sellable-items").status_code == 200
         assert client.get("/api/v1/sales").status_code == 200
-        assert client.post("/api/v1/sales", json={"client_id": 1, "sale_date": "2026-05-31", "lines": [{"item_key": "finished:1", "quantity": 10, "unit": "kg", "unit_price": 5}]}).status_code in (200, 201)
+        response = client.post("/api/v1/sales", json={"client_id": 1, "sale_date": "2026-05-31", "lines": [{"item_key": "finished:1", "quantity": 10, "unit": "kg", "unit_price": 5}]})
+        assert response.status_code == 201
+        assert response.json()["success"] is True
         assert client.get("/api/v1/sales/finished/1").status_code == 200
         assert client.delete("/api/v1/sales/finished/1").status_code == 200
 
     def test_purchases_endpoints(self):
         assert client.get("/api/v1/purchases").status_code == 200
-        assert client.post("/api/v1/purchases", json={"supplier_id": 1, "raw_material_id": "raw:1", "quantity": 20, "unit": "kg", "unit_price": 3, "purchase_date": "2026-05-31"}).status_code in (200, 201)
+        response = client.post("/api/v1/purchases", json={"supplier_id": 1, "raw_material_id": "raw:1", "quantity": 20, "unit": "kg", "unit_price": 3, "purchase_date": "2026-05-31"})
+        assert response.status_code == 201
+        assert response.json()["success"] is True
 
     def test_payments_endpoints(self):
         assert client.get("/api/v1/payments").status_code == 200
-        assert client.post("/api/v1/payments", json={"client_id": 1, "amount": 100, "payment_date": "2026-05-31"}).status_code in (200, 201, 400)
+        response = client.post("/api/v1/payments", json={"client_id": 1, "amount": 100, "payment_date": "2026-05-31"})
+        assert response.status_code == 201
+        assert response.json()["success"] is True
 
     def test_production_endpoints(self):
         assert client.get("/api/v1/production-batches").status_code == 200
-        assert client.post("/api/v1/production-batches", json={"finished_product_id": 1, "output_quantity": 50, "production_date": "2026-05-31", "raw_material_id[]": [1], "quantity[]": [30]}).status_code in (200, 201)
+        response = client.post("/api/v1/production-batches", json={"finished_product_id": 1, "output_quantity": 50, "production_date": "2026-05-31", "raw_material_id[]": [1], "quantity[]": [30]})
+        assert response.status_code == 201
+        assert response.json()["success"] is True
 
     def test_alerts_and_dashboard(self):
         assert client.get("/api/v1/alerts").status_code == 200
@@ -918,14 +950,18 @@ class TestHTTPRoutes:
     def test_mobile_and_offline(self):
         assert client.post("/api/mobile/v1/auth/token", json={"username": "admin", "password": "pin"}).status_code == 200
         assert client.get("/api/mobile/v1/clients").status_code == 200
-        assert client.post("/api/mobile/v1/payments", json={"client_id": 1, "amount": 350.0, "payment_date": "2026-05-31", "notes": "", "payment_type": "avance"}).status_code in (200, 400)
-        assert client.post("/api/mobile/v1/offline/sync", json={"type": "create_payment", "payload": {"client_id": 1, "amount": 450.0, "payment_date": "2026-05-31", "payment_type": "avance"}}).status_code in (200, 400, 422)
+        response = client.post("/api/mobile/v1/payments", json={"client_id": 1, "amount": 350.0, "payment_date": "2026-05-31", "notes": "", "payment_type": "avance"})
+        assert response.status_code == 200
+        assert response.json()["ok"] is True
+        response = client.post("/api/mobile/v1/offline/sync", json={"type": "create_payment", "payload": {"client_id": 1, "amount": 450.0, "payment_date": "2026-05-31", "payment_type": "avance"}})
+        assert response.status_code == 200
+        assert response.json()["ok"] is True
 
 
     def test_web_html_pages(self):
         for route in ["/", "/login", "/dashboard", "/clients", "/contacts", "/operations", "/production", "/admin", "/reports", "/api/search?q=test", "/change-password"]:
             response = client.get(route)
-            assert response.status_code in (200, 303)
+            assert response.status_code == 200, route
 
         # Test user manual chapter loading
         response = client.get("/manual/chapter/1-1")

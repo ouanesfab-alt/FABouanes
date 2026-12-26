@@ -147,6 +147,7 @@ AsyncSessionLocal = LoopBoundSessionLocal()
 async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
     """Dependency injection session getter for FastAPI endpoints with Unit of Work guarantees."""
     from app.core.uow import _post_commit_hooks, execute_post_commit_hooks
+    from app.core.request_state import isolated_connection_scope
 
     session_local = get_async_sessionmaker()
     async with session_local() as session:
@@ -157,7 +158,8 @@ async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
             if session.is_active:
                 await session.commit()
             if hooks:
-                await execute_post_commit_hooks(hooks)
+                with isolated_connection_scope():
+                    await execute_post_commit_hooks(hooks)
         except Exception:
             hooks.clear()
             if session.is_active:

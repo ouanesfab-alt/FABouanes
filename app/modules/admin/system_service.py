@@ -226,8 +226,8 @@ async def reconcile_client_balances(db: AsyncSession) -> dict:
         FROM calculated cal
         FULL JOIN view_state vs ON vs.id = cal.id
         FULL JOIN mv_state ms ON ms.client_id = COALESCE(cal.id, vs.id)
-        WHERE ABS(COALESCE(cal.calculated_balance, 0) - COALESCE(vs.current_balance, 0)) > 0.01
-           OR ABS(COALESCE(cal.calculated_balance, 0) - COALESCE(ms.balance, 0)) > 0.01
+        WHERE COALESCE(cal.calculated_balance, 0) <> COALESCE(vs.current_balance, 0)
+           OR COALESCE(cal.calculated_balance, 0) <> COALESCE(ms.balance, 0)
     """)
     try:
         async with db.begin_nested():
@@ -248,7 +248,7 @@ async def reconcile_client_balances(db: AsyncSession) -> dict:
         # Self-healing refresh if discrepancies in mv exist.
         # Use a savepoint and non-CONCURRENT refresh because PostgreSQL forbids
         # REFRESH MATERIALIZED VIEW CONCURRENTLY inside an explicit transaction block.
-        if any(abs(d["calculated"] - d["materialized_view"]) > 0.01 for d in discrepancies):
+        if any(row[2] != row[4] for row in rows):
             try:
                 async with db.begin_nested():
                     await db.execute(text("REFRESH MATERIALIZED VIEW mv_client_balances"))

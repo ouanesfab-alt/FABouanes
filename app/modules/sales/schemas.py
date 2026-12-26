@@ -8,10 +8,11 @@ from typing import Any, List
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select, text
+from sqlmodel import text
 
 from app.core.exceptions import NotFoundError, ValidationError
 from app.core.models import Client, FinishedProduct, RawMaterial
+from app.core.uow import load_for_update
 from app.modules.catalog.schemas import parse_decimal
 from app.modules.catalog.stock_service import qty_to_kg
 
@@ -247,9 +248,7 @@ class SalesValidator:
         qty_kg = Decimal(str(qty_to_kg(qty, unit)))
 
         if item_kind in {"finished", "sale_finished"}:
-            stmt = select(FinishedProduct).where(FinishedProduct.id == item_id).with_for_update()
-            res = await session.execute(stmt)
-            item = res.scalar_one_or_none()
+            item = await load_for_update(session, FinishedProduct, item_id)
             if not item:
                 raise NotFoundError("Produit fini", item_id)
 
@@ -261,9 +260,7 @@ class SalesValidator:
             return item, qty_kg
 
         elif item_kind in {"raw", "sale_raw"}:
-            stmt = select(RawMaterial).where(RawMaterial.id == item_id).with_for_update()
-            res = await session.execute(stmt)
-            item = res.scalar_one_or_none()
+            item = await load_for_update(session, RawMaterial, item_id)
             if not item:
                 raise NotFoundError("Matière première", item_id)
 

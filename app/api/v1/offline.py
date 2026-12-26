@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import api_error, require_api_user
 from app.core.async_db import get_async_session
 from app.core.exceptions import ConflictError, ValidationError
-from app.core.idempotency import check_idempotency, save_idempotency
+from app.core.idempotency import MAX_IDEMPOTENCY_KEY_LENGTH, check_idempotency, save_idempotency
 from app.core.permissions import PERMISSION_OPERATIONS_WRITE, PERMISSION_SETTINGS_MANAGE
 from app.core.rate_limit import limiter
 from app.modules.production.schemas import ProductionBatchCreate
@@ -25,7 +25,7 @@ from app.modules.sales.schemas import SaleFormSchema
 from app.modules.sales.service import SalesService
 from app.modules.payments.service import create_payment_from_form
 
-from app.core.uow import unit_of_work
+from app.core.uow import execute_post_commit_hooks, unit_of_work
 
 logger = logging.getLogger("fabouanes.offline")
 router = APIRouter(prefix="/api/mobile/v1/offline", tags=["offline"])
@@ -100,7 +100,10 @@ async def sync_operation(request: Request, db: AsyncSession = Depends(get_async_
 
         if mutation_id:
             await save_idempotency(mutation_id, {"content": res_payload, "status_code": 200}, db=db, user_id=user_id)
-        return JSONResponse(res_payload)
+        response = JSONResponse(res_payload)
+        await db.commit()
+        await execute_post_commit_hooks()
+        return response
 
     except HTTPException:
         raise
@@ -145,14 +148,14 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                 or op.get("key")
             )
 
-            if not mutation_id or not str(mutation_id).strip():
+            if not isinstance(mutation_id, str) or not mutation_id.strip() or len(mutation_id) > MAX_IDEMPOTENCY_KEY_LENGTH:
                 results.append(
                     {
                         "mutation_id": mutation_id,
                         "idempotency_key": mutation_id,
                         "status": "conflict",
                         "status_code": 400,
-                        "response": {"error": "mutation_id requis en mode staging."},
+                        "response": {"error": "mutation_id invalide ou absent."},
                     }
                 )
                 continue
@@ -185,13 +188,28 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                     continue
 
                 async with db.begin_nested():
-                    await db.execute(
+                    queued = await db.execute(
                         text(
-                            f"INSERT INTO {table_name} (idempotency_key, payload, status) "
-                            "VALUES (:idempotency_key, :payload, 'pending') ON CONFLICT DO NOTHING"
+                            f"INSERT INTO {table_name} AS queued (user_id, idempotency_key, payload, status) "
+                            "VALUES (:user_id, :idempotency_key, :payload, 'pending') "
+                            "ON CONFLICT (user_id, idempotency_key) DO UPDATE SET "
+                            "status = CASE WHEN queued.status = 'failed' THEN 'pending' ELSE queued.status END, "
+                            "error_message = NULL, processed_at = NULL "
+                            "WHERE queued.status IN ('failed', 'pending', 'processing') "
+                            "AND queued.payload::jsonb = excluded.payload::jsonb RETURNING id"
                         ),
-                        {"idempotency_key": mutation_id, "payload": json.dumps(payload)},
+                        {"user_id": user_id, "idempotency_key": mutation_id, "payload": json.dumps(payload)},
                     )
+                if queued.scalar_one_or_none() is None:
+                    cached = await check_idempotency(mutation_id, user_id=user_id)
+                    results.append({
+                        "mutation_id": mutation_id,
+                        "idempotency_key": mutation_id,
+                        "status": "synced" if cached else "conflict",
+                        "status_code": 200 if cached else 409,
+                        "response": cached["content"] if cached else {"error": "Opération déjà enregistrée."},
+                    })
+                    continue
                 staged_any = True
                 results.append(
                     {
@@ -215,8 +233,8 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                 )
 
         if staged_any:
+            await enqueue_background_task("process_offline_staging_task", db=db)
             await db.commit()
-        await enqueue_background_task("process_offline_staging_task")
         return JSONResponse({"results": results})
 
     # Individual UoW execution path (per-mutation savepoint/uow isolation)
@@ -247,24 +265,21 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                 )
                 continue
 
-        # 2. Check idempotency
-        if mutation_id:
-            cached_res = await check_idempotency(mutation_id, user_id=user_id)
-            if cached_res is not None:
-                results.append(
-                    {
-                        "mutation_id": mutation_id,
-                        "idempotency_key": mutation_id,
-                        "status": "synced",
-                        "status_code": cached_res.get("status_code", 200),
-                        "response": cached_res.get("content", cached_res),
-                    }
-                )
-                continue
-
-        # 3. Process operation in dedicated Unit of Work
         try:
             async with unit_of_work() as op_db:
+                if mutation_id:
+                    cached_res = await check_idempotency(mutation_id, db=op_db, user_id=user_id)
+                    if cached_res is not None:
+                        results.append(
+                            {
+                                "mutation_id": mutation_id,
+                                "idempotency_key": mutation_id,
+                                "status": "synced",
+                                "status_code": cached_res.get("status_code", 200),
+                                "response": cached_res.get("content", cached_res),
+                            }
+                        )
+                        continue
                 if op_type == "create_sale":
                     validated = SaleFormSchema(**payload)
                     service = SalesService(op_db)

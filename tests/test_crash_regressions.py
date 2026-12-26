@@ -3,29 +3,24 @@ from __future__ import annotations
 import asyncio
 import os
 
-from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.async_db import async_database_url
 from app.core.database import db_manager
-from app.main import app
 
 
-def test_import_excel_route_not_shadowed_by_client_id():
-    """GET /contacts/clients/import-excel must not match /{client_id:int} (which returned 422)."""
-    with TestClient(app, raise_server_exceptions=False) as client:
-        resp = client.get("/contacts/clients/import-excel", follow_redirects=False)
-    assert resp.status_code != 422, f"Route shadowed by client_id: {resp.text}"
-    assert resp.status_code in (200, 303, 401, 403)
+def test_import_excel_route_not_shadowed_by_client_id(erp_client):
+    response = erp_client.get("/contacts/clients/import-excel")
+    assert response.status_code == 200
+    assert 'type="file"' in response.text
 
 
-def test_preview_client_invalid_index_returns_400_not_500():
-    """GET /contacts/clients/import/preview-client must handle non-integer index gracefully."""
-    with TestClient(app, raise_server_exceptions=False) as client:
-        resp = client.get("/contacts/clients/import/preview-client?token=abc&index=notanint", follow_redirects=False)
-    assert resp.status_code != 500
+def test_preview_client_invalid_index_returns_400_not_500(erp_client):
+    response = erp_client.get("/contacts/clients/import/preview-client?token=abc&index=notanint")
+    assert response.status_code == 400
+    assert "Paramètres invalides" in response.text
 
 
 def test_recalc_client_history_balances_accepts_bigint_triggers():

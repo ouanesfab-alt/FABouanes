@@ -319,103 +319,102 @@ def test_assistant_ollama_agent_and_429_retry():
     assert out is not None
 
 
-def test_authenticated_web_routes_for_coverage():
-    import base64
-    import json
-    import itsdangerous
-    from fastapi.testclient import TestClient
-    from app.core.config import settings
-    from app.main import app
+@pytest.mark.integration
+@pytest.mark.parametrize("url", [
+        "/dashboard",
+        "/contacts",
+        "/contacts?type=client",
+        "/contacts?type=supplier",
+        "/contacts/new",
+        "/contacts/clients/import-excel",
+        "/catalog",
+        "/catalog/new?kind=raw",
+        "/catalog/new?kind=finished",
+        "/operations",
+        "/operations/sales/new",
+        "/operations/purchases/new",
+        "/operations/payments/new",
+        "/production",
+        "/production/new",
+        "/expenses",
+        "/expenses/new",
+        "/reports",
+        "/reports?format=csv",
+        "/reports?format=xlsx",
+        "/reports/marge-brute/export",
+        "/accounting/scf",
+        "/accounting/balance/export",
+        "/accounting/scf/export-excel",
+        "/admin",
+        "/notes",
+        "/bons",
+        "/mobile-connect",
+        "/manual/chapter/1-1",
+        "/api/search?q=farine",
+        "/api/search?q=a",
+        "/api/sabrina/smart-summary",
+        "/api/kpi-period?period=week",
+        "/api/kpi-period?period=month",
+        "/api/kpi-date?date=" + date.today().isoformat(),
+        "/api/kpi-at-date?date=" + date.today().isoformat(),
+        "/api/kpi-history?metric=sales&days=7",
+        "/api/kpi-history?metric=cash&days=7",
+        "/api/kpi-history?metric=profit&days=7",
+        "/api/kpi-history?metric=receivables&days=7",
+        "/api/admin/users",
+        "/api/admin/backups",
+        "/api/admin/backups/list",
+        "/api/admin/audit",
+        "/api/admin/system",
+        "/api/v1/clients",
+        "/api/v1/clients?search=a",
+        "/api/v1/sales",
+        "/api/v1/purchases",
+        "/api/v1/payments",
+        "/api/v1/alerts",
+        "/api/v1/raw-materials",
+        "/api/v1/finished-products",
+        "/api/v1/dashboard/summary",
+])
+def test_authenticated_routes_return_expected_content(erp_client, url):
+    from io import BytesIO
+    from openpyxl import load_workbook
 
-    async def _get_admin_cookie():
-        eng = _eng()
+    response = erp_client.get(url)
+    redirects = {
+        "/operations/sales/new": "/operations/new?mode=vente",
+        "/operations/purchases/new": "/operations/new?mode=achat",
+        "/operations/payments/new": "/operations/new?mode=versement",
+    }
+    if url in redirects:
+        assert response.status_code == 303
+        assert response.headers["location"] == redirects[url]
+        response = erp_client.get(redirects[url])
+    assert response.status_code == 200, url
+    mime = response.headers["content-type"].split(";")[0]
+    if url.startswith("/api/"):
+        assert mime == "application/json"
+        data = response.json()
+        assert isinstance(data, (dict, list))
+        if url.startswith("/api/v1/"):
+            assert data["success"] is True
+            assert "data" in data
+    elif url in ("/reports?format=xlsx", "/accounting/scf/export-excel"):
+        assert mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        workbook = load_workbook(BytesIO(response.content), read_only=True)
         try:
-            async with AsyncSession(eng, expire_on_commit=False) as session:
-                row = (
-                    await session.execute(text("SELECT id, username, role, token_version FROM users WHERE username='admin'"))
-                ).first()
-                if not row:
-                    return None
-                signer = itsdangerous.TimestampSigner(settings.secret_key)
-                payload = base64.b64encode(
-                    json.dumps(
-                        {
-                            "user_id": row[0],
-                            "username": row[1],
-                            "role": row[2],
-                            "csrf_token": "tokcov",
-                            "token_version": row[3] or 1,
-                        }
-                    ).encode("utf-8")
-                )
-                return signer.sign(payload).decode("utf-8")
+            assert workbook.sheetnames
+            assert any(cell for row in workbook.active.iter_rows(values_only=True) for cell in row)
         finally:
-            await eng.dispose()
-
-    cookie = asyncio.run(_get_admin_cookie())
-    if not cookie:
-        pytest.skip("No admin user in test DB")
-
-    with TestClient(app, raise_server_exceptions=False, follow_redirects=False) as tc:
-        tc.cookies.set("fabouanes_session", cookie)
-        for url in (
-            "/dashboard",
-            "/contacts",
-            "/contacts?type=client",
-            "/contacts?type=supplier",
-            "/contacts/new",
-            "/contacts/clients/import-excel",
-            "/catalog",
-            "/catalog/new?kind=raw",
-            "/catalog/new?kind=finished",
-            "/operations",
-            "/operations/sales/new",
-            "/operations/purchases/new",
-            "/operations/payments/new",
-            "/production",
-            "/production/new",
-            "/expenses",
-            "/expenses/new",
-            "/reports",
-            "/reports?format=csv",
-            "/reports?format=xlsx",
-            "/reports/marge-brute/export",
-            "/accounting/scf",
-            "/accounting/balance/export",
-            "/accounting/scf/export-excel",
-            "/admin",
-            "/notes",
-            "/bon-space",
-            "/mobile-connect",
-            "/manual",
-            "/search?q=a",
-            "/api/search?q=a",
-            "/api/sabrina/smart-summary",
-            "/api/kpi-period?period=week",
-            "/api/kpi-period?period=month",
-            "/api/kpi-date?date=" + date.today().isoformat(),
-            "/api/kpi-at-date?date=" + date.today().isoformat(),
-            "/api/kpi-history?metric=sales&days=7",
-            "/api/kpi-history?metric=cash&days=7",
-            "/api/kpi-history?metric=profit&days=7",
-            "/api/kpi-history?metric=receivables&days=7",
-            "/api/admin/users",
-            "/api/admin/backups",
-            "/api/admin/backups/list",
-            "/api/admin/audit",
-            "/api/admin/system",
-            "/api/v1/clients",
-            "/api/v1/clients?search=a",
-            "/api/v1/sales",
-            "/api/v1/purchases",
-            "/api/v1/payments",
-            "/api/v1/alerts",
-            "/api/v1/catalog/raw",
-            "/api/v1/catalog/finished",
-            "/api/v1/dashboard/summary",
-        ):
-            r = tc.get(url)
-            assert r.status_code < 500, f"{url} returned {r.status_code}: {r.text[:160]}"
+            workbook.close()
+    elif url in ("/reports?format=csv", "/reports/marge-brute/export", "/accounting/balance/export"):
+        assert mime == "text/csv"
+        assert "attachment" in response.headers["content-disposition"]
+        assert response.content.decode("utf-8-sig").strip()
+    else:
+        assert mime == "text/html"
+        assert 'id="passwordInput"' not in response.text
+        assert "<main" in response.text or url == "/manual/chapter/1-1" and "1-1" in response.text
 
 
 def test_backup_jobs_and_assistant_sse_and_tool_loop():
@@ -609,6 +608,16 @@ def test_stock_service_document_totals_and_other_ops():
                     await session.commit()
                     await ss.recalc_purchase_document_totals(p_doc, db=session)
                     await ss.recalc_sale_document_totals(s_doc, db=session)
+                    purchase_total = await session.scalar(
+                        text("SELECT total FROM purchase_documents WHERE id=:id"), {"id": p_doc}
+                    )
+                    sale_totals = (await session.execute(
+                        text("SELECT total, amount_paid, balance_due FROM sale_documents WHERE id=:id"), {"id": s_doc}
+                    )).one()
+                    assert purchase_total == Decimal("60.00")
+                    assert tuple(sale_totals) == (Decimal("125.00"), Decimal("50.00"), Decimal("75.00"))
+                    stock = await session.scalar(text("SELECT stock_qty FROM raw_materials WHERE id=:id"), {"id": rm_id})
+                    assert stock == 100
                     # Empty docs get deleted cleanly by recalc helpers
                     await session.execute(text("DELETE FROM client_history WHERE client_id = :c"), {"c": cli_id})
                     await session.execute(text("DELETE FROM payments WHERE client_id = :c"), {"c": cli_id})
@@ -618,6 +627,8 @@ def test_stock_service_document_totals_and_other_ops():
                     await ss.recalc_purchase_document_totals(p_doc, db=session)
                     await ss.recalc_sale_document_totals(s_doc, db=session)
                     await session.commit()
+                    assert await session.scalar(text("SELECT id FROM sale_documents WHERE id=:id"), {"id": s_doc}) is None
+                    assert await session.scalar(text("SELECT id FROM purchase_documents WHERE id=:id"), {"id": p_doc}) is None
                 finally:
                     await session.execute(text("DELETE FROM client_history WHERE client_id = :c"), {"c": cli_id})
                     await session.execute(text("DELETE FROM payments WHERE client_id = :c"), {"c": cli_id})
@@ -625,7 +636,7 @@ def test_stock_service_document_totals_and_other_ops():
                     await session.execute(text("DELETE FROM purchases WHERE supplier_id = :s"), {"s": sup_id})
                     await session.execute(text("DELETE FROM sale_documents WHERE id = :d"), {"d": s_doc})
                     await session.execute(text("DELETE FROM purchase_documents WHERE id = :d"), {"d": p_doc})
-                    await session.execute(text("DELETE FROM stock_movements WHERE item_id = :r"), {"r": rm_id})
+                    await session.execute(text("DELETE FROM stock_movements WHERE item_kind='raw' AND item_id = :r"), {"r": rm_id})
                     await session.execute(text("DELETE FROM raw_materials WHERE id = :r"), {"r": rm_id})
                     await session.execute(text("DELETE FROM clients WHERE id = :c"), {"c": cli_id})
                     await session.execute(text("DELETE FROM suppliers WHERE id = :s"), {"s": sup_id})

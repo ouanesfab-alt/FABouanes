@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
 from app.utils.pagination import api_pagination
@@ -17,17 +19,25 @@ router = APIRouter(prefix="/api/v1", tags=["payments"])
 
 
 @router.get("/payments")
-async def api_get_payments(request: Request, db: AsyncSession = Depends(get_async_session)):
+async def api_get_payments(
+    request: Request,
+    db: AsyncSession = Depends(get_async_session),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    kind: Literal["versement", "avance"] | None = None,
+):
     await asyncio.to_thread(require_api_user, request, PERMISSION_OPERATIONS_READ)
+    if date_from and date_to and date_from > date_to:
+        api_error("invalid_period", "La date de début doit précéder ou égaler la date de fin.", 422)
     page, page_size = api_pagination(request.query_params)
     from app.modules.payments.repository import PaymentRepository
 
     repo = PaymentRepository(db)
     rows, total = await repo.list_payments_paginated(
         search=request.query_params.get("q"),
-        date_from=request.query_params.get("date_from"),
-        date_to=request.query_params.get("date_to"),
-        kind=request.query_params.get("kind"),
+        date_from=date_from,
+        date_to=date_to,
+        kind=kind,
         page=page,
         page_size=page_size,
     )

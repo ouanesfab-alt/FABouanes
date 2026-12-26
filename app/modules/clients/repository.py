@@ -10,6 +10,17 @@ from app.core.models import Client, ClientHistory, FinishedProduct, Payment, Raw
 from app.utils.pagination import MAX_PAGE_SIZE
 
 
+def client_history_order():
+    """Keep Excel rows in file order, then follow recalc_client_history_balances."""
+    imported = ClientHistory.source == "import_excel"
+    return (
+        case((imported, 0), else_=1),
+        case((imported, None), else_=ClientHistory.operation_date),
+        ClientHistory.ordre_import,
+        ClientHistory.id,
+    )
+
+
 class ClientRepository(AsyncRepository[Client]):
     """Asynchronous repository for the Client model."""
 
@@ -144,10 +155,38 @@ class ClientRepository(AsyncRepository[Client]):
 
         union_stmt = union_all(stmt_finished, stmt_raw, stmt_payments).subquery("events")
 
+        history_kind = case(
+            (ClientHistory.sale_id.is_not(None), "sale_finished"),
+            (ClientHistory.raw_sale_id.is_not(None), "sale_raw"),
+            else_="payment",
+        )
+        history_ref = func.coalesce(ClientHistory.sale_id, ClientHistory.raw_sale_id, ClientHistory.payment_id)
+        positions = (
+            select(
+                history_kind.label("kind"),
+                history_ref.label("ref"),
+                ClientHistory.ordre_import,
+                ClientHistory.id,
+            )
+            .where(ClientHistory.client_id == client_id, ClientHistory.source != "import_excel")
+            .distinct(history_kind, history_ref)
+            .order_by(history_kind, history_ref, ClientHistory.ordre_import, ClientHistory.id)
+            .subquery("positions")
+        )
+        event_kind = case((union_stmt.c.event_type == "advance", "payment"), else_=union_stmt.c.event_type)
+        event_order = (
+            union_stmt.c.event_date,
+            positions.c.ordre_import.asc().nulls_last(),
+            positions.c.id.asc().nulls_last(),
+            case((event_kind == "payment", 1), else_=0),
+            union_stmt.c.sort_sequence,
+            union_stmt.c.row_id,
+            union_stmt.c.event_type,
+        )
         stmt = select(
             union_stmt.c.row_id,
             union_stmt.c.document_id,
-            union_stmt.c.sort_sequence,
+            func.row_number().over(order_by=event_order).label("sort_sequence"),
             union_stmt.c.event_date,
             union_stmt.c.designation,
             union_stmt.c.item_name,
@@ -157,20 +196,19 @@ class ClientRepository(AsyncRepository[Client]):
             union_stmt.c.payment_amount,
             union_stmt.c.event_type,
             union_stmt.c.sale_type,
-        ).order_by(
-            union_stmt.c.event_date,
-            case((union_stmt.c.event_type.in_(["sale_finished", "sale_raw"]), 0), else_=1),
-            union_stmt.c.row_id,
-        )
+        ).outerjoin(
+            positions,
+            (positions.c.kind == event_kind) & (positions.c.ref == union_stmt.c.row_id),
+        ).order_by(*event_order)
         result = await self.session.execute(stmt)
         return [dict(row._mapping) for row in result.fetchall()]
 
     async def get_balance(self, client_id: int) -> float | None:
-        """Get client balance from materialized view."""
+        """Read the same live balance as the payments service."""
         stmt = (
-            select(literal_column("balance"))
-            .select_from(text("mv_client_balances"))
-            .where(literal_column("client_id") == client_id)
+            select(literal_column("current_debt").label("balance"))
+            .select_from(text("clients_with_stats"))
+            .where(literal_column("id") == client_id)
         )
         result = await self.session.execute(stmt)
         row = result.first()
@@ -193,7 +231,7 @@ class ClientRepository(AsyncRepository[Client]):
         stmt = (
             select(*ClientHistory.__table__.columns)
             .where(ClientHistory.client_id == client_id)
-            .order_by(ClientHistory.operation_date.asc(), ClientHistory.id.asc())
+            .order_by(*client_history_order())
             .offset(offset)
             .limit(page_size)
         )

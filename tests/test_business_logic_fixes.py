@@ -93,7 +93,9 @@ def test_payment_create_rejects_invalid_sale_link_prefix():
     mock_session = AsyncMock()
     client_res = MagicMock()
     client_res.first.return_value = MagicMock()
-    mock_session.execute.return_value = client_res
+    no_duplicate = MagicMock()
+    no_duplicate.first.return_value = None
+    mock_session.execute.side_effect = [client_res, no_duplicate]
     svc = PaymentsService(mock_session)
     with pytest.raises(ValidationError, match="Type de créance invalide"):
         asyncio.run(svc.create_payment_record(1, Decimal("100"), date.today(), "test", sale_link="other:5"))
@@ -103,7 +105,9 @@ def test_payment_create_rejects_non_integer_sale_link_id():
     mock_session = AsyncMock()
     client_res = MagicMock()
     client_res.first.return_value = MagicMock()
-    mock_session.execute.return_value = client_res
+    no_duplicate = MagicMock()
+    no_duplicate.first.return_value = None
+    mock_session.execute.side_effect = [client_res, no_duplicate]
     svc = PaymentsService(mock_session)
     with pytest.raises(ValidationError, match="Identifiant de créance invalide"):
         asyncio.run(svc.create_payment_record(1, Decimal("100"), date.today(), "test", sale_link="finished:abc"))

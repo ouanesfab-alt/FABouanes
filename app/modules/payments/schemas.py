@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 import re
-from typing import Any, Union
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -35,68 +35,39 @@ class PaymentUpdate(BaseModel):
 
 
 class PaymentCreateSchema(BaseModel):
-    client_id: Union[int, str] = Field(..., description="ID du client")
-    amount: Union[Decimal, str] = Field(..., description="Montant du paiement")
-    payment_date: str | None = Field(default=None, description="Date du versement (YYYY-MM-DD)")
-    payment_type: str | None = Field(default="versement", description="Type de paiement")
-    sale_link: str | None = Field(default="", description="Lien de la vente liée (kind:id)")
-    notes: str | None = Field(default="", description="Notes additionnelles")
-
-    @field_validator("client_id", mode="before")
-    @classmethod
-    def clean_client_id(cls, value: object) -> int:
-        if value is None or value == "":
-            raise ValueError("Choisis un client.")
-        try:
-            return int(str(value).strip())
-        except ValueError as exc:
-            raise ValueError("ID de client invalide.") from exc
-
-    @field_validator("amount", mode="before")
-    @classmethod
-    def clean_amount(cls, value: object) -> Decimal:
-        if value is None or value == "":
-            raise ValueError("Le montant est requis.")
-        if isinstance(value, (int, float, Decimal)):
-            return Decimal(str(value))
-        cleaned = str(value).replace(" ", "").replace("\xa0", "").replace(",", ".")
-        try:
-            return Decimal(cleaned)
-        except Exception as exc:
-            raise ValueError("Montant invalide.") from exc
-
-
-class PaymentFormSchema(BaseModel):
-    client_id: int
-    sale_link: str | None = Field(default="")
-    amount: Decimal
+    client_id: int = Field(gt=0, description="ID du client")
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2, description="Montant du paiement")
     payment_date: date = Field(default_factory=date.today)
-    payment_type: str = Field(default="versement")
-    notes: str | None = Field(default="")
+    payment_type: Literal["versement", "avance"] = "versement"
+    sale_link: str | None = ""
+    notes: str | None = Field(default="", max_length=2000)
 
     @field_validator("amount", mode="before")
     @classmethod
-    def parse_amount(cls, val: Any) -> Decimal:
-        return parse_decimal(val)
+    def parse_amount(cls, value: Any) -> Decimal:
+        return parse_decimal(value)
 
     @field_validator("payment_date", mode="before")
     @classmethod
-    def parse_payment_date(cls, val: Any) -> date:
-        if isinstance(val, date):
-            return val
-        if isinstance(val, str) and val.strip():
-            try:
-                return date.fromisoformat(val.strip())
-            except ValueError:
-                pass
-        return date.today()
+    def parse_payment_date(cls, value: Any) -> date:
+        if value is None or value == "":
+            return date.today()
+        if isinstance(value, date):
+            return value
+        try:
+            return date.fromisoformat(str(value).strip())
+        except ValueError as exc:
+            raise ValueError("Date de versement invalide.") from exc
 
     @field_validator("payment_date")
     @classmethod
-    def validate_date(cls, val: date) -> date:
-        if val > date.today():
+    def validate_date(cls, value: date) -> date:
+        if value > date.today():
             raise ValueError("La date de versement ne peut pas être dans le futur.")
-        return val
+        return value
+
+
+class PaymentFormSchema(PaymentCreateSchema):
 
     @model_validator(mode="before")
     @classmethod

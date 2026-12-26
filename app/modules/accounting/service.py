@@ -34,6 +34,7 @@ from app.core.models import (
     RawMaterial,
     RawSale,
     Sale,
+    StockMovement,
     Supplier,
     SupplierPayment,
 )
@@ -453,46 +454,37 @@ async def reconcile_supplier_balances(db: AsyncSession | None = None) -> dict:
     try:
         async with unit_of_work(db) as session:
             async with session.begin_nested():
+                purchases = (
+                    select(Purchase.supplier_id, func.sum(Purchase.total).label("total"))
+                    .group_by(Purchase.supplier_id).subquery()
+                )
+                payments = (
+                    select(SupplierPayment.supplier_id, func.sum(SupplierPayment.amount).label("total"))
+                    .group_by(SupplierPayment.supplier_id).subquery()
+                )
+                purchased = func.coalesce(purchases.c.total, 0)
+                paid = func.coalesce(payments.c.total, 0)
                 stmt = (
-                    select(
-                        Supplier.id,
-                        Supplier.name,
-                        func.coalesce(func.sum(Purchase.total), 0).label("total_purchased"),
-                    )
-                    .outerjoin(Purchase, Purchase.supplier_id == Supplier.id)
-                    .group_by(Supplier.id, Supplier.name)
+                    select(Supplier.id, Supplier.name, purchased, paid)
+                    .select_from(Supplier)
+                    .join(payments, payments.c.supplier_id == Supplier.id)
+                    .outerjoin(purchases, purchases.c.supplier_id == Supplier.id)
+                    .where(paid > purchased)
+                    .order_by(Supplier.id)
                 )
-                purchases_res = await session.execute(stmt)
-                purchases_map = {row[0]: (row[1], Decimal(str(row[2]))) for row in purchases_res.all()}
+                rows = (await session.execute(stmt)).all()
 
-                sp_stmt = (
-                    select(
-                        SupplierPayment.supplier_id,
-                        func.coalesce(func.sum(SupplierPayment.amount), 0).label("total_paid"),
-                    )
-                    .group_by(SupplierPayment.supplier_id)
-                )
-                sp_res = await session.execute(sp_stmt)
-                payments_map = {row[0]: Decimal(str(row[1])) for row in sp_res.all()}
-
-            discrepancies = []
-            all_supplier_ids = set(purchases_map.keys()) | set(payments_map.keys())
-            for s_id in sorted(all_supplier_ids):
-                name, purchased = purchases_map.get(s_id, ("Fournisseur Inconnu", Decimal("0.00")))
-                paid = payments_map.get(s_id, Decimal("0.00"))
-                balance = purchased - paid
-                # Surplus anormal de versement (dette négative au-delà d'un centime)
-                if balance < Decimal("-0.01"):
-                    discrepancies.append(
-                        {
-                            "supplier_id": s_id,
-                            "name": name,
-                            "total_purchased": float(purchased),
-                            "total_paid": float(paid),
-                            "balance_due": float(balance),
-                            "anomaly": "Surplus de paiement fournisseur supérieur aux achats enregistrés",
-                        }
-                    )
+            discrepancies = [
+                {
+                    "supplier_id": supplier_id,
+                    "name": name,
+                    "total_purchased": float(total),
+                    "total_paid": float(amount),
+                    "balance_due": float(total - amount),
+                    "anomaly": "Surplus de paiement fournisseur supérieur aux achats enregistrés",
+                }
+                for supplier_id, name, total, amount in rows
+            ]
 
             return {
                 "ok": len(discrepancies) == 0,
@@ -511,13 +503,22 @@ async def reconcile_supplier_balances(db: AsyncSession | None = None) -> dict:
         }
 
 
-def _stock_discrepancies(model):
-    return select(model).where(
+def _stock_discrepancies(model, kind):
+    latest = (
+        select(StockMovement.item_id, func.max(StockMovement.id).label("movement_id"))
+        .where(StockMovement.item_kind == kind)
+        .group_by(StockMovement.item_id)
+        .subquery()
+    )
+    return select(model, StockMovement.stock_after).outerjoin(
+        latest, latest.c.item_id == model.id
+    ).outerjoin(StockMovement, StockMovement.id == latest.c.movement_id).where(
         or_(
             model.stock_qty < 0,
             and_(model.stock_qty > 0, model.avg_cost <= 0),
             model.stock_qty.is_(None),
-            model.avg_cost.is_(None),
+            and_(model.stock_qty > 0, model.avg_cost.is_(None)),
+            StockMovement.stock_after != model.stock_qty,
         )
     )
 
@@ -533,14 +534,14 @@ async def reconcile_stock_balance(db: AsyncSession | None = None) -> dict:
 
             async with session.begin_nested():
                 # 1. Produits finis
-                fp_res = await session.execute(_stock_discrepancies(FinishedProduct))
-                finished_products = fp_res.scalars().all()
+                fp_res = await session.execute(_stock_discrepancies(FinishedProduct, "finished"))
+                finished_products = fp_res.all()
                 # 2. Matières premières
-                rm_res = await session.execute(_stock_discrepancies(RawMaterial))
-                raw_materials = rm_res.scalars().all()
+                rm_res = await session.execute(_stock_discrepancies(RawMaterial, "raw"))
+                raw_materials = rm_res.all()
 
             for kind, products in (("finished", finished_products), ("raw", raw_materials)):
-                for product in products:
+                for product, last_stock in products:
                     quantity = product.stock_qty
                     cost = product.avg_cost
                     if quantity is None:
@@ -549,10 +550,13 @@ async def reconcile_stock_balance(db: AsyncSession | None = None) -> dict:
                         anomaly = "Stock négatif interdit"
                     elif quantity > 0 and (cost is None or cost <= 0):
                         anomaly = "Coût Moyen Pondéré (PMP) manquant sur du stock physique"
+                    elif last_stock is not None and last_stock != quantity:
+                        anomaly = "Stock différent du dernier mouvement enregistré"
                     else:
                         continue
                     discrepancies.append({
                         "item_kind": kind,
+                        "last_stock_after": float(last_stock) if last_stock is not None else None,
                         "item_id": product.id,
                         "name": product.name,
                         "stock_qty": float(quantity) if quantity is not None else None,
@@ -592,7 +596,7 @@ async def reconcile_scf_balance(db: AsyncSession | None = None) -> dict:
                 (Decimal(str(acc.get("solde_crediteur") or 0)) for acc in balance), Decimal("0.00")
             )
             diff_dec = abs(total_debiteur_dec - total_crediteur_dec).quantize(Decimal("0.01"))
-            is_ok = diff_dec <= Decimal("0.05")
+            is_ok = diff_dec == 0
             total_debiteur = float(total_debiteur_dec)
             total_crediteur = float(total_crediteur_dec)
             diff = float(diff_dec)

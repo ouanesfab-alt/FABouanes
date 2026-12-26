@@ -24,7 +24,7 @@ from app.core.models import (
 from app.infra.perf_cache import async_cached_result
 from app.core.request_state import get_state_value
 from app.infra.storage import mark_backup_needed
-from app.core.uow import unit_of_work
+from app.core.uow import load_for_update, unit_of_work
 from app.modules.production.repository import (
     ProductionBatchItemRepository,
     ProductionBatchRepository,
@@ -146,8 +146,7 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
     if output_qty <= Decimal("0"):
         raise ValueError("La quantite produite doit etre superieure a zero.")
 
-    product_res = await db.execute(select(FinishedProduct).where(FinishedProduct.id == finished_id).with_for_update())
-    product_obj = product_res.scalar_one_or_none()
+    product_obj = await load_for_update(db, FinishedProduct, finished_id)
     if not product_obj:
         raise ValueError("Produit final introuvable.")
     product = product_obj.model_dump()
@@ -173,6 +172,7 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
         ids_to_query = sorted({x[0] for x in valid_inputs})
         materials_res = await db.execute(
             select(RawMaterial).where(RawMaterial.id.in_(ids_to_query)).order_by(RawMaterial.id).with_for_update()
+            .execution_options(populate_existing=True)
         )
         materials_rows = [m.model_dump() for m in materials_res.scalars().all()]
         materials_map = {m["id"]: m for m in materials_rows}

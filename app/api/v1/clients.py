@@ -42,6 +42,7 @@ from app.modules.catalog.schemas import (
 )
 from app.modules.catalog.service import CatalogService
 from app.modules.clients.schemas import ClientCreateSchema, ClientUpdateSchema
+from app.modules.clients.repository import client_history_order
 from app.modules.clients.service import ClientService
 
 router = APIRouter(prefix="/api/v1", tags=["contacts"])
@@ -217,12 +218,7 @@ async def _fetch_client_history(client_id: int, page: int, page_size: int, db: A
     stmt = (
         select(ClientHistory)
         .where(ClientHistory.client_id == client_id)
-        .order_by(
-            case((ClientHistory.source == "import_excel", 0), else_=1),
-            case((ClientHistory.source == "import_excel", ClientHistory.ordre_import), else_=None),
-            case((ClientHistory.source == "app", ClientHistory.operation_date), else_=None),
-            case((ClientHistory.source == "app", ClientHistory.id), else_=None),
-        )
+        .order_by(*client_history_order())
         .offset(offset)
         .limit(page_size)
     )

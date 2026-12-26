@@ -361,14 +361,6 @@ class ClientService:
                     item["designation"] = f"{item['item_name']}{suffix} - {qty} {unit}".strip()
                 timeline.append(item)
 
-            timeline.sort(
-                key=lambda item: (
-                    item["event_date"],
-                    0 if item["event_type"] in ("opening", "sale_finished", "sale_raw") else 1,
-                    int(item.get("sort_sequence") or 0),
-                )
-            )
-
             running_dec = Decimal("0")
             for item in timeline:
                 running_dec += Decimal(str(item.get("purchase_amount", 0) or 0))
@@ -413,6 +405,7 @@ class ClientService:
                 "opening_credit": float(opening_dec),
                 "total_sales": float(total_sales_dec),
                 "credit_sales_total": float(opening_dec + total_credit_sales_dec),
+                "credit_sales_excluding_opening": float(total_credit_sales_dec),
                 "total_paid": float(total_paid_dec),
                 "total_advance": float(total_advance_dec),
                 "current_balance": float(running_dec),

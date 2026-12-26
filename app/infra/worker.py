@@ -138,8 +138,6 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
                 if res:
                     event, _sender_id = res
 
-                    # 1. Run local default handlers off the event loop and capture post-commit hooks
-                    #    so async hooks execute on the active event loop after commit.
                     def _run_handlers(ev=event, hooks=local_hooks) -> None:
                         token = _post_commit_hooks.set(hooks)
                         try:
@@ -148,34 +146,26 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
                             _post_commit_hooks.reset(token)
 
                     try:
-                        await asyncio.to_thread(_run_handlers)
-                    except Exception as e:
+                        async with session.begin_nested():
+                            await session.execute(
+                                sa_text(
+                                    "INSERT INTO pubsub_events (channel, payload, sender_worker_id) "
+                                    "VALUES (:channel, :payload, :sender_worker_id)"
+                                ),
+                                {
+                                    "channel": "fabouanes:events",
+                                    "payload": payload_str,
+                                    "sender_worker_id": "outbox_dispatcher",
+                                },
+                            )
+                            await asyncio.to_thread(_run_handlers)
+                    except Exception as exc:
                         success = False
-                        error_msg = str(e)
+                        error_msg = type(exc).__name__
                         local_hooks.clear()
                         logger.error(
-                            "Failed to run local handlers for outbox event", event_id=event_id, error=error_msg
+                            "Failed to dispatch outbox event", event_id=event_id, error=error_msg
                         )
-
-                    # 2. Publish to DB Pub/Sub for other worker nodes (savepoint-isolated)
-                    if success:
-                        try:
-                            async with session.begin_nested():
-                                await session.execute(
-                                    sa_text(
-                                        "INSERT INTO pubsub_events (channel, payload, sender_worker_id) "
-                                        "VALUES (:channel, :payload, :sender_worker_id)"
-                                    ),
-                                    {
-                                        "channel": "fabouanes:events",
-                                        "payload": payload_str,
-                                        "sender_worker_id": "outbox_dispatcher",
-                                    },
-                                )
-                        except Exception as e:
-                            logger.warning(
-                                "Failed to publish outbox event to DB Pub/Sub", event_id=event_id, error=str(e)
-                            )
                 else:
                     success = False
                     error_msg = "Deserialization failed"
@@ -183,7 +173,7 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
 
                 if success:
                     await session.execute(
-                        sa_text("UPDATE outbox_events SET processed_at = CURRENT_TIMESTAMP WHERE id = :id"),
+                        sa_text("UPDATE outbox_events SET processed_at = CURRENT_TIMESTAMP, last_error = NULL WHERE id = :id"),
                         {"id": event_id},
                     )
                     pending_hooks.extend(local_hooks)
@@ -216,6 +206,7 @@ async def dispatch_outbox_events_task(ctx: dict[str, Any]) -> int:
             await execute_post_commit_hooks(pending_hooks)
     except Exception as exc:
         logger.error("Error in dispatch_outbox_events_task", error=str(exc))
+        raise
 
     return events_processed
 
@@ -261,6 +252,7 @@ async def replay_dead_letter_events_task(ctx: dict[str, Any]) -> int:
             await session.commit()
     except Exception as exc:
         logger.error("Error in replay_dead_letter_events_task", error=str(exc))
+        raise
 
     return events_replayed
 
@@ -394,149 +386,73 @@ async def process_offline_staging_task(ctx: dict[str, Any]) -> int:
 
     from sqlalchemy import text as sa_text
 
-    from app.core.async_db import execute_sql_async, get_async_sessionmaker
+    from app.core.async_db import execute_sql_async
     from app.core.idempotency import check_idempotency, save_idempotency
+    from app.core.uow import unit_of_work
+    from app.modules.payments.schemas import PaymentFormSchema
+    from app.modules.payments.service import PaymentsService
     from app.modules.sales.schemas import SaleFormSchema
     from app.modules.sales.service import SalesService
 
-    async_sessionmaker = get_async_sessionmaker()
-    async with async_sessionmaker() as claim_session:
-        res = await claim_session.execute(
-            sa_text(
-                """
-                UPDATE offline_sales_staging
-                SET status = 'processing', locked_at = CURRENT_TIMESTAMP
-                WHERE id IN (
-                    SELECT id FROM offline_sales_staging
-                    WHERE status = 'pending'
-                       OR (status = 'processing' AND processed_at IS NULL AND (locked_at IS NULL OR locked_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes'))
-                    ORDER BY id ASC
-                    LIMIT 50
-                    FOR UPDATE SKIP LOCKED
-                )
-                RETURNING id, idempotency_key, payload
-                """
-            )
-        )
-        pending_sales = [dict(r) for r in res.mappings().all()]
-        await claim_session.commit()
     processed_count = 0
-
-    if pending_sales:
-        async with async_sessionmaker() as session:
-            sales_service = SalesService(session)
-            for r in pending_sales:
-                staging_id = r["id"]
-                idempotency_key = r["idempotency_key"]
-                payload_str = r["payload"]
-
-                if idempotency_key:
-                    cached_res = await check_idempotency(idempotency_key, db=session)
-                    if cached_res is not None:
-                        await session.execute(
-                            sa_text(
-                                "UPDATE offline_sales_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id"
-                            ),
-                            {"id": staging_id},
-                        )
-                        await session.commit()
-                        continue
-
-                try:
-                    payload = json.loads(payload_str)
-                    validated = SaleFormSchema(**payload)
-                    await sales_service.create_sale_from_form(validated)
-
-                    if idempotency_key:
-                        await save_idempotency(
-                            idempotency_key,
-                            {"content": {"ok": True}, "status_code": 200},
-                            db=session,
-                        )
-
-                    await session.execute(
-                        sa_text(
-                            "UPDATE offline_sales_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id"
-                        ),
-                        {"id": staging_id},
-                    )
-                    await session.commit()
-                    processed_count += 1
-                except Exception as exc:
-                    await session.rollback()
-                    await execute_sql_async(
-                        "UPDATE offline_sales_staging SET status = 'failed', error_message = :err, processed_at = CURRENT_TIMESTAMP WHERE id = :id",
-                        {"err": str(exc), "id": staging_id},
-                    )
-
-    async with async_sessionmaker() as claim_session:
-        res = await claim_session.execute(
-            sa_text(
-                """
-                UPDATE offline_payments_staging
+    for table in ("offline_sales_staging", "offline_payments_staging"):
+        async with unit_of_work() as claim:
+            claimed = await claim.execute(sa_text(f"""
+                UPDATE {table}
                 SET status = 'processing', locked_at = CURRENT_TIMESTAMP
                 WHERE id IN (
-                    SELECT id FROM offline_payments_staging
+                    SELECT id FROM {table}
                     WHERE status = 'pending'
-                       OR (status = 'processing' AND processed_at IS NULL AND (locked_at IS NULL OR locked_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes'))
-                    ORDER BY id ASC
-                    LIMIT 50
-                    FOR UPDATE SKIP LOCKED
+                       OR (status = 'processing' AND processed_at IS NULL
+                           AND (locked_at IS NULL OR locked_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes'))
+                    ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED
                 )
-                RETURNING id, idempotency_key, payload
-                """
-            )
-        )
-        pending_payments = [dict(r) for r in res.mappings().all()]
-        await claim_session.commit()
-    if pending_payments:
-        async with async_sessionmaker() as session:
-            from app.modules.payments.service import PaymentsService
-            payments_service = PaymentsService(session)
-            for r in pending_payments:
-                staging_id = r["id"]
-                idempotency_key = r["idempotency_key"]
-                payload_str = r["payload"]
+                RETURNING id, locked_at
+            """))
+            pending = claimed.mappings().all()
 
-                if idempotency_key:
-                    cached_res = await check_idempotency(idempotency_key, db=session)
-                    if cached_res is not None:
-                        await session.execute(
-                            sa_text(
-                                "UPDATE offline_payments_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id"
-                            ),
-                            {"id": staging_id},
-                        )
-                        await session.commit()
+        for entry in sorted(pending, key=lambda row: row["id"]):
+            claim_key = {"id": entry["id"], "locked": entry["locked_at"]}
+            condition = "id = :id AND status = 'processing' AND locked_at = :locked"
+            try:
+                async with unit_of_work() as session:
+                    result = await session.execute(sa_text(
+                        f"SELECT user_id, idempotency_key, payload FROM {table} WHERE {condition} FOR UPDATE"
+                    ), claim_key)
+                    item = result.mappings().one_or_none()
+                    if item is None:
                         continue
-
-                try:
-                    payload = json.loads(payload_str)
-                    from app.modules.payments.schemas import PaymentFormSchema
-                    validated_payment = PaymentFormSchema.model_validate(payload)
-                    await payments_service.create_payment_from_form(validated_payment)
-
-                    if idempotency_key:
-                        await save_idempotency(
-                            idempotency_key,
-                            {"content": {"ok": True}, "status_code": 200},
-                            db=session,
-                        )
-
-                    await session.execute(
-                        sa_text(
-                            "UPDATE offline_payments_staging SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = :id"
-                        ),
-                        {"id": staging_id},
-                    )
-                    await session.commit()
+                    key = item["idempotency_key"]
+                    owner = item["user_id"]
+                    cached = await check_idempotency(key, db=session, user_id=owner)
+                    if cached is None:
+                        payload = json.loads(item["payload"])
+                        receipt = {"ok": True, "mutation_id": key}
+                        if table == "offline_sales_staging":
+                            sale = await SalesService(session).create_sale_from_form(SaleFormSchema(**payload))
+                            receipt["mode"] = sale.get("mode")
+                        else:
+                            payment_id, payment_type = await PaymentsService(session).create_payment_from_form(
+                                PaymentFormSchema.model_validate(payload), commit=False
+                            )
+                            receipt.update(id=payment_id, payment_type=payment_type)
+                        if key and not await save_idempotency(
+                            key, {"content": receipt, "status_code": 200}, db=session, user_id=owner
+                        ):
+                            raise RuntimeError("Réception déjà enregistrée")
+                    await session.execute(sa_text(
+                        f"UPDATE {table} SET status = 'processed', processed_at = CURRENT_TIMESTAMP, "
+                        f"error_message = NULL WHERE {condition}"
+                    ), claim_key)
+                if cached is None:
                     processed_count += 1
-                except Exception as exc:
-                    await session.rollback()
-                    await execute_sql_async(
-                        "UPDATE offline_payments_staging SET status = 'failed', error_message = :err, processed_at = CURRENT_TIMESTAMP WHERE id = :id",
-                        {"err": str(exc), "id": staging_id},
-                    )
+            except Exception as exc:
+                logger.exception("Offline staging operation failed", table=table, staging_id=entry["id"])
+                await execute_sql_async(
+                    f"UPDATE {table} SET status = 'failed', error_message = :err, "
+                    f"processed_at = CURRENT_TIMESTAMP WHERE {condition}",
+                    {**claim_key, "err": type(exc).__name__},
+                )
 
     await update_task_progress(
         job_id, 100, f"Synchronisation hors-ligne terminée. {processed_count} opérations synchronisées."
@@ -555,7 +471,7 @@ TASK_MAPPING: dict[str, Callable[..., Any]] = {
 }
 
 
-async def enqueue_background_task(task_name: str, *args: Any, **kwargs: Any) -> str:
+async def enqueue_background_task(task_name: str, *args: Any, db=None, **kwargs: Any) -> str:
     """Inserts a task into the database background_jobs table to be executed by a worker."""
     if task_name not in TASK_MAPPING:
         logger.error("Requested background task name not found in mapping", task=task_name)
@@ -563,11 +479,11 @@ async def enqueue_background_task(task_name: str, *args: Any, **kwargs: Any) -> 
 
     from sqlalchemy import text as sa_text
 
-    from app.core.async_db import execute_sql_async, get_async_sessionmaker
+    from app.core.uow import unit_of_work
 
     payload = json.dumps({"args": args, "kwargs": kwargs})
 
-    async with get_async_sessionmaker()() as session:
+    async with unit_of_work(db) as session:
         res = await session.execute(
             sa_text(
                 """
@@ -578,16 +494,8 @@ async def enqueue_background_task(task_name: str, *args: Any, **kwargs: Any) -> 
             ),
             {"task_name": task_name, "payload": payload},
         )
-        row = res.mappings().first()
-        await session.commit()
-    job_id = str(row["id"]) if row else f"job-{os.urandom(4).hex()}"
-    logger.info("Enqueued background task to database", task=task_name, job_id=job_id)
-
-    try:
-        await execute_sql_async("NOTIFY background_jobs_channel")
-    except Exception:
-        logger.debug("NOTIFY background_jobs_channel failed (non-critical)")
-
+        job_id = str(res.scalar_one())
+        await session.execute(sa_text("NOTIFY background_jobs_channel"))
     return job_id
 
 
@@ -607,19 +515,20 @@ async def execute_job(job_id: int, task_name: str, payload_str: str) -> None:
         )
         return
 
-    try:
-        payload = json.loads(payload_str)
-    except Exception:
-        payload = {}
-
-    args = payload.get("args") or []
-    kwargs = payload.get("kwargs") or {}
     ctx = {"job_id": str(job_id)}
 
     logger.info("Executing background job", job_id=job_id, task=task_name)
 
     try:
         import inspect
+
+        payload = json.loads(payload_str)
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid job payload")
+        args = payload.get("args", [])
+        kwargs = payload.get("kwargs", {})
+        if not isinstance(args, list) or not isinstance(kwargs, dict):
+            raise ValueError("Invalid job arguments")
 
         if inspect.iscoroutinefunction(func):
             await func(ctx, *args, **kwargs)
