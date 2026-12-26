@@ -47,10 +47,20 @@ class PurchaseLineSchema(BaseModel):
 
 
 class PurchaseFormSchema(BaseModel):
-    supplier_id: int | None = Field(default=None)
+    supplier_id: int | None = Field(default=None, gt=0, le=9223372036854775807)
     purchase_date: date = Field(default_factory=date.today)
     notes: str | None = Field(default="")
     lines: List[PurchaseLineSchema] = Field(default_factory=list)
+
+    @field_validator("supplier_id", mode="before")
+    @classmethod
+    def parse_supplier_id(cls, value: Any) -> int | None:
+        if value is None or value == "":
+            return None
+        identifier = str(value).strip()
+        if not identifier.isascii() or not identifier.isdecimal() or len(identifier) > 19:
+            raise ValueError("Identifiant de fournisseur invalide.")
+        return int(identifier)
 
     @model_validator(mode="before")
     @classmethod
@@ -73,15 +83,6 @@ class PurchaseFormSchema(BaseModel):
                     data = new_data
                 else:
                     data = dict(data)
-
-            s_id = data.get("supplier_id")
-            if s_id == "" or s_id is None:
-                data["supplier_id"] = None
-            else:
-                try:
-                    data["supplier_id"] = int(s_id)
-                except ValueError:
-                    data["supplier_id"] = None
 
             p_date = data.get("purchase_date")
             if not p_date:

@@ -9,11 +9,68 @@ from starlette.datastructures import FormData
 
 from app.core.async_db import get_async_sessionmaker
 from app.core.models import FinishedProduct, ProductionBatch, RawMaterial, StockMovement
-from app.core.uow import _post_commit_hooks
+from app.core.uow import _post_commit_hooks, unit_of_work
 from app.modules.accounting.service import AccountingService
 from app.modules.catalog import repository, stock_service
 from app.modules.production import service, web
 from app.modules.production.schemas import ProductionCreateSchema
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_production_cancel_restores_cost_before_rounding():
+    async with get_async_sessionmaker()() as session:
+        material = RawMaterial(name=uuid4().hex, stock_qty=1100, avg_cost=10)
+        product = FinishedProduct(name=uuid4().hex, stock_qty=1, avg_cost=Decimal("1.2345"))
+        session.add_all([material, product])
+        await session.flush()
+        with (
+            patch.object(service, "log_activity"),
+            patch.object(service, "audit_event"),
+            patch.object(service, "mark_backup_needed"),
+            patch.object(stock_service, "emit"),
+        ):
+            result = await service.create_production_from_form({
+                "finished_product_id": product.id, "output_quantity": "1000",
+                "raw_material_id[]": [material.id], "quantity[]": ["1050"],
+            }, db=session)
+            assert result["waste_quantity"] == 50
+            assert result["yield_rate"] == Decimal("95.24")
+            await session.refresh(product)
+            assert product.stock_qty == 1001
+            assert product.avg_cost == round(Decimal("10501.2345") / 1001, 4)
+            assert await service.delete_production_by_id(result["batch_id"], db=session)
+            assert not await service.delete_production_by_id(result["batch_id"], db=session)
+        await session.refresh(product)
+        await session.refresh(material)
+        assert (material.stock_qty, material.avg_cost) == (1100, 10)
+        assert (product.stock_qty, product.avg_cost) == (1, Decimal("1.2345"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_interrupted_production_never_publishes_changes(monkeypatch):
+    publications = []
+    for channel in ("log_activity", "audit_event", "mark_backup_needed"):
+        monkeypatch.setattr(service, channel, lambda *args, name=channel, **kwargs: publications.append(name))
+    monkeypatch.setattr(stock_service, "emit", lambda event: publications.append("emit"))
+    with pytest.raises(RuntimeError, match="interruption"):
+        async with unit_of_work() as session:
+            material = RawMaterial(name=uuid4().hex, stock_qty=10, avg_cost=10)
+            product = FinishedProduct(name=uuid4().hex)
+            session.add_all([material, product])
+            await session.flush()
+            result = await service.create_production_from_form({
+                "finished_product_id": product.id, "output_quantity": "2",
+                "raw_material_id[]": [material.id], "quantity[]": ["3"],
+            }, db=session)
+            assert await service.delete_production_by_id(result["batch_id"], db=session)
+            raise RuntimeError("interruption")
+    async with get_async_sessionmaker()() as observer:
+        assert not await observer.scalar(select(StockMovement.id).where(
+            StockMovement.reference_type == "production", StockMovement.reference_id == result["batch_id"]
+        ))
+    assert publications == []
 
 
 @pytest.mark.asyncio

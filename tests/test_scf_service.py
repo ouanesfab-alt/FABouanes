@@ -257,6 +257,44 @@ async def test_export_balance_web():
         assert "balance_generale_scf_" in res.headers["Content-Disposition"]
 
 
+@pytest.mark.parametrize("debit,credit", [("10.004", "10.00"), ("10.00", "10.001")])
+def test_journal_never_masks_subcent_imbalance(debit, credit):
+    from app.core.exceptions import ValidationError
+
+    with pytest.raises(ValidationError, match="décimales"):
+        SCFService.validate_journal_entry([
+            {"compte": "530", "debit": debit},
+            {"compte": "411", "credit": credit},
+        ])
+
+
+def test_bilan_export_reconciles_advances_and_cash_deficit(erp_client):
+    from decimal import Decimal
+    from io import BytesIO
+    from openpyxl import load_workbook
+
+    balance = SCFService._build_balance_accounts(
+        val_stock_raw=100, val_stock_fin=0, solde_clients=Decimal("-5.03"),
+        solde_fournisseurs=Decimal("-12.51"), solde_caisse=Decimal("-2.02"),
+        total_achats=0, total_depenses=0, total_ventes_prod=0, total_ventes_raw=0,
+    )
+    with patch.object(SCFService, "get_balance_generale", return_value=balance):
+        response = erp_client.get("/accounting/scf/export-excel")
+    assert response.status_code == 200
+    workbook = load_workbook(BytesIO(response.content), read_only=True, data_only=True)
+    try:
+        rows = list(workbook["Bilan Comptable"].values)[1:]
+    finally:
+        workbook.close()
+    for column in (1, 4):
+        subtotal = sum(Decimal(str(row[column] or 0)) for row in rows[:-1])
+        assert subtotal == Decimal(str(rows[-1][column])) == Decimal("112.51")
+    amounts = {row[index]: Decimal(str(row[index + 1])) for row in rows[:-1] for index in (0, 3) if row[index]}
+    assert amounts["Avances fournisseurs"] == Decimal("12.51")
+    assert amounts["Avances clients"] == Decimal("5.03")
+    assert amounts["Découvert de caisse"] == Decimal("2.02")
+
+
 def test_validate_ecriture_comptable_balanced():
     from decimal import Decimal
     lignes = [

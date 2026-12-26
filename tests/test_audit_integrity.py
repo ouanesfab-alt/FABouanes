@@ -1,10 +1,17 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+import asyncio
 import json
+from uuid import uuid4
 import pytest
 from unittest.mock import MagicMock
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import text
+
+from app.core import audit
+from app.core.async_db import dispose_current_loop_engine
+from app.core.uow import unit_of_work
 
 from app.core.audit import (
     compute_audit_signature,
@@ -12,6 +19,37 @@ from app.core.audit import (
     audit_event,
     _get_audit_queue,
 )
+
+
+@pytest.mark.integration
+def test_audit_worker_restarts_on_a_new_loop_and_flushes_inflight_events(monkeypatch, caplog):
+    monkeypatch.setattr(audit, "_AUDIT_QUEUE", None)
+    marker = uuid4().hex
+
+    async def cycle():
+        audit.start_audit_worker()
+        try:
+            await asyncio.sleep(0)
+            audit_event(marker, "purchase", 42, source="web")
+            await asyncio.sleep(0)
+        finally:
+            await asyncio.wait_for(audit.stop_audit_worker(), timeout=10)
+            await dispose_current_loop_engine()
+
+    async def persisted():
+        try:
+            async with unit_of_work() as session:
+                result = await session.execute(text("DELETE FROM audit_logs WHERE action=:marker RETURNING entity_type"),
+                                               {"marker": marker})
+                return result.scalars().all()
+        finally:
+            await dispose_current_loop_engine()
+
+    asyncio.run(cycle())
+    asyncio.run(cycle())
+    rows = asyncio.run(persisted())
+    assert "bound to a different event loop" not in caplog.text
+    assert rows == ["purchase", "purchase"]
 
 
 def test_compute_audit_signature_deterministic():

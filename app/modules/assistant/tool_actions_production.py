@@ -166,6 +166,7 @@ async def handle_production(
                 total_cost=total_cost,
                 reference_id=batch_id,
                 db=session,
+                batch=batch,
             )
 
         return {"success": True, "batch_id": batch_id}

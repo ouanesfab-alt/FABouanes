@@ -71,13 +71,13 @@ jobs:
           node-version: '20'
 
       - name: Run Frontend Unit tests
-        run: node --test tests_frontend/test_js_modules.test.js
+        run: node --test tests_frontend/*.test.js
 
-      - name: Check payment form on mobile and desktop Chromium
+      - name: Run all Chromium workflows on mobile and desktop
         run: |
           python -m pip install playwright
           python -m playwright install --with-deps chromium
-          python -m pytest tests/browser_payment_edit.py --timeout=60
+          python -m pytest tests/browser_*.py --timeout=120
 
       - name: Upload coverage
         if: always()
