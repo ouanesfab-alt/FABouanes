@@ -44,32 +44,6 @@ if (typeof document !== 'undefined') {
 	window.askSabrina = window.askAssistant;
 
 	// ─── KPI SHEET HELPERS ───
-	let currentKpiKey = window.currentKpiKey || '';
-	let currentKpiLabel = window.currentKpiLabel || '';
-	async function fetchKpiAtDate() {
-		const key = window.currentKpiKey || currentKpiKey;
-		if (!key) return;
-		const dateInput = document.getElementById('kpiDateInput');
-		const date = dateInput ? dateInput.value : '';
-		if (!date) return;
-		try {
-			const res = await fetch(`/api/kpi-at-date?metric=${encodeURIComponent(key)}&date=${encodeURIComponent(date)}`);
-			if (!res.ok) throw new Error('HTTP ' + res.status);
-			const data = await res.json();
-			const result = document.getElementById('kpiResult');
-			if (result) {
-				const labelEl = document.getElementById('kpiResultLabel');
-				const valueEl = document.getElementById('kpiResultValue');
-				const dateEl = document.getElementById('kpiResultDate');
-				if (labelEl) labelEl.textContent = window.currentKpiLabel || currentKpiLabel || '';
-				if (valueEl) valueEl.textContent = (data.display || '0').replace(' DA', '');
-				if (dateEl) dateEl.textContent = 'Date : ' + date;
-				result.classList.add('show');
-			}
-		} catch (err) {
-			console.warn('[KPI] Erreur chargement KPI à la date:', err);
-		}
-	}
 	document.addEventListener('keydown', function (event) {
 		if (event.key === 'Escape') {
 			const overlay = document.getElementById('kpiSheetOverlay');
@@ -107,22 +81,6 @@ if (typeof document !== 'undefined') {
 		let activeThreadId = null;
 		let abortController = null;
 		let selectedFile = null;
-
-		// ── Save Settings AJAX Helper ──
-		async function saveSettingsAJAX(model, apiKey) {
-			const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || "";
-			const formData = new FormData();
-			formData.append('csrf_token', csrfToken);
-			if (model) formData.append('gemini_model', model);
-			if (apiKey) formData.append('gemini_api_key', apiKey);
-			try {
-				const res = await fetch('/assistant/settings', {
-					method: 'POST', body: formData,
-					headers: { 'X-Requested-With': 'XMLHttpRequest' }
-				});
-				return res.ok;
-			} catch { return false; }
-		}
 
 		// Force-clear local storage key to start fresh as requested by user
 		localStorage.removeItem('fab_gemini_api_key');
