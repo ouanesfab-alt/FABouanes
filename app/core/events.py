@@ -31,7 +31,7 @@ from typing import Any, Callable
 from app.modules.admin.activity_service import log_activity
 from app.core.audit import audit_event
 from app.core.config import DATABASE_URL
-from app.core.database import execute_db, pool_manager, query_db
+from app.core.database import execute_db, pool_manager, postgres_listener_fileno, query_db
 from app.core.uow import register_post_commit_hook
 from app.infra.perf_cache import _BACKEND, invalidate_cache_domains
 from app.infra.storage import backup_database
@@ -423,13 +423,14 @@ _last_seen_pubsub_id = 0
 def _open_pubsub_listen_conn():
     """Open a dedicated PostgreSQL LISTEN connection for fabouanes_events."""
     conn = pool_manager.connect_database(DATABASE_URL)
-    conn.execute("LISTEN fabouanes_events")
-    conn.commit()
-    # pg8000 CompatConnection stores the underlying DBAPI connection on .conn
-    raw = getattr(conn, "conn", None) or getattr(conn, "_conn", conn)
-    sock = getattr(raw, "_sock", None) or getattr(raw, "sock", None)
-    if sock:
-        fileno = sock.fileno()
+    try:
+        conn.execute("LISTEN fabouanes_events").close()
+        conn.commit()
+        fileno = postgres_listener_fileno(conn)
+    except Exception:
+        _close_pubsub_listen_conn(conn)
+        raise
+    if fileno is not None:
         logger.info("LISTEN/NOTIFY active on fabouanes_events (fd=%d)", fileno)
         return conn, fileno
     logger.info("LISTEN/NOTIFY setup: no socket found, falling back to polling")
@@ -438,6 +439,11 @@ def _open_pubsub_listen_conn():
 
 def _close_pubsub_listen_conn(listen_conn) -> None:
     if listen_conn is not None:
+        try:
+            listen_conn.execute("UNLISTEN fabouanes_events").close()
+            listen_conn.commit()
+        except Exception as exc:
+            logger.debug("UNLISTEN failed: %s", exc)
         try:
             listen_conn.close()
         except Exception as close_exc:
@@ -485,7 +491,8 @@ def _db_event_listener_loop():
                     if readable:
                         # Drain notifications from pg8000
                         try:
-                            listen_conn.commit()  # pg8000 reads notifications on commit/execute
+                            listen_conn.execute("SELECT 1").close()
+                            listen_conn.commit()
                         except Exception:
                             logger.debug("LISTEN commit failed, resetting connection for reconnect")
                             _close_pubsub_listen_conn(listen_conn)

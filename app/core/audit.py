@@ -73,6 +73,7 @@ async def stop_audit_worker() -> None:
 
 
 async def _audit_flusher_task(queue: asyncio.Queue) -> None:
+    global _AUDIT_DROPPED
     stopping = False
     while not stopping:
         try:
@@ -89,6 +90,7 @@ async def _audit_flusher_task(queue: asyncio.Queue) -> None:
                     break
                 batch.append(item)
 
+            dropped = 0
             try:
                 async with get_async_sessionmaker()() as session:
                     for row in batch:
@@ -123,12 +125,18 @@ async def _audit_flusher_task(queue: asyncio.Queue) -> None:
                                         "meta_json": row[13],
                                     },
                                 )
-                        except Exception:
-                            _logger.exception("Unable to execute audit log row statement")
+                        except Exception as exc:
+                            dropped += 1
+                            _logger.error("Audit row rejected (%s)", type(exc).__name__)
                     await session.commit()
-            except Exception:
-                _logger.exception("Unable to commit audit log batch")
+            except asyncio.CancelledError:
+                dropped = len(batch)
+                raise
+            except Exception as exc:
+                dropped = len(batch)
+                _logger.error("Unable to commit audit log batch (%s)", type(exc).__name__)
             finally:
+                _AUDIT_DROPPED += dropped
                 for _ in batch:
                     queue.task_done()
         except asyncio.CancelledError:

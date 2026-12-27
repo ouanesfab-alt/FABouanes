@@ -138,3 +138,35 @@ def test_event_payload_preserves_decimal_precision_and_date():
     assert sender == "producer"
     assert decoded.after == {"cost": "1234567890.1234", "day": "2026-12-27", "ids": [42]}
     assert events._deserialize_event("not-json") is None
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_redis_remote_invalidation_during_report_build(redis_workers, monkeypatch):
+    source, remote = redis_workers
+    monkeypatch.setattr(perf_cache, "_BACKEND", remote)
+    key = ("dashboard_daily", 31)
+
+    async def build():
+        source.invalidate_domains("stock")
+        return {"quantity": 42}
+
+    assert await perf_cache.async_cached_result(key, build, tags=("stock",)) == {"quantity": 42}
+    assert remote.get(key) is None
+    assert source.get(key) is None
+
+
+@pytest.mark.integration
+def test_remote_client_event_keeps_unrelated_balances(redis_workers, monkeypatch):
+    source, remote = redis_workers
+    for client_id in (11, 12):
+        key = ("client_account", client_id)
+        source.set(key, client_id * 100, 60, "v:0")
+        assert remote.get(key) == client_id * 100
+    monkeypatch.setattr(events, "_BACKEND", remote)
+    event = events.DomainEvent("invalidate", "client_cache", extra={"client_id": 11})
+    decoded, sender = events._deserialize_event(events._serialize_event(event, "worker-one"))
+    assert sender == "worker-one"
+    events._trigger_local_handlers(decoded, skip_default=True)
+    assert remote.get(("client_account", 11)) is None
+    assert remote.get(("client_account", 12)) == 1200

@@ -24,7 +24,7 @@ from app.core.models import (
 from app.infra.document_numbering import next_doc_number
 from app.infra.perf_cache import invalidate_cache_domains
 from app.modules.catalog.stock_service import (
-    OTHER_OPERATION_UNIT, is_other_operation_name, load_reversible_purchase,
+    OTHER_OPERATION_UNIT, is_other_operation_name, load_reversible_purchase, lock_purchase_item,
     purchase_cost_snapshot, qty_to_kg, reversed_purchase_cost, trade_values, unit_choices, unit_price_to_kg,
 )
 from app.modules.purchases.repository import PurchaseDocumentRepository, PurchaseRepository
@@ -178,11 +178,12 @@ class PurchaseService:
             return False
 
         finished = row.finished_product_id is not None
-        model = FinishedProduct if finished else RawMaterial
-        item_id = row.finished_product_id if finished else row.raw_material_id
-        item = await load_for_update(self.session, model, item_id)
+        locked = await lock_purchase_item(self.session, row)
+        if locked is None:
+            return False
+        item_id, item = locked
         qty_kg = qty_to_kg(row.quantity, row.unit)
-        if not item or Decimal(str(item.stock_qty)) < qty_kg:
+        if Decimal(str(item.stock_qty)) < qty_kg:
             return False
 
         stock_before = Decimal(str(item.stock_qty))

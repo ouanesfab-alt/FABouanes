@@ -100,3 +100,41 @@ async def test_cancelled_transport_releases_all_registrations(monkeypatch, stage
     assert not manager.active_connections
     assert not manager.user_connections
     assert not ws._ws_ip_counts
+
+
+@pytest.mark.asyncio
+async def test_global_capacity_includes_pending_handshakes(monkeypatch):
+    manager = ConnectionManager()
+    monkeypatch.setattr(ws, "manager", manager)
+    monkeypatch.setattr(ws, "_authenticate_websocket", lambda socket: 41)
+    monkeypatch.setattr(ws, "_ws_ip_counts", defaultdict(int))
+    monkeypatch.setattr(ws, "MAX_ACTIVE_WS_CONNECTIONS", 1)
+    pending = asyncio.Event()
+    release = asyncio.Event()
+    sent = []
+
+    async def open_socket(ip):
+        messages = iter([{"type": "websocket.connect"}, {"type": "websocket.disconnect", "code": 1000}])
+
+        async def receive():
+            return next(messages)
+
+        async def send(message):
+            sent.append(message)
+            if ip == "127.0.0.1":
+                pending.set()
+                await release.wait()
+
+        await ws.websocket_endpoint(WebSocket({"type": "websocket", "client": (ip, 5555), "headers": []}, receive, send))
+
+    first = asyncio.create_task(open_socket("127.0.0.1"))
+    try:
+        await asyncio.wait_for(pending.wait(), 2)
+        await open_socket("127.0.0.2")
+        assert sent[-1]["type"] == "websocket.close" and sent[-1]["code"] == 1008
+    finally:
+        release.set()
+        await first
+    await open_socket("127.0.0.2")
+    assert sent[-1]["type"] == "websocket.accept"
+    assert not ws._ws_ip_counts and not manager.active_connections

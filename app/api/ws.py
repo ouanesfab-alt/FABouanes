@@ -155,7 +155,7 @@ async def websocket_endpoint(websocket: WebSocket):
         return
 
     # Enforce global and per-IP connection limits
-    if len(manager.active_connections) >= MAX_ACTIVE_WS_CONNECTIONS:
+    if sum(_ws_ip_counts.values()) >= MAX_ACTIVE_WS_CONNECTIONS:
         logger.warning("WebSocket Rejected: Global connection limit reached (%s)", MAX_ACTIVE_WS_CONNECTIONS)
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Global connection limit reached.")
         return

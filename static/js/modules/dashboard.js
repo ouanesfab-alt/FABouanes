@@ -997,7 +997,8 @@ if (typeof document !== 'undefined') {
 				mediaRecorder.onstop = () => {
 					const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
 					const reader = new FileReader();
-					reader.onloadend = () => {
+					reader.onload = () => {
+						if (!reader.result) return;
 						// Server reads the transcript field; audio blob is included for future STT use
 						sendMessage(`[AUDIO:${reader.result}|]`);
 					};
@@ -1042,12 +1043,12 @@ if (typeof document !== 'undefined') {
 		function stopRecording() {
 			clearInterval(recordTimer);
 			isRecording = false;
-			if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-				mediaRecorder.stop();
-			}
 			setRecordingUI(false);
 			if (input) {
-				input.placeholder = "Posez une question à l'Agent IA...";
+				input.placeholder = "Posez une question à l'assistant IA...";
+			}
+			if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+				mediaRecorder.stop();
 			}
 		}
 

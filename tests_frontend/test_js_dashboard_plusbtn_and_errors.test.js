@@ -181,11 +181,18 @@ globalThis.MediaRecorder = class FakeMR {
 globalThis.window.MediaRecorder = globalThis.MediaRecorder;
 globalThis.FileReader = class ErrFR {
   readAsDataURL() {
+    this.result = null;
     if (this.onerror) this.onerror(new Error('audio read err'));
+    // Real browsers also fire onloadend after onerror; must never trigger sendMessage([AUDIO:null|])
+    if (this.onloadend) this.onloadend({ target: this });
   }
 };
 
+const chatFetchCalls = [];
 globalThis.fetch = async (url) => {
+  if (String(url).includes('/assistant/chat')) {
+    chatFetchCalls.push(String(url));
+  }
   if (String(url).includes('/api/assistant/threads')) {
     return { ok: true, json: async () => ({ threads: [] }) };
   }
@@ -231,13 +238,18 @@ test('dashboard.js exercises plusBtn recording fallback, FileReader error, focus
   micBtn.dispatchEvent(makeEvent('click'));
   await new Promise(r => origSetTimeout(r, 15));
   assert.equal(plusBtn.title, "Arrêter l'enregistrement");
+  assert.equal(input.disabled, true);
   if (capturedInterval) capturedInterval();
   plusBtn.dispatchEvent(makeEvent('click'));
   await new Promise(r => origSetTimeout(r, 15));
   assert.equal(plusBtn.title, 'Plus');
+  assert.equal(plusBtn.getAttribute('data-bs-toggle'), 'dropdown');
+  assert.equal(plusBtn.innerHTML, '<i class="bi bi-plus"></i>');
+  assert.ok(micBtn.innerHTML.includes('bi-mic'));
+  assert.equal(input.disabled, false);
 
-  // Calling sendMessage without fabStopBtn hits early FileReader/empty guard cleanly
-  // (plusBtn fallback + FileReader.onerror already exercised via stopRecording -> sendMessage)
+  // Calling sendMessage without fabStopBtn is avoided; verify FileReader.onerror + onloadend sent zero /assistant/chat requests
+  assert.equal(chatFetchCalls.length, 0);
   assert.ok(localMap.get('fab_assistant_threads').includes('Un long message'));
 
   // Mobile clear button clears chat & collapses

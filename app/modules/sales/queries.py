@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.models import RawSale, Sale
 from app.modules.catalog.stock_service import unit_choices
 from app.modules.sales.repository import SaleDocumentRepository, SaleRepository
 
@@ -15,6 +17,11 @@ class SalesQueries:
         self.session = session
         self.sale_repo = SaleRepository(session)
         self.doc_repo = SaleDocumentRepository(session)
+
+    async def matching_sale_kinds(self, row_id: int) -> list[str]:
+        statement = select(exists().where(Sale.id == row_id), exists().where(RawSale.id == row_id))
+        finished, raw = (await self.session.execute(statement)).one()
+        return [kind for kind, found in (("finished", finished), ("raw", raw)) if found]
 
     async def list_sales(
         self,

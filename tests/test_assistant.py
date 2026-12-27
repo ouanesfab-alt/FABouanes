@@ -712,7 +712,7 @@ async def test_delete_operation_tool_action():
                 mock_sales_service.delete_sale_by_id.assert_called_with("raw", 456)
 
                 # 3. Test generic sale fallback mapping when it doesn't exist in finished (so it queries)
-                mock_sales_service.sale_repo.get_sale_detail = AsyncMock(return_value=None)
+                mock_sales_service.queries.matching_sale_kinds = AsyncMock(return_value=["raw"])
                 res_generic_raw = await execute_tool_action("delete_operation", {"tx_kind": "sale", "tx_id": 789})
                 assert res_generic_raw["success"] is True
                 mock_sales_service.delete_sale_by_id.assert_called_with("raw", 789)
@@ -887,12 +887,12 @@ async def test_new_specialized_assistant_tools():
 def test_rag_manual_search():
     from app.modules.assistant.rag import search_manual, get_rag_context
     results = search_manual("QR Code Mobile Link")
-    assert len(results) > 0
-    assert any("QR" in r["fr_title"] or "Mobile" in r["fr_title"] for r in results)
+    assert results[0]["chapter_id"] == "1-2"
+    assert any("QR code" in step for step in results[0]["fr_usage"])
 
     ctx = get_rag_context("Comment connecter mon mobile ?")
     assert "=== CONTEXTE MANUEL UTILISATEUR" in ctx
-    assert "QR" in ctx or "Mobile" in ctx or "connexion" in ctx
+    assert "/mobile-connect" in ctx and "QR code" in ctx
 
 
 def test_rag_user_document_search():

@@ -272,6 +272,20 @@ class CompatConnection:
 # SQL Script & Validation Utilities
 # ---------------------------------------------------------------------------
 
+def postgres_listener_fileno(connection: CompatConnection) -> int | None:
+    raw = connection.conn
+    for attribute in ("_usock", "sock", "_sock"):
+        sock = getattr(raw, attribute, None)
+        if sock is not None:
+            try:
+                descriptor = sock.fileno()
+                if descriptor >= 0:
+                    return descriptor
+            except (OSError, ValueError, AttributeError):
+                continue
+    return None
+
+
 def split_sql_script(script: str) -> list[str]:
     statements = []
     current = []
@@ -745,21 +759,20 @@ class DatabaseManager:
             db = self.get_write_db()
             started = monotonic()
             has_returning = bool(re.search(r"\breturning\b", query, flags=re.I))
+            commit_started = False
             try:
                 cur = db.execute(query, params)
                 last_id = None
                 try:
                     if has_returning:
-                        try:
-                            row = cur.fetchone()
-                            last_id = row[0] if row else None
-                        except Exception:
-                            logger.debug("Could not fetch RETURNING result", exc_info=True)
+                        row = cur.fetchone()
+                        last_id = row[0] if row else None
                     else:
                         last_id = cur.lastrowid
                 finally:
                     cur.close()
                 if self._tx_depth() == 0:
+                    commit_started = True
                     db.commit()
             except Exception as exc:
                 exc_msg = str(exc).lower()
@@ -769,6 +782,9 @@ class DatabaseManager:
                         db.rollback()
                     except Exception as e2:
                         logger.debug("Ignored error: %s", e2, exc_info=False)
+                if commit_started:
+                    self._invalidate_after_write(query)
+                    raise
                 if is_transient and attempt == 0 and self._tx_depth() == 0:
                     logger.warning("Transient DB error on execute_db (attempt %d), retrying: %s", attempt + 1, exc)
                     state = get_request_state()
@@ -781,7 +797,7 @@ class DatabaseManager:
                     continue
                 raise
             else:
-                if not last_id:
+                if not has_returning and not last_id:
                     last_id = self._postgres_last_insert_id(db, query)
                 self._record_sql_timing(query, params, (monotonic() - started) * 1000.0)
                 self._invalidate_after_write(query)

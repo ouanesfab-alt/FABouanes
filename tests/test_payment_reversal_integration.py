@@ -43,6 +43,84 @@ def test_invalid_payment_edit_does_not_change_balances(erp_client, paid_document
     assert erp_client.portal.call(balances, client_id, document_id) == before
 
 
+@pytest.fixture(scope="module")
+def mobile_headers(erp_client, erp_credentials):
+    login = erp_client.post("/api/mobile/v1/auth/token", json=erp_credentials)
+    assert login.status_code == 200
+    return {"Authorization": "Bearer " + login.json()["access_token"]}
+
+
+@pytest.mark.parametrize("invalid", [
+    {"amount": "5.125"}, {"payment_date": "2026-02-30"}, {"payment_date": "2999-01-01"},
+    {"sale_id": 1, "raw_sale_id": 2}, {"sale_kind": "raw", "sale_id": 1},
+    {"payment_type": "avance", "sale_id": 1},
+])
+def test_mobile_invalid_payment_never_reallocates_debt(erp_client, paid_document, mobile_headers, invalid):
+    client_id, document_id, _ = paid_document
+    before = erp_client.portal.call(balances, client_id, document_id)
+    response = erp_client.post("/api/mobile/v1/payments", headers=mobile_headers, json={
+        "client_id": client_id, "payment_date": date.today().isoformat(), "amount": "5.00", **invalid,
+    })
+    assert response.status_code == 422
+    assert erp_client.portal.call(balances, client_id, document_id) == before
+
+
+def test_mobile_advance_keeps_invoice_allocation_unchanged(erp_client, paid_document, mobile_headers):
+    client_id, document_id, _ = paid_document
+    before = erp_client.portal.call(balances, client_id, document_id)
+    response = erp_client.post("/api/mobile/v1/payments", headers=mobile_headers, json={
+        "client_id": client_id, "payment_date": date.today().isoformat(), "amount": "5", "payment_type": "avance",
+    })
+    assert response.status_code == 200
+    assert response.json()["payment"]["payment_type"] == "avance"
+    totals, lines, payments = erp_client.portal.call(balances, client_id, document_id)
+    assert (totals, lines) == before[:2]
+    assert (response.json()["payment_id"], 5) in payments
+
+
+def test_mobile_missing_target_does_not_fall_back_to_fifo(erp_client, paid_document, mobile_headers):
+    client_id, document_id, _ = paid_document
+    before = erp_client.portal.call(balances, client_id, document_id)
+    response = erp_client.post("/api/mobile/v1/payments", headers=mobile_headers, json={
+        "client_id": client_id, "payment_date": date.today().isoformat(), "amount": "5", "sale_id": 2147483647,
+    })
+    assert response.status_code == 400
+    assert erp_client.portal.call(balances, client_id, document_id) == before
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx", ""])
+def test_invalid_operation_date_never_returns_unfiltered_history(erp_client, fmt):
+    response = erp_client.get("/operations", params={"date": "2026-02-30", "format": fmt})
+    assert response.status_code == 422
+    assert "content-disposition" not in response.headers
+
+
+def test_csv_and_excel_reconcile_invoice_zeros_and_amounts(erp_client, paid_document):
+    import csv
+    import io
+    from openpyxl import load_workbook
+
+    client_id, _, _ = paid_document
+
+    async def client_name():
+        async with unit_of_work() as session:
+            return await session.scalar(select(Client.name).where(Client.id == client_id))
+
+    filters = {"name": erp_client.portal.call(client_name), "type": "sale", "page_size": "1"}
+    csv_response = erp_client.get("/operations", params={**filters, "format": "csv"})
+    assert csv_response.status_code == 200
+    csv_rows = list(csv.DictReader(io.StringIO(csv_response.content.decode("utf-8-sig")), delimiter=";"))
+    expected = [(20, 20, 0), (30, 15, 15)]
+    assert sorted(tuple(Decimal(row[key]) for key in ("TOTAL", "PAID", "DUE")) for row in csv_rows) == expected
+
+    excel = erp_client.get("/operations", params={**filters, "format": "xlsx"})
+    assert excel.status_code == 200
+    workbook = load_workbook(io.BytesIO(excel.content))
+    rows = list(workbook.active.iter_rows(min_row=2, values_only=True))
+    assert sorted(row[7:10] for row in rows) == expected
+    assert sum(row[7] for row in rows) == sum(row[8] + row[9] for row in rows)
+
+
 @pytest.fixture
 def paid_document(erp_client):
     async def create():
@@ -79,6 +157,32 @@ def paid_document(erp_client):
         yield client_id, document_id, payment_id
     finally:
         erp_client.portal.call(cleanup)
+
+
+@pytest.mark.parametrize("fail_recalc", [True, False])
+def test_direct_allocation_reports_only_committed_amount(erp_client, paid_document, monkeypatch, fail_recalc):
+    from app.modules.payments.service import apply_payment_to_entry
+    from app.modules.sales.service import SalesService
+
+    client_id, document_id, _ = paid_document
+    before = erp_client.portal.call(balances, client_id, document_id)
+
+    async def allocate():
+        async with unit_of_work() as session:
+            row_id = await session.scalar(select(Sale.id).where(Sale.document_id == document_id, Sale.balance_due > 0))
+            return await apply_payment_to_entry("finished", row_id, 30, db=session)
+
+    async def interrupted(self, document_id):
+        raise TypeError("recalculation failed")
+
+    if fail_recalc:
+        monkeypatch.setattr(SalesService, "recalc_sale_document_totals", interrupted)
+        with pytest.raises(TypeError, match="recalculation failed"):
+            erp_client.portal.call(allocate)
+        assert erp_client.portal.call(balances, client_id, document_id) == before
+    else:
+        assert erp_client.portal.call(allocate) == 15
+        assert erp_client.portal.call(balances, client_id, document_id)[:2] == ((50, 50, 0), [(20, 0), (30, 0)])
 
 
 async def balances(client_id, document_id):

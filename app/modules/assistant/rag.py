@@ -340,6 +340,7 @@ async def search_vector_catalog(query: str, api_key: str, limit: int = 5) -> Lis
                 """
                 SELECT item_kind, item_id, text_content, (embedding <=> CAST(:emb AS vector)) AS distance
                 FROM catalog_embeddings
+                WHERE item_kind IN ('finished', 'raw') AND embedding IS NOT NULL
                 ORDER BY distance ASC
                 LIMIT :limit
                 """,
@@ -354,7 +355,10 @@ async def search_vector_catalog(query: str, api_key: str, limit: int = 5) -> Lis
             if score >= 0.5:
                 results.append({"kind": r["item_kind"], "id": r["item_id"], "text": r["text_content"], "score": score})
     else:
-        rows = await query_sql_async("SELECT item_kind, item_id, text_content, embedding FROM catalog_embeddings")
+        rows = await query_sql_async(
+            "SELECT item_kind, item_id, text_content, embedding FROM catalog_embeddings "
+            "WHERE item_kind IN ('finished', 'raw') AND embedding IS NOT NULL"
+        )
         scored = []
         for r in rows or []:
             try:

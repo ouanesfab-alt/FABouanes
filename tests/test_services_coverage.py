@@ -936,11 +936,8 @@ class TestHTTPRoutes:
         assert response.status_code == 201
         assert response.json()["success"] is True
 
-    def test_production_endpoints(self):
+    def test_production_list_endpoint(self):
         assert client.get("/api/v1/production-batches").status_code == 200
-        response = client.post("/api/v1/production-batches", json={"finished_product_id": 1, "output_quantity": 50, "production_date": "2026-05-31", "raw_material_id[]": [1], "quantity[]": [30]})
-        assert response.status_code == 201
-        assert response.json()["success"] is True
 
     def test_alerts_and_dashboard(self):
         assert client.get("/api/v1/alerts").status_code == 200

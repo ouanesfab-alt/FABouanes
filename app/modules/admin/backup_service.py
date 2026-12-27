@@ -10,7 +10,7 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,13 +18,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.async_db import get_async_sessionmaker
 from app.core.audit import audit_event
 from app.core.config import APP_DATA_DIR, DATABASE_URL
-from app.core.database import connect_database
+from app.core.database import CompatConnection, connect_database
 
 logger = logging.getLogger("fabouanes")
 
 SCHEDULER_LOCK_ID = 48216731
 NIGHTLY_SNAPSHOT_LOCK_ID = 48216732
-BACKGROUND_STATE = {
+
+
+class SchedulerState(TypedDict):
+    started: bool
+    thread: threading.Thread | None
+    leader_conn: CompatConnection | None
+    last_run_ts: float
+    last_backup_ts: float
+    shutdown_requested: bool
+    loop_counter: int
+
+
+BACKGROUND_STATE: SchedulerState = {
+    "loop_counter": 0,
     "started": False,
     "thread": None,
     "leader_conn": None,
@@ -79,68 +92,40 @@ def backup_sqlite_hot(
     if not src_path.exists():
         raise FileNotFoundError(f"Base SQLite source introuvable: {src_path}")
 
-    tmp_raw = dst_path.parent / f"{dst_path.stem}.tmp_raw.db"
-    if tmp_raw.exists():
-        tmp_raw.unlink()
+    from contextlib import closing
+    from tempfile import TemporaryDirectory
 
-    # 1. Sauvegarde à chaud native (verrou de lecture partagée minimal)
-    src_conn = sqlite3.connect(str(src_path))
-    dst_conn = sqlite3.connect(str(tmp_raw))
-    try:
-        src_conn.backup(dst_conn)
-        dst_conn.commit()
-    finally:
-        src_conn.close()
-        dst_conn.close()
-
-    # 2. Vérification d'intégrité PRAGMA integrity_check sur la copie
-    check_conn = sqlite3.connect(str(tmp_raw))
-    try:
-        cur = check_conn.cursor()
-        cur.execute("PRAGMA integrity_check")
-        rows = cur.fetchall()
-        if not rows or rows[0][0] != "ok":
-            tmp_raw.unlink(missing_ok=True)
-            raise RuntimeError(f"Échec de l'intégrité SQLite (PRAGMA integrity_check): {rows}")
-    finally:
-        check_conn.close()
-
-    # 3. Compression atomique ou renommage direct
-    if compress:
-        final_gz = dst_path if dst_path.name.endswith(".gz") else Path(str(dst_path) + ".gz")
-        tmp_gz = final_gz.with_suffix(".tmp.gz")
-        with open(tmp_raw, "rb") as f_in, gzip.open(tmp_gz, "wb", compresslevel=6) as f_out:
-            shutil.copyfileobj(f_in, f_out)
-        tmp_raw.unlink(missing_ok=True)
-        tmp_gz.replace(final_gz)
-        return final_gz
-    else:
-        tmp_raw.replace(dst_path)
-        return dst_path
+    target = dst_path if not compress or dst_path.name.endswith(".gz") else Path(str(dst_path) + ".gz")
+    if target == src_path:
+        raise ValueError("Source et destination SQLite identiques")
+    with TemporaryDirectory(dir=target.parent) as staging:
+        raw = Path(staging) / "snapshot.db"
+        with closing(sqlite3.connect(src_path.as_uri() + "?mode=ro", uri=True)) as source:
+            with closing(sqlite3.connect(raw)) as snapshot:
+                source.backup(snapshot)
+                if snapshot.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                    raise RuntimeError("Échec du contrôle d'intégrité SQLite")
+        if compress:
+            archive = Path(staging) / "snapshot.db.gz"
+            with raw.open("rb") as input_file, gzip.open(archive, "wb", compresslevel=6) as output_file:
+                shutil.copyfileobj(input_file, output_file)
+            archive.replace(target)
+        else:
+            raw.replace(target)
+    return target
 
 
 def create_hot_sqlite_backup(reason: str = "manual") -> Path:
-    """Détecte la base SQLite active et produit une sauvegarde à chaud vérifiée."""
-    safe_reason = reason.replace(" ", "_")
+    from uuid import uuid4
+
+    safe_reason = re.sub(r"[^a-zA-Z0-9_-]", "_", reason)[:64] or "backup"
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     backup_dir = APP_DATA_DIR / "backups" / "local"
-    backup_dir.mkdir(parents=True, exist_ok=True)
-
-    target_file = backup_dir / f"sqlite_backup_{stamp}_{safe_reason}.db.gz"
-
+    target_file = backup_dir / f"sqlite_backup_{stamp}_{uuid4().hex}_{safe_reason}.db.gz"
     if DATABASE_URL.startswith("sqlite"):
-        raw = DATABASE_URL.replace("sqlite:///", "").replace("sqlite://", "")
-        src = Path(raw).resolve()
+        src = Path(DATABASE_URL.replace("sqlite:///", "").replace("sqlite://", "")).resolve()
     else:
-        src = (APP_DATA_DIR / "fabouanes.db").resolve()
-
-    if not src.exists():
-        # Crée une base minimale si elle n'existe pas encore pour les tests
-        import sqlite3
-        conn = sqlite3.connect(str(src))
-        conn.execute("CREATE TABLE IF NOT EXISTS _fab_init (id INTEGER PRIMARY KEY)")
-        conn.commit()
-        conn.close()
+        src = APP_DATA_DIR / "fabouanes.db"
 
     return backup_sqlite_hot(src, target_file, compress=True)
 
@@ -553,17 +538,24 @@ def _acquire_postgres_scheduler_lock():
     with BACKGROUND_LOCK:
         if BACKGROUND_STATE.get("leader_conn") is not None:
             return True
+    leader_conn = None
     try:
         leader_conn = connect_database(DATABASE_URL)
-        row = leader_conn.execute("SELECT pg_try_advisory_lock(%s) AS locked", (SCHEDULER_LOCK_ID,)).fetchone()
+        cursor = leader_conn.execute("SELECT pg_try_advisory_lock(%s) AS locked", (SCHEDULER_LOCK_ID,))
+        try:
+            row = cursor.fetchone()
+        finally:
+            cursor.close()
+        leader_conn.commit()
         locked = bool(row["locked"] if hasattr(row, "keys") else row[0])
         if locked:
             with BACKGROUND_LOCK:
                 BACKGROUND_STATE["leader_conn"] = leader_conn
             return True
-        leader_conn.close()
     except Exception:
         logger.exception("Unable to acquire scheduler leader lock")
+    if leader_conn is not None:
+        leader_conn.close()
     return False
 
 
@@ -702,17 +694,22 @@ def _background_loop(app) -> None:
             if _shutdown_requested():
                 logger.info("Scheduler: shutdown demandé, arrêt.")
                 break
-            success = True
-            success &= await _safe_run_async("run_deferred_event_backup", run_deferred_event_backup)
-            success &= await _safe_run_async("run_pending_backup_jobs", run_pending_backup_jobs, limit=4)
-            success &= await _safe_run_async("trigger_nightly_snapshot_if_due", trigger_nightly_snapshot_if_due)
-            success &= await _safe_run_async("purge_old_logs", _purge_old_logs)
-            success &= await _safe_run_async("weekly_vacuum", _weekly_vacuum)
-
-            # Dispatch outbox events to ensure transactional events are processed
             from app.infra.worker import dispatch_outbox_events_task
 
-            success &= await _safe_run_async("dispatch_outbox_events", dispatch_outbox_events_task, ctx={})
+            success = True
+            for task, options in (
+                (run_deferred_event_backup, {}),
+                (run_pending_backup_jobs, {"limit": 4}),
+                (trigger_nightly_snapshot_if_due, {}),
+                (_purge_old_logs, {}),
+                (_weekly_vacuum, {}),
+                (dispatch_outbox_events_task, {"ctx": {}}),
+            ):
+                if _shutdown_requested():
+                    return
+                success &= await _safe_run_async(task.__name__, task, **options)
+            if _shutdown_requested():
+                return
 
             # Log pool stats every ~15 minutes (20 loops of 45s)
             with BACKGROUND_LOCK:
@@ -762,6 +759,14 @@ def _background_loop(app) -> None:
         loop.close()
 
 
+def _run_scheduler(app) -> None:
+    try:
+        _background_loop(app)
+    finally:
+        with BACKGROUND_LOCK:
+            _release_scheduler()
+
+
 def start_background_services(app=None) -> None:
     with BACKGROUND_LOCK:
         if BACKGROUND_STATE["started"]:
@@ -784,27 +789,35 @@ def start_background_services(app=None) -> None:
             return
         BACKGROUND_STATE["shutdown_requested"] = False
         BACKGROUND_STATE["started"] = True
-        thread = threading.Thread(target=_background_loop, args=(app,), name="fab-backup-scheduler", daemon=True)
+        thread = threading.Thread(target=_run_scheduler, args=(app,), name="fab-backup-scheduler", daemon=True)
         BACKGROUND_STATE["thread"] = thread
-        thread.start()
+        try:
+            thread.start()
+        except RuntimeError:
+            _release_scheduler()
+            raise
+
+
+def _release_scheduler() -> None:
+    conn = BACKGROUND_STATE.get("leader_conn")
+    BACKGROUND_STATE.update({"leader_conn": None, "thread": None, "started": False})
+    if conn is not None:
+        try:
+            conn.execute("SELECT pg_advisory_unlock(%s)", (SCHEDULER_LOCK_ID,)).close()
+        except Exception as exc:
+            logger.warning("Failed to release scheduler advisory lock: %s", exc)
+        finally:
+            conn.close()
 
 
 def shutdown_background_services(app=None) -> None:
-    global BACKGROUND_STATE
     with BACKGROUND_LOCK:
         BACKGROUND_STATE["shutdown_requested"] = True
         thread = BACKGROUND_STATE.get("thread")
-    if thread and thread.is_alive():
+        if thread is None:
+            _release_scheduler()
+            return
+    if thread is not threading.current_thread():
         thread.join(timeout=10)
-    with BACKGROUND_LOCK:
-        conn = BACKGROUND_STATE.get("leader_conn")
-        if conn is not None:
-            try:
-                conn.execute("SELECT pg_advisory_unlock(%s)", (SCHEDULER_LOCK_ID,))
-                conn.close()
-            except Exception as exc:
-                logger.debug("Failed to release scheduler advisory lock: %s", exc)
-            BACKGROUND_STATE["leader_conn"] = None
-        BACKGROUND_STATE["thread"] = None
-        BACKGROUND_STATE["started"] = False
-    logger.info("Background services stopped.")
+        if thread.is_alive():
+            logger.warning("Scheduler still draining; retaining leadership until exit")

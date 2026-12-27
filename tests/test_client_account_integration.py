@@ -110,7 +110,7 @@ async def test_get_open_credit_entries():
 
 
 @pytest.mark.asyncio
-@patch("app.modules.catalog.stock_service.recalc_sale_document_totals", new_callable=AsyncMock)
+@patch("app.modules.sales.service.SalesService.recalc_sale_document_totals", new_callable=AsyncMock)
 async def test_apply_payment_to_entry(mock_recalc):
     # Apply to finished sale
     session = CustomAccountMockSession()
@@ -126,6 +126,9 @@ async def test_apply_payment_to_entry(mock_recalc):
 
     paid = await apply_payment_to_entry("finished", 101, 3000.0, db=session)
     assert paid == 3000.0
+    assert session.sale_obj.balance_due == 2000
+    assert session.sale_obj.amount_paid == 8000
+    mock_recalc.assert_awaited_once_with(10)
 
 
 @pytest.mark.asyncio

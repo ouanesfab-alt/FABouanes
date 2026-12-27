@@ -260,7 +260,7 @@ async def replay_dead_letter_events_task(ctx: dict[str, Any]) -> int:
     return events_replayed
 
 
-async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = None) -> int:
+async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str | None = None) -> int:
     """Regenerates embeddings for all catalog items that do not have them yet."""
     job_id = ctx.get("job_id", "direct-run")
     await update_task_progress(job_id, 10, "Démarrage de la génération d'embeddings du catalogue...")
@@ -277,104 +277,67 @@ async def rebuild_catalog_embeddings_task(ctx: dict[str, Any], api_key: str = No
     from app.core.async_db import execute_sql_async, query_sql_async
     from app.modules.assistant.rag import get_embedding
 
-    raw_mats = await query_sql_async("SELECT id, name, unit FROM raw_materials") or []
-    fin_prods = await query_sql_async("SELECT id, name, default_unit FROM finished_products") or []
-
-    total_items = len(raw_mats) + len(fin_prods)
-    if total_items == 0:
-        await update_task_progress(job_id, 100, "Catalogue vide, aucune action requise.")
-        return 0
-
-    has_vector = False
-    try:
-        rows_ext = await query_sql_async("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
-        has_vector = bool(rows_ext)
-    except Exception:
-        logger.debug("pgvector extension check failed, assuming unavailable")
-
-    processed = 0
-    await update_task_progress(job_id, 20, f"Traitement de {total_items} articles...")
-
-    for item in raw_mats:
-        item_id = item["id"]
-        existing = await query_sql_async(
-            "SELECT 1 FROM catalog_embeddings WHERE item_kind = 'raw' AND item_id = :item_id LIMIT 1",
-            {"item_id": item_id},
-        )
-        if existing:
-            continue
-
-        text = f"Matière première: {item['name']}, unité: {item.get('unit') or 'kg'}"
-        emb = await get_embedding(text, api_key)
-        if emb:
-            emb_val = f"[{','.join(str(x) for x in emb)}]" if has_vector else json.dumps(emb)
-            emb_expr = "CAST(:embedding AS vector)" if has_vector else ":embedding"
-            await execute_sql_async(
-                f"INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
-                f"VALUES ('raw', :item_id, :text_content, {emb_expr}) ON CONFLICT DO NOTHING",
-                {"item_id": item_id, "text_content": text, "embedding": emb_val},
-            )
-            processed += 1
-            await update_task_progress(
-                job_id,
-                int(20 + 80 * (processed / max(total_items, 1))),
-                f"Génération: {processed}/{total_items} articles...",
-            )
-
-    for item in fin_prods:
-        item_id = item["id"]
-        existing = await query_sql_async(
-            "SELECT 1 FROM catalog_embeddings WHERE item_kind = 'finished' AND item_id = :item_id LIMIT 1",
-            {"item_id": item_id},
-        )
-        if existing:
-            continue
-
-        text = f"Produit fini: {item['name']}, unité: {item.get('default_unit') or 'kg'}"
-
-        emb = await get_embedding(text, api_key)
-        if emb:
-            emb_val = f"[{','.join(str(x) for x in emb)}]" if has_vector else json.dumps(emb)
-            emb_expr = "CAST(:embedding AS vector)" if has_vector else ":embedding"
-            await execute_sql_async(
-                f"INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
-                f"VALUES ('finished', :item_id, :text_content, {emb_expr}) ON CONFLICT DO NOTHING",
-                {"item_id": item_id, "text_content": text, "embedding": emb_val},
-            )
-            processed += 1
-            await update_task_progress(
-                job_id,
-                int(20 + 80 * (processed / max(total_items, 1))),
-                f"Génération: {processed}/{total_items} articles...",
-            )
-
-    # Indexer le manuel utilisateur bilingue pour la recherche vectorielle (RAG Hybride)
     from app.modules.admin.manual_web import SPECIFIC_CHAPTER_DATA
 
+    items = await query_sql_async("""
+        SELECT 'raw' AS kind, id, name, unit FROM raw_materials AS raw
+        WHERE NOT EXISTS (
+            SELECT 1 FROM catalog_embeddings WHERE item_kind = 'raw' AND item_id = raw.id
+        )
+        UNION ALL
+        SELECT 'finished', id, name, default_unit FROM finished_products AS product
+        WHERE NOT EXISTS (
+            SELECT 1 FROM catalog_embeddings WHERE item_kind = 'finished' AND item_id = product.id
+        )
+        ORDER BY kind DESC, id
+    """)
+    pending: list[tuple[str, int, str]] = []
+    for item in items:
+        label = "Matière première" if item["kind"] == "raw" else "Produit fini"
+        content = f"{label}: {item['name']}, unité: {item['unit'] or 'kg'}"
+        pending.append((item["kind"], item["id"], content))
+
+    indexed = await query_sql_async(
+        "SELECT item_id, text_content FROM catalog_embeddings WHERE item_kind = 'manual' AND embedding IS NOT NULL"
+    )
+    chapters = {row["item_id"]: row["text_content"] for row in indexed}
     for key, data in SPECIFIC_CHAPTER_DATA.items():
         try:
             major, minor = map(int, key.split("-"))
-            m_id = major * 100 + minor
-        except ValueError as exc:
-            logger.debug("Skipping manual section with non-numeric key %r: %s", key, exc)
+        except ValueError:
             continue
-        existing = await query_sql_async(
-            "SELECT 1 FROM catalog_embeddings WHERE item_kind = 'manual' AND item_id = :item_id LIMIT 1",
-            {"item_id": m_id},
+        chapter_id = major * 100 + minor
+        content = (
+            f"Section Manuel {key}: {data.get('fr_title')} / {data.get('ar_title')}. "
+            f"Usage: {' '.join(data.get('fr_usage', []))} {' '.join(data.get('ar_usage', []))}. "
+            f"Exemple: {data.get('fr_example')} {data.get('ar_example')}"
         )
-        if existing:
-            continue
-        text = f"Section Manuel {key}: {data.get('fr_title')} / {data.get('ar_title')}. Usage: {' '.join(data.get('fr_usage', []))} {' '.join(data.get('ar_usage', []))}. Exemple: {data.get('fr_example')} {data.get('ar_example')}"
-        emb = await get_embedding(text, api_key)
-        if emb:
-            emb_val = f"[{','.join(str(x) for x in emb)}]" if has_vector else json.dumps(emb)
-            emb_expr = "CAST(:embedding AS vector)" if has_vector else ":embedding"
-            await execute_sql_async(
-                f"INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
-                f"VALUES ('manual', :item_id, :text_content, {emb_expr}) ON CONFLICT DO NOTHING",
-                {"item_id": m_id, "text_content": text, "embedding": emb_val},
-            )
-            processed += 1
+        if chapters.get(chapter_id) != content:
+            pending.append(("manual", chapter_id, content))
+
+    processed = 0
+    if pending:
+        has_vector = await query_sql_async("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+        expression = "CAST(:embedding AS vector)" if has_vector else ":embedding"
+        await update_task_progress(job_id, 20, f"Traitement de {len(pending)} articles...")
+        for position, (kind, item_id, content) in enumerate(pending, start=1):
+            embedding = await get_embedding(content, api_key)
+            if embedding:
+                inserted = await execute_sql_async(
+                    "INSERT INTO catalog_embeddings (item_kind, item_id, text_content, embedding) "
+                    f"VALUES (:kind, :item_id, :content, {expression}) "
+                    "ON CONFLICT (item_kind, item_id) DO UPDATE SET "
+                    "text_content = EXCLUDED.text_content, embedding = EXCLUDED.embedding "
+                    "WHERE catalog_embeddings.item_kind = 'manual' AND "
+                    "(catalog_embeddings.embedding IS NULL OR catalog_embeddings.text_content IS DISTINCT FROM EXCLUDED.text_content)",
+                    {"kind": kind, "item_id": item_id, "content": content, "embedding": json.dumps(embedding)},
+                )
+                if inserted == 1:
+                    processed += 1
+            if position < len(pending):
+                await update_task_progress(
+                    job_id, 20 + 80 * position // len(pending), f"Génération: {position}/{len(pending)} articles..."
+                )
 
     await update_task_progress(
         job_id, 100, f"Génération terminée. {processed} nouveaux articles indexés sémantiquement."
@@ -504,6 +467,7 @@ async def enqueue_background_task(task_name: str, *args: Any, db=None, **kwargs:
 
 _worker_thread = None
 _worker_running = False
+_worker_lock = threading.Lock()
 
 
 async def execute_job(job_id: int, task_name: str, payload_str: str) -> None:
@@ -597,26 +561,41 @@ def cleanup_background_jobs():
         logger.error("Failed to run background jobs cleanup: %s", exc)
 
 
+def _close_job_listener(conn) -> None:
+    if conn is None:
+        return
+    try:
+        conn.execute("UNLISTEN background_jobs_channel").close()
+        conn.commit()
+    except Exception as exc:
+        logger.debug("Worker UNLISTEN failed", error=str(exc))
+    finally:
+        try:
+            conn.close()
+        except Exception as exc:
+            logger.debug("Worker LISTEN connection close failed", error=str(exc))
+
+
 def _worker_poll_loop():
     global _worker_running
     from app.core.config import DATABASE_URL
-    from app.core.database import db_transaction, pool_manager
+    from app.core.database import db_transaction, pool_manager, postgres_listener_fileno
     from app.core.events import WORKER_ID
 
     listen_conn = None
     listen_fileno = None
     try:
         listen_conn = pool_manager.connect_database(DATABASE_URL)
-        listen_conn.execute("LISTEN background_jobs_channel")
+        listen_conn.execute("LISTEN background_jobs_channel").close()
         listen_conn.commit()
-        raw = getattr(listen_conn, "conn", None) or getattr(listen_conn, "_conn", listen_conn)
-        sock = getattr(raw, "_sock", None) or getattr(raw, "sock", None)
-        if sock:
-            listen_fileno = sock.fileno()
+        listen_fileno = postgres_listener_fileno(listen_conn)
+        if listen_fileno is not None:
             logger.info("LISTEN active on background_jobs_channel (fd=%d)", listen_fileno)
     except Exception as e:
         logger.info("LISTEN setup for jobs failed: %s", e)
+        _close_job_listener(listen_conn)
         listen_conn = None
+        listen_fileno = None
 
     last_cleanup = 0
 
@@ -659,8 +638,10 @@ def _worker_poll_loop():
                             """,
                             (WORKER_ID,),
                         )
-                        job = cur.fetchone()
-                        conn.commit()
+                        try:
+                            job = cur.fetchone()
+                        finally:
+                            cur.close()
                 except Exception as e:
                     err_str = str(e)
                     # Code 42P01 = relation does not exist.
@@ -721,23 +702,16 @@ def _worker_poll_loop():
                         readable, _, _ = select.select([listen_fileno], [], [], 5.0)
                         if readable:
                             try:
+                                listen_conn.execute("SELECT 1").close()
                                 listen_conn.commit()
                             except Exception:
                                 logger.debug("LISTEN connection commit failed, will reconnect")
-                                try:
-                                    if listen_conn is not None:
-                                        listen_conn.close()
-                                except Exception:
-                                    pass
+                                _close_job_listener(listen_conn)
                                 listen_conn = None
                                 listen_fileno = None
                                 time.sleep(1.0)
                     except (OSError, ValueError):
-                        try:
-                            if listen_conn is not None:
-                                listen_conn.close()
-                        except Exception:
-                            pass
+                        _close_job_listener(listen_conn)
                         listen_conn = None
                         listen_fileno = None
                         time.sleep(5.0)
@@ -747,16 +721,14 @@ def _worker_poll_loop():
                 logger.error("Error in background worker loop: %s", exc)
                 time.sleep(5.0)
     finally:
-        if listen_conn is not None:
-            try:
-                listen_conn.close()
-            except Exception:
-                logger.debug("Worker LISTEN connection close error")
+        _close_job_listener(listen_conn)
 
 
 def start_worker():
     global _worker_thread, _worker_running
-    if not _worker_running:
+    with _worker_lock:
+        if _worker_thread is not None and _worker_thread.is_alive():
+            return
         cleanup_background_jobs()
         _worker_running = True
         _worker_thread = threading.Thread(target=_worker_poll_loop, daemon=True)
@@ -766,8 +738,12 @@ def start_worker():
 
 def stop_worker():
     global _worker_running, _worker_thread
-    _worker_running = False
-    if _worker_thread is not None and _worker_thread.is_alive():
-        _worker_thread.join(timeout=5.0)
-    _worker_thread = None
+    with _worker_lock:
+        _worker_running = False
+        thread = _worker_thread
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=5.0)
+    with _worker_lock:
+        if thread is _worker_thread and thread is not None and not thread.is_alive():
+            _worker_thread = None
     logger.info("Background jobs worker stop requested")

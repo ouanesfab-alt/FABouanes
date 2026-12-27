@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from decimal import Decimal
 
+from app.core.exceptions import ValidationError
 from app.core.model_utils import to_gmt1
 from app.core.models import (
     Client,
@@ -140,8 +141,8 @@ async def _transactions_context_impl(
     if date_filter:
         try:
             db_date_filter = dt_class.strptime(date_filter, "%Y-%m-%d").date()
-        except ValueError:
-            pass
+        except ValueError as exc:
+            raise ValidationError("Date d'opération invalide. Format attendu : AAAA-MM-JJ.", field="date") from exc
 
     queries = []
 
@@ -174,7 +175,7 @@ async def _transactions_context_impl(
         )
         p_designation = case(
             (Purchase.finished_product_id.isnot(None), FinishedProduct.name),
-            else_=RawMaterial.name,
+            else_=func.coalesce(func.nullif(func.trim(Purchase.custom_item_name), ""), RawMaterial.name),
         )
 
         p_stmt = (
@@ -207,6 +208,7 @@ async def _transactions_context_impl(
             p_stmt = p_stmt.where(
                 or_(
                     func.lower(func.coalesce(Supplier.name, "")).like(like_pat),
+                    func.lower(Purchase.custom_item_name).like(like_pat),
                     func.lower(func.coalesce(RawMaterial.name, "")).like(like_pat),
                     func.lower(func.coalesce(FinishedProduct.name, "")).like(like_pat),
                 )
@@ -246,7 +248,7 @@ async def _transactions_context_impl(
                 literal("raw").label("row_kind"),
                 RawSale.sale_date.label("sale_date"),
                 Client.name.label("client_name"),
-                RawMaterial.name.label("item_name"),
+                func.coalesce(func.nullif(func.trim(RawSale.custom_item_name), ""), RawMaterial.name).label("item_name"),
                 RawSale.quantity.label("quantity"),
                 RawSale.unit.label("unit"),
                 RawSale.unit_price.label("unit_price"),
@@ -385,6 +387,7 @@ async def _transactions_context_impl(
         combined.c.tx_date.desc(),
         combined.c.tx_created_at.desc(),
         combined.c.id.desc(),
+        combined.c.tx_kind.asc(),
     )
 
     count_stmt = select(func.count()).select_from(combined)
@@ -520,7 +523,7 @@ def _stock_discrepancies(model, kind):
             and_(model.stock_qty > 0, model.avg_cost.is_(None)),
             StockMovement.stock_after != model.stock_qty,
         )
-    )
+    ).execution_options(populate_existing=True)
 
 
 async def reconcile_stock_balance(db: AsyncSession | None = None) -> dict:

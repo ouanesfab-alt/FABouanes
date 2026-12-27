@@ -1,1056 +1,448 @@
 # -*- coding: utf-8 -*-
+"""Bilingual (FR/AR) user manual served lazily from GET /manual/chapter/{chapter_id}.
+
+Single source of truth for both the Admin manual panel and assistant RAG search
+(`app.modules.assistant.rag` imports `SPECIFIC_CHAPTER_DATA`).
+Every chapter reflects real routes, workflows, and keyboard shortcuts.
+"""
 from __future__ import annotations
 
-import re
+import html
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from app.web.deps import get_current_user
 
-# Dict mapping chapter IDs to HTML content
 MANUAL_CHAPTERS: dict[str, str] = {}
 
 router = APIRouter()
 
-# Detailed specific data for each of the 54 chapters (Bilingual)
-SPECIFIC_CHAPTER_DATA = {
+SPECIFIC_CHAPTER_DATA: dict[str, dict[str, Any]] = {
     "1-1": {
-        "fr_title": "💡 Guide pas-à-pas : Démarrage rapide",
-        "ar_title": "💡 خطوة بخطوة : البدء السريع",
+        "fr_title": "Connexion, session et mot de passe",
+        "ar_title": "الدخول والجلسة وكلمة المرور",
+        "fr_summary": "L'accès à FABOuanes est protégé par compte utilisateur et code PIN (ou mot de passe) avec déconnexion automatique après 15 minutes d'inactivité.",
+        "ar_summary": "الدخول إلى فاب وناس محمي بحساب مستخدم ورمز PIN (أو كلمة مرور)، وتُغلق الجلسة تلقائيًا بعد 15 دقيقة من عدم الاستخدام.",
         "fr_usage": [
-            "Double-cliquez sur l'icône du bureau.",
-            "Entrez votre code PIN par défaut.",
-            "Consultez les indicateurs clés.",
+            "Saisissez votre identifiant et votre code PIN (4 chiffres par défaut) sur la page de connexion.",
+            "En cas de première connexion avec un mot de passe par défaut, changez-le immédiatement sur l'écran demandé.",
+            "Pour modifier votre code plus tard : menu utilisateur (en haut à droite) → Mot de passe (/change-password).",
+            "Cliquez sur Déconnexion avant de quitter le poste ; la session est aussi révoquée automatiquement après un changement de mot de passe.",
         ],
-        "ar_usage": ["انقر نقرًا مزدوجًا على أيقونة البرنامج.", "أدخل رمز PIN الافتراضي.", "راجع مؤشرات الأداء الحالية."],
-        "fr_example": "Lancer l'application et se connecter avec le compte administrateur en moins de 10 secondes.",
-        "ar_example": "تشغيل البرنامج والدخول باستخدام حساب المدير في أقل من 10 ثوانٍ.",
+        "ar_usage": [
+            "أدخل اسم المستخدم ورمز PIN (4 أرقام افتراضيًا) في صفحة الدخول.",
+            "عند أول دخول بكلمة مرور افتراضية، غيّرها فورًا في الشاشة التي تظهر لك.",
+            "لتغيير الرمز لاحقًا: قائمة المستخدم (أعلى اليمين) ← كلمة المرور (/change-password).",
+            "اضغط تسجيل الخروج قبل مغادرة الجهاز، كما تُلغى الجلسات السابقة تلقائيًا بعد تغيير كلمة المرور.",
+        ],
+        "fr_example": "Si vous saisissez un mauvais code plusieurs fois, le compte est temporairement verrouillé (erreur HTTP 423/429) pour bloquer les essais abusifs.",
+        "ar_example": "عند إدخال رمز خاطئ عدة مرات، يُقفل الحساب مؤقتًا (HTTP 423/429) لمنع المحاولات غير المصرح بها.",
     },
     "1-2": {
-        "fr_title": "🔒 Sécurisation de l'accès",
-        "ar_title": "🔒 تأمين الوصول للحساب",
+        "fr_title": "Accès mobile et mode hors-ligne",
+        "ar_title": "الوصول من الهاتف والعمل دون إنترنت",
+        "fr_summary": "Le téléphone accède à la même interface web via le réseau local (sans application à installer). La pastille réseau en haut suit l'état de connexion et les opérations en attente.",
+        "ar_summary": "يمكن للهاتف فتح نفس الواجهة عبر الشبكة المحلية دون تثبيت تطبيق منفصل. تعرض شارة الشبكة العلوية حالة الاتصال والعمليات المنتظرة.",
         "fr_usage": [
-            "Saisissez votre code PIN.",
-            "La session expire après 15 min d'inactivité.",
-            "Bouton déconnexion en haut à droite.",
+            "Ouvrez Outils → Connexion mobile (/mobile-connect) sur le poste principal.",
+            "Scannez le QR code affiché avec l'appareil photo du téléphone (connecté au même réseau Wi-Fi local).",
+            "En cas de coupure réseau, la pastille en haut passe en Hors-ligne et affiche le nombre d'opérations locales en attente ou en conflit.",
+            "Au retour du réseau, cliquez sur la pastille pour lancer la synchronisation et vérifiez immédiatement s'il reste un conflit (badge rouge).",
         ],
         "ar_usage": [
-            "أدخل رمز PIN الخاص بك.",
-            "تنتهي الجلسة تلقائيًا بعد 15 دقيقة من عدم الاستخدام.",
-            "زر تسجيل الخروج في أعلى اليمين.",
+            "افتح الأدوات ← اتصال الهاتف (/mobile-connect) على الحاسوب الرئيسي.",
+            "امسح رمز QR بكاميرا الهاتف المتصل بنفس شبكة Wi-Fi المحلية.",
+            "عند انقطاع الشبكة، تتحول الشارة العلوية إلى «دون اتصال» وتعرض عدد العمليات المعلقة أو المتعارضة.",
+            "عند عودة الشبكة، اضغط على الشارة للمزامنة وتحقق فورًا من عدم بقاء أي تعارض (شارة حمراء).",
         ],
-        "fr_example": "L'opérateur se déconnecte avant de laisser son poste pour éviter les écritures non autorisées.",
-        "ar_example": "يقوم العامل بتسجيل الخروج قبل مغادرة مكتبه لتفادي أي عمليات غير مصرح بها.",
+        "fr_example": "Un conflit hors-ligne (ex. stock insuffisant ou doublon) n'est jamais marqué comme réussi : corrigez ou relancez l'opération depuis la file d'attente.",
+        "ar_example": "التعارض أثناء المزامنة (مثل نقص المخزون أو التكرار) لا يُسجَّل أبدًا كعملية ناجحة حتى تتم مراجعته وتصحيحه.",
     },
     "1-3": {
-        "fr_title": "📲 Couplage Mobile QR Link",
-        "ar_title": "📲 ربط الهاتف برمز QR",
+        "fr_title": "Interface, thème, sons et fenêtre bureau",
+        "ar_title": "الواجهة والمظهر والصوت ونافذة سطح المكتب",
+        "fr_summary": "Personnalisez votre confort visuel depuis la barre supérieure. Les préférences d'affichage sont sauvegardées sur le navigateur.",
+        "ar_summary": "خصّص راحة العرض من الشريط العلوي، وتُحفظ تفضيلات الواجهة في المتصفح.",
         "fr_usage": [
-            "Allez dans Profil > Connexion Mobile.",
-            "Scannez le QR Code avec votre smartphone.",
-            "Validez l'accès sur votre téléphone.",
+            "Icône Soleil/Lune : bascule instantanément entre mode clair et mode sombre.",
+            "Icône Haut-parleur : active ou coupe les effets sonores de clic, succès et erreur.",
+            "Bouton Rechercher (ou Ctrl+K) : ouvre la recherche rapide dans toute l'application.",
+            "Application bureau Windows : double-cliquez sur une zone vide de la barre supérieure pour maximiser ou restaurer la fenêtre tout en gardant la barre des tâches visible.",
         ],
         "ar_usage": [
-            "اذهب إلى الحساب > اتصال الهاتف.",
-            "امسح رمز QR باستخدام كاميرا الهاتف.",
-            "أكد الاتصال على شاشة الهاتف.",
+            "أيقونة الشمس/الهلال: التبديل الفوري بين المظهر الفاتح والداكن.",
+            "أيقونة الصوت: تفعيل أو كتم المؤثرات الصوتية للنقر والنجاح والأخطاء.",
+            "زر البحث (أو Ctrl+K): فتح البحث السريع في كامل التطبيق.",
+            "نسخة سطح المكتب Windows: انقر نقرًا مزدوجًا على منطقة فارغة في الشريط العلوي للتكبير أو الاستعادة مع إبقاء شريط المهام ظاهرًا.",
         ],
-        "fr_example": "Scanner le code dynamique pour suivre les ventes en direct depuis le dépôt avec votre smartphone.",
-        "ar_example": "مسح الرمز الديناميكي لمتابعة المبيعات مباشرة من المستودع بهاتفك المحمول.",
-    },
-    "1-4": {
-        "fr_title": "🎨 Personnalisation thématique",
-        "ar_title": "🎨 تخصيص المظهر والواجهة",
-        "fr_usage": [
-            "Cliquez sur l'icône soleil/lune.",
-            "Sélectionnez la police préférée.",
-            "Activez la barre de navigation verticale.",
-        ],
-        "ar_usage": ["انقر على رمز الشمس/الهلال.", "اختر نوع الخط المفضل.", "قم بتفعيل القائمة الجانبية العمودية."],
-        "fr_example": 'Choisir la police "Plus Jakarta" et le mode sombre pour un meilleur confort visuel nocturne.',
-        "ar_example": 'اختيار خط "Plus Jakarta" والمظهر المظلم لراحة أفضل للعينين ليلاً.',
-    },
-    "1-5": {
-        "fr_title": "🔑 Gestion de votre mot de passe",
-        "ar_title": "🔑 إدارة وتغيير كلمة المرور",
-        "fr_usage": [
-            "Allez dans Profil > Sécurité.",
-            "Saisissez l'ancien mot de passe.",
-            "Entrez et confirmez le nouveau code.",
-        ],
-        "ar_usage": ["اذهب إلى الحساب > الأمان.", "أدخل كلمة المرور القديمة.", "أدخل الكود الجديد وأكده."],
-        "fr_example": "Mettre à jour le code d'accès chaque mois pour préserver l'intégrité des comptes.",
-        "ar_example": "تحديث كود الدخول شهريًا لحماية سرية البيانات والحسابات.",
-    },
-    "1-6": {
-        "fr_title": "🍪 Cookies de session & Sécurité web",
-        "ar_title": "🍪 ملفات الارتباط وحماية الجلسة",
-        "fr_usage": [
-            "Le système utilise des cookies chiffrés.",
-            "Protection automatique contre les failles CSRF.",
-            "Ne pas partager sa session.",
-        ],
-        "ar_usage": [
-            "يستخدم النظام ملفات تعريف مشفرة.",
-            "حماية تلقائية ضد ثغرات الاختراق CSRF.",
-            "لا تشارك جلستك مع أجهزة أخرى.",
-        ],
-        "fr_example": "Les transferts de données sensibles vers le serveur local sont sécurisés et authentifiés.",
-        "ar_example": "تأمين نقل البيانات الحساسة إلى الخادم المحلي والتحقق من الهوية.",
+        "fr_example": "Pour déplacer la fenêtre sans bordures sur Windows, maintenez le bouton gauche sur une zone vide de la barre supérieure et glissez (seuil 4 px).",
+        "ar_example": "لتحريك النافذة على Windows، اضغط باستمرار على منطقة فارغة في الشريط العلوي واسحب.",
     },
     "2-1": {
-        "fr_title": "📊 Analyse des indicateurs financiers (KPIs)",
-        "ar_title": "📊 تحليل مؤشرات الأداء المالي",
+        "fr_title": "Tableau de bord : KPIs et graphiques",
+        "ar_title": "لوحة القيادة: المؤشرات والرسوم البيانية",
+        "fr_summary": "Le tableau de bord (/dashboard) regroupe les ventes, encaissements, bénéfices et créances clients en direct, calculés depuis les écritures PostgreSQL.",
+        "ar_summary": "تجمع لوحة القيادة (/dashboard) المبيعات والتحصيلات والأرباح والديون مباشرة من قاعدة البيانات PostgreSQL.",
         "fr_usage": [
-            "Consultez le bandeau supérieur du Dashboard.",
-            "Vérifiez le chiffre d'affaires et les créances.",
-            "Les chiffres s'actualisent en temps réel.",
+            "Utilisez les boutons de période (Jour, Semaine, Mois, etc.) pour comparer l'activité.",
+            "Consultez les courbes et les cartes KPI pour suivre l'évolution des ventes, de la caisse, du bénéfice et des créances.",
+            "Pour contrôler la clôture d'une journée précise, utilisez la consultation à date (/api/kpi-at-date).",
+            "Utilisez le bouton + Ajouter (ou /operations/new) pour enregistrer directement une nouvelle opération.",
         ],
         "ar_usage": [
-            "راجع الشريط العلوي في لوحة القيادة.",
-            "تحقق من حجم المبيعات والديون المستحقة.",
-            "تتحدث الأرقام تلقائيًا مع كل عملية بيع.",
+            "استخدم أزرار الفترة (يوم، أسبوع، شهر...) لمقارنة النشاط.",
+            "راجع المنحنيات وبطاقات المؤشرات لمتابعة المبيعات والصندوق والأرباح والديون.",
+            "للتحقق من رصيد يوم محدد، راجع المؤشرات حسب التاريخ (/api/kpi-at-date).",
+            "استخدم زر + إضافة للانتقال مباشرة إلى تسجيل عملية جديدة.",
         ],
-        "fr_example": "Vérifier l'encaisse physique du jour à la fermeture pour s'assurer qu'elle correspond au tiroir-caisse.",
-        "ar_example": "التحقق من المداخيل النقدية اليومية عند الإغلاق للتأكد من مطابقتها للصندوق.",
+        "fr_example": "Une vente enregistrée à crédit augmente immédiatement les créances clients et les ventes du jour sans attendre de recalcul manuel.",
+        "ar_example": "تسجيل عملية بيع بالآجل يرفع فورًا من مبيعات اليوم والديون المستحقة دون الحاجة لتحديث يدوي.",
     },
     "2-2": {
-        "fr_title": "📈 Visualisation graphique des performances",
-        "ar_title": "📈 متابعة الرسوم البيانية للمبيعات",
+        "fr_title": "Assistant IA : analyse et actions confirmées",
+        "ar_title": "المساعد الذكي: التحليل والعمليات المؤكدة",
+        "fr_summary": "L'Assistant IA répond aux questions en langage naturel sur vos données en lecture seule (SELECT), lit vos pièces jointes et exige toujours votre confirmation explicite avant toute écriture.",
+        "ar_summary": "يجيب المساعد الذكي عن أسئلتك حول البيانات (قراءة فقط SELECT)، ويستقبل المرفقات، ويطلب دائمًا تأكيدًا صريحًا قبل أي عملية تعديل أو تسجيل.",
         "fr_usage": [
-            "Sélectionnez la période (Jour/Mois/Année).",
-            "Analysez les courbes d'évolution.",
-            "Passez la souris sur les points pour les détails.",
+            "Appuyez sur Ctrl+J (ou / hors champ texte) pour placer le curseur dans la barre de l'Assistant IA.",
+            "Posez une question claire ou cliquez sur une puce rapide (ex. bilan du jour) ; vous pouvez aussi joindre un fichier Excel, PDF ou image.",
+            "Si le navigateur et HTTPS/localhost le permettent, le bouton micro enregistre un message vocal ; en cas d'erreur de lecture audio, rien n'est envoyé.",
+            "Toute action d'écriture (vente, paiement, création) affiche un encadré Validation d'action requise : vérifiez le détail puis cliquez sur Confirmer ou Annuler.",
         ],
         "ar_usage": [
-            "حدد الفترة الزمنية (يوم/شهر/سنة).",
-            "حلل منحنيات تطور الأرباح.",
-            "مرر الفأرة فوق النقاط لعرض التفاصيل.",
+            "اضغط Ctrl+J (أو / خارج حقول الكتابة) للتركيز على شريط المساعد الذكي.",
+            "اطرح سؤالك أو اختر أحد الاختصارات السريعة (مثل ملخص اليوم)، ويمكنك إرفاق ملف Excel أو PDF أو صورة.",
+            "عند توفر دعم الميكروفون (HTTPS أو localhost)، يرسل زر الميكروفون رسالة صوتية؛ وفي حال تعذّر قراءة الصوت لا يُرسل أي طلب.",
+            "أي عملية كتابة (بيع، دفع، إنشاء) تعرض بطاقة تأكيد: راجع التفاصيل ثم اضغط تأكيد أو إلغاء.",
         ],
-        "fr_example": "Comparer le volume des ventes du mois de Juin par rapport à celui de Mai pour ajuster les stocks.",
-        "ar_example": "مقارنة حجم مبيعات شهر جوان بشهر ماي لتعديل كميات الشراء.",
-    },
-    "2-3": {
-        "fr_title": "💬 Assistant IA et validation d'opérations",
-        "ar_title": "💬 سابرينا المساعد الذكي وتأكيد العمليات",
-        "fr_usage": [
-            "Posez une question à l'assistant IA par écrit.",
-            "L'IA analyse et prépare l'action.",
-            'Cliquez sur "Confirmer" pour enregistrer.',
-        ],
-        "ar_usage": [
-            "اكتب سؤالك أو طلبك لسابرينا.",
-            "يقوم الذكاء الاصطnaعي بتحليل الطلب وتحضيره.",
-            'اضغط على زر "تأكيد" لحفظ العملية.',
-        ],
-        "fr_example": 'Dire "Enregistre un paiement de 10000 DA de Amar" et valider le widget généré par l\'IA.',
-        "ar_example": 'كتابة "سجل دفعة بقيمة 10000 دج لعمار" ثم الضغط على تأكيد وحفظ.',
-    },
-    "2-4": {
-        "fr_title": "📜 Suivi de l'historique des conversations",
-        "ar_title": "📜 متابعة وتعديل سجل المحادثات",
-        "fr_usage": [
-            "Ouvrez l'historique du chat.",
-            "Renommez un fil de discussion pour le retrouver.",
-            "Supprimez les anciennes conversations inutiles.",
-        ],
-        "ar_usage": [
-            "افتح سجل المحادثات السابقة.",
-            "أعد تسمية المحادثة لتسهيل العثور عليها.",
-            "احذف المحادثات القديمة وغير الضرورية.",
-        ],
-        "fr_example": 'Renommer une conversation "Analyse Dette Karim Juillet" pour s\'y référer plus tard.',
-        "ar_example": 'إعادة تسمية محادثة إلى "تحليل ديون كريم جويلية" للرجوع إليها لاحقًا.',
-    },
-    "2-5": {
-        "fr_title": "📉 Évaluation et rapports de tendances",
-        "ar_title": "📉 تحليل ومقارنة اتجاهات السوق",
-        "fr_usage": [
-            "Consultez le comparatif J-7.",
-            "Identifiez les produits les plus vendus.",
-            "Adaptez vos tarifs selon l'évolution du marché.",
-        ],
-        "ar_usage": [
-            "راجع مقارنة المبيعات مع الأسبوع الماضي.",
-            "حدد السلع الأكثر طلبًا في السوق.",
-            "عدل أسعار البيع بناءً على التغيرات.",
-        ],
-        "fr_example": "Constater une hausse de 15% sur l'aliment bovin et commander plus de matières premières.",
-        "ar_example": "ملاحظة زيادة بـ 15% في طلب علف التسمين وزيادة كمية المواد الأولية.",
-    },
-    "2-6": {
-        "fr_title": "🔔 Notifications instantanées WebSocket",
-        "ar_title": "🔔 التنبيهات الفورية والمزامنة",
-        "fr_usage": [
-            "Les alertes apparaissent en haut de l'écran.",
-            "S'affiche lors d'un stock bas ou d'un backup.",
-            "Cliquez sur le badge pour lire.",
-        ],
-        "ar_usage": [
-            "تظهر التنبيهات فورًا في أعلى الشاشة.",
-            "تنبيه عند انخفاض المخزون أو إتمام النسخ.",
-            "انقر على أيقونة الجرس للتفاصيل.",
-        ],
-        "fr_example": "Recevoir une alerte sonore et visuelle immédiate quand le stock de Son de Blé atteint 0 sac.",
-        "ar_example": "تلقي تنبيه فوري بالصوت والصورة عند نفاد مادة النخالة من المستودع.",
+        "fr_example": "La configuration du modèle (Gemini ou Ollama local) et de la clé API se gère dans Paramètres & supervision → Assistant IA (/admin).",
+        "ar_example": "يتم ضبط النموذج (Gemini أو Ollama المحلي) ومفتاح API من الإعدادات والمراقبة ← المساعد الذكي (/admin).",
     },
     "3-1": {
-        "fr_title": "👥 Création et modification des clients",
-        "ar_title": "👥 إضافة وتعديل بطاقات العملاء",
+        "fr_title": "Clients et fournisseurs",
+        "ar_title": "العملاء والموردون",
+        "fr_summary": "La section Contacts (/contacts) centralise les fiches clients et fournisseurs, leurs soldes, plafonds de crédit et historiques complets.",
+        "ar_summary": "تجمع صفحة جهات الاتصال (/contacts) بطاقات العملاء والموردين والأرصدة وسقف الائتمان وسجل الحركات.",
         "fr_usage": [
-            "Allez dans Contacts > Clients.",
-            "Remplissez le nom, téléphone et solde de départ.",
-            "La suppression est bloquée si le client a des bons.",
+            "Ouvrez Contacts puis filtrez sur Clients ou Fournisseurs, ou utilisez la recherche.",
+            "Lors de la création d'un client, renseignez le nom, le téléphone, le solde initial et le plafond de crédit (0 = illimité).",
+            "Cliquez sur le nom d'un contact pour ouvrir sa fiche détaillée, consulter ses mouvements ou modifier ses informations.",
+            "Un contact lié à des opérations existantes ne peut pas être supprimé tant que son historique n'est pas traité (intégrité comptable).",
         ],
         "ar_usage": [
-            "اذهب إلى جهات الاتصال > العملاء.",
-            "أدخل الاسم، الهاتف، والرصيد الافتتاحي.",
-            "يُحظر حذف الزبون إذا كانت له فواتير.",
+            "افتح جهات الاتصال ثم صفِّ بين العملاء والموردين أو استخدم البحث.",
+            "عند إنشاء عميل، أدخل الاسم ورقم الهاتف والرصيد الافتتاحي وسقف الائتمان (0 = غير محدود).",
+            "انقر على اسم العميل أو المورد لفتح بطاقته التفصيلية ومراجعة حركاته أو تعديل بياناته.",
+            "لا يمكن حذف جهة اتصال مرتبطة بفواتير أو دفعات قائمة حفاظًا على سلامة الحسابات.",
         ],
-        "fr_example": 'Créer la fiche de "Aanouche Amar" avec une dette initiale de 68 850 DA.',
-        "ar_example": 'إنشاء بطاقة زبون باسم "عنوش عمار" مع دين أولي بقيمة 68,850 دج.',
+        "fr_example": "Un client avec solde négatif dispose d'une avance (crédit en sa faveur) ; elle apparaît séparément des créances dans le bilan SCF.",
+        "ar_example": "العميل ذو الرصيد السالب لديه تسبيق لصالحه، ويظهر منفصلاً عن الديون المستحقة في الميزانية المحاسبية SCF.",
     },
     "3-2": {
-        "fr_title": "📥 Importation Excel pas-à-pas",
-        "ar_title": "📥 دليل استيراد البيانات من إكسل",
+        "fr_title": "Import Excel des clients",
+        "ar_title": "استيراد العملاء من ملفات Excel",
+        "fr_summary": "Importez un ou plusieurs fichiers Excel clients (/contacts/clients/import-excel) avec prévisualisation obligatoire avant validation en base.",
+        "ar_summary": "يمكن استيراد ملف واحد أو عدة ملفات Excel للعملاء (/contacts/clients/import-excel) مع معاينة إلزامية قبل الحفظ النهائي.",
         "fr_usage": [
-            "Utilisez un fichier Excel par client.",
-            "Le système lit la dernière ligne comme dette finale.",
-            "Vérifiez la prévisualisation avant validation.",
+            "Allez dans Contacts → Import Excel (/contacts/clients/import-excel).",
+            "Sélectionnez un ou plusieurs fichiers .xlsx puis lancez la prévisualisation.",
+            "Contrôlez chaque fiche prévisualisée (nom, solde final, avertissements éventuels et détection de doublons dans le lot).",
+            "Validez l'import uniquement après vérification ; vous pouvez aussi importer ou écarter une fiche individuellement depuis l'aperçu.",
         ],
         "ar_usage": [
-            "استخدم ملف إكسل مستقل لكل زبون.",
-            "يعتمد البرنامج السطر الأخير كدين نهائي.",
-            "راجع جدول البيانات جيدًا قبل التأكيد.",
+            "اذهب إلى جهات الاتصال ← استيراد Excel (/contacts/clients/import-excel).",
+            "اختر ملف .xlsx واحدًا أو أكثر ثم شغّل المعاينة.",
+            "راجع كل بطاقة (الاسم، الرصيد النهائي، التنبيهات وأي أسماء مكررة داخل الدفعة).",
+            "أكد الاستيراد بعد التحقق فقط؛ ويمكن استيراد أو تجاهل بطاقة واحدة من المعاينة.",
         ],
-        "fr_example": "Importer Aanouche_Amar.xlsx contenant 25 lignes. Le solde final de 318 150 DA devient sa dette actuelle.",
-        "ar_example": "استيراد ملف Aanouche_Amar.xlsx يحتوي على 25 حركة، ليعتمد رصيد 318,150 دج كدين للزبون.",
-    },
-    "3-3": {
-        "fr_title": "⏸️ Contrôle de la barre de progrès d'import",
-        "ar_title": "⏸️ شريط التقدم واستيراد الملفات الكبيرة",
-        "fr_usage": [
-            "Suivez la progression de l'import en temps réel.",
-            "Bouton Pause pour suspendre le traitement.",
-            "Reprenez ou annulez à tout moment.",
-        ],
-        "ar_usage": [
-            "تابع تقدم عملية الاستيراد في الوقت الفعلي.",
-            "اضغط على زر إيقاف مؤقت لتعليق العملية.",
-            "استأنف الاستيراد أو ألغه في أي وقت.",
-        ],
-        "fr_example": "Mettre en pause l'import d'un lot de 100 fichiers clients pour vérifier une information, puis reprendre.",
-        "ar_example": "إيقاف استيراد 100 ملف عميل مؤقتًا للتحقق من معلومة، ثم الاستئناف.",
-    },
-    "3-4": {
-        "fr_title": "🏢 Gestion des fournisseurs et de leurs soldes",
-        "ar_title": "🏢 إدارة الموردين وحسابات الشراء",
-        "fr_usage": [
-            "Allez dans Contacts > Fournisseurs.",
-            "Suivez vos dettes d'achats de matières premières.",
-            "Réglez les factures pour mettre à jour le solde.",
-        ],
-        "ar_usage": [
-            "اذهب إلى جهات الاتصال > الموردون.",
-            "تابع ديون شراء المواد الأولية للمطحنة.",
-            "سجل المدفوعات لتحديث رصيد المورد.",
-        ],
-        "fr_example": 'Enregistrer une dette de 150 000 DA auprès du fournisseur "Moulins d\'Alger".',
-        "ar_example": 'تسجيل دين شراء بقيمة 150,000 دج لمورد المواد الأولية "مطاحن الجزائر".',
-    },
-    "3-5": {
-        "fr_title": "🧹 Fusion des fiches clients dupliquées",
-        "ar_title": "🧹 دمج حسابات العملاء المتكررة",
-        "fr_usage": [
-            "Sélectionnez l'outil de fusion.",
-            "Choisissez la fiche principale à conserver.",
-            "Fusionnez pour regrouper tous les historiques financiers.",
-        ],
-        "ar_usage": [
-            "اختر أداة دمج الحسابات المتكررة.",
-            "حدد الحساب الرئيسي الذي تريد الاحتفاظ به.",
-            "اضغط دمج لتوحيد الحركات المالية والحسابات.",
-        ],
-        "fr_example": 'Fusionner "Aanouche A." avec "Aanouche Amar" pour regrouper leurs transactions sous une seule fiche.',
-        "ar_example": 'دمج حساب "عنوش ع." مع حساب "عنوش عمار" لتوحيد كشف الحساب والرصيد.',
-    },
-    "3-6": {
-        "fr_title": "📤 Exportation des contacts vers Excel",
-        "ar_title": "📤 تصدير جهات الاتصال إلى ملف إكسل",
-        "fr_usage": [
-            "Allez dans la liste des contacts.",
-            'Cliquez sur le bouton "Exporter".',
-            "Le fichier se télécharge dans votre dossier de téléchargements.",
-        ],
-        "ar_usage": [
-            "اذهب إلى قائمة جهات الاتصال.",
-            'اضغط على زر "تصدير القائمة".',
-            "يتم تحميل ملف Excel مباشرة في جهازك.",
-        ],
-        "fr_example": "Exporter la liste complète des clients débiteurs pour faire un point de recouvrement hors ligne.",
-        "ar_example": "تصدير قائمة الزبائن الذين لديهم ديون لمراجعتها ومتابعة التحصيل.",
+        "fr_example": "Si le même nom de client apparaît deux fois dans les fichiers sélectionnés, la prévisualisation signale le doublon avant toute écriture.",
+        "ar_example": "إذا تكرر اسم العميل مرتين في الملفات المختارة، تنبهك المعاينة قبل تسجيل أي بيانات في القاعدة.",
     },
     "4-1": {
-        "fr_title": "🛒 Saisie d'une vente à crédit ou versement",
-        "ar_title": "🛒 تسجيل عملية بيع أو تحصيل نقد",
+        "fr_title": "Ventes comptant et crédit",
+        "ar_title": "المبيعات النقدية وبالآجل",
+        "fr_summary": "Enregistrez des ventes à une ou plusieurs lignes (/operations/new?mode=vente). Les totaux sont arrondis ligne par ligne au centime (ROUND_HALF_EVEN), identiques entre l'écran et le serveur.",
+        "ar_summary": "سجّل عمليات البيع بسطر واحد أو عدة أسطر (/operations/new?mode=vente). تُقرّب المبالغ لكل سطر إلى السنتيم (ROUND_HALF_EVEN) بنفس القاعدة في الواجهة والخادم.",
         "fr_usage": [
-            "Ouvrez Opérations > Nouvelle Vente.",
-            "Sélectionnez l'article, saisissez la quantité.",
-            "Le solde restant se met à jour instantanément.",
+            "Appuyez sur Ctrl+N (ou Opérations → Ajouter → Vente) et choisissez le client et le mode de règlement (comptant ou crédit).",
+            "Ajoutez les lignes produit/quantité/prix. Sur le clavier, Entrée passe de l'article → quantité → prix → nouvelle ligne.",
+            "Si le client a un plafond de crédit, le badge affiche en direct l'encours, le disponible ou une alerte de dépassement.",
+            "En cas de dépassement, l'enregistrement est refusé (HTTP 422) en conservant toutes vos lignes et notes, sauf si vous cochez l'autorisation exceptionnelle.",
         ],
         "ar_usage": [
-            "افتح العمليات > بيع جديد.",
-            "اختر المادة وأدخل الكمية المباعة.",
-            "يتم حساب وتحديث الدين المتبقي في نفس اللحظة.",
+            "اضغط Ctrl+N (أو العمليات ← إضافة ← بيع) واختر العميل وطريقة الدفع (نقدًا أو بالآجل).",
+            "أضف أسطر المنتج والكمية والسعر؛ ومفتاح Enter ينقلك تلقائيًا من المادة ← الكمية ← السعر ← سطر جديد.",
+            "إذا كان للعميل سقف ائتمان، تعرض الشارة الرصيد الحالي والمتاح أو تنبيه التجاوز فورًا.",
+            "عند تجاوز السقف يُرفض الحفظ (HTTP 422) مع الاحتفاظ بكل الأسطر والملاحظات، ما لم يتم تفعيل الاستثناء.",
         ],
-        "fr_example": "Vente de 20 sacs d'orge à crédit pour 92 000 DA, le solde du client augmente automatiquement.",
-        "ar_example": "بيع 20 كيس شعير بقيمة 92,000 دج بالدين، يرتفع رصيد دين الزبون تلقائيًا.",
+        "fr_example": "Deux lignes à 5,004 DA totalisent 10,00 DA (5,00 + 5,00) et non 10,01 DA, conformément à la règle d'arrondi comptable par ligne.",
+        "ar_example": "سطران بقيمة 5,004 دج لكل منهما يساويان 10,00 دج (5,00 + 5,00) وليس 10,01 دج وفق قاعدة التقريب لكل سطر.",
     },
     "4-2": {
-        "fr_title": "📦 Approvisionnement & Prix d'achat moyen pondéré (PAMP)",
-        "ar_title": "📦 تسجيل المشتريات وحساب متوسط التكلفة",
+        "fr_title": "Achats fournisseurs et stock",
+        "ar_title": "مشتريات الموردين والمخزون",
+        "fr_summary": "Chaque achat (/operations/new?mode=achat) alimente immédiatement le stock et recalcule le coût moyen pondéré (PAMP) de la matière première ou du produit acheté.",
+        "ar_summary": "كل عملية شراء (/operations/new?mode=achat) تزيد المخزون فورًا وتُعيد حساب متوسط التكلفة المرجّح (PAMP).",
         "fr_usage": [
-            "Enregistrez vos achats de matières premières.",
-            "Renseignez le prix d'achat unitaire.",
-            "Le PAMP est recalculé pour évaluer le coût de revient.",
+            "Ouvrez Opérations → Ajouter → Achat et sélectionnez le fournisseur et la date.",
+            "Saisissez chaque article, sa quantité (unités supportées : kg, t/tonne, etc.) et le prix unitaire.",
+            "Enregistrez le bon. Un achat déjà lié à un paiement fournisseur est protégé contre les modifications ou suppressions incohérentes.",
+            "Pour corriger un achat erroné, ouvrez son écran d'édition depuis le journal des Opérations : une quantité négative est refusée (HTTP 422) en gardant vos saisies.",
         ],
         "ar_usage": [
-            "سجل فواتير شراء المواد الأولية.",
-            "أدخل سعر شراء الوحدة للمادة.",
-            "يُعيد النظام حساب متوسط السعر لتحديد تكلفة الإنتاج.",
+            "افتح العمليات ← إضافة ← شراء واختر المورد والتاريخ.",
+            "أدخل كل مادة والكمية (الوحدات المدعومة: kg، t/طن، إلخ) وسعر الوحدة.",
+            "احفظ الوصل. المشتريات المرتبطة بدفعات مورد محمية ضد التعديل أو الحذف غير المتناسق.",
+            "لتصحيح وصل شراء خاطئ، افتحه من سجل العمليات؛ الكميات السالبة مرفوضة (HTTP 422) مع بقاء بياناتك في النموذج.",
         ],
-        "fr_example": "Achat de 100 quintaux de maïs. Le PAMP s'ajuste pour refléter le coût moyen réel en stock.",
-        "ar_example": "شراء 100 قنطار مايس. يتعدل متوسط التكلفة تلقائيًا حسب السعر الجديد.",
+        "fr_example": "L'achat de 10 kg à 100 DA suivis de 10 kg à 120 DA porte le PAMP moyen en stock à 110 DA/kg.",
+        "ar_example": "شراء 10 كغ بـ 100 دج ثم 10 كغ بـ 120 دج يجعل متوسط التكلفة 110 دج/كغ.",
     },
     "4-3": {
-        "fr_title": "🗑️ Annulation et édition de bons (recalcul en cascade)",
-        "ar_title": "🗑️ تعديل أو حذف الفواتير (تعديل الأرصدة التسلسلي)",
+        "fr_title": "Versements et acomptes clients",
+        "ar_title": "المدفوعات والتسبيقات (العربون)",
+        "fr_summary": "Enregistrez un règlement client (/operations/new?mode=versement ou ?mode=avance) affecté soit automatiquement (FIFO sur les plus anciennes créances), soit à une vente précise.",
+        "ar_summary": "سجّل دفعات العملاء (/operations/new?mode=versement أو ?mode=avance) بالتوزيع التلقائي على أقدم الديون (FIFO) أو بربطها بفاتورة محددة.",
         "fr_usage": [
-            "Ouvrez la liste des bons.",
-            "Cliquez sur Modifier ou Annuler.",
-            "Les soldes de toutes les opérations suivantes sont recalculés.",
+            "Choisissez le client et le type d'encaissement : Versement ou Avance (acompte).",
+            "Saisissez le montant et la date ; laissez l'affectation vide pour le FIFO automatique, ou choisissez une créance précise.",
+            "Si le montant payé dépasse la dette actuelle, le surplus devient un solde créditeur (avance client) sans bloquer le suivi.",
+            "Toute modification ou annulation d'un versement met automatiquement à jour le reste dû de la vente et le solde client.",
         ],
         "ar_usage": [
-            "افتح قائمة الفواتير والوصولات.",
-            "اضغط على تعديل أو حذف العملية.",
-            "يقوم النظام تلقائيًا بإعادة حساب الأرصدة المتعاقبة.",
+            "اختر العميل ونوع العملية: دفعة (Versement) أو تسبيق/عربون (Avance).",
+            "أدخل المبلغ والتاريخ؛ اترك التخصيص فارغًا للتوزيع التلقائي FIFO أو اختر فاتورة بعينها.",
+            "إذا تجاوز المبلغ الدين الحالي، يُسجَّل الفائض كرصيد تسبيق للعميل دون خطأ.",
+            "أي تعديل أو إلغاء لدفعة يُحدِّث تلقائيًا المبلغ المتبقي في الفاتورة ورصيد العميل.",
         ],
-        "fr_example": "Supprimer une vente d'il y a 3 mois recalcule automatiquement le solde de toutes les transactions qui ont suivi.",
-        "ar_example": "حذف وصل بيع منذ 3 أشهر يعيد حساب رصيد الزبون لجميع العمليات التي تلت ذلك التاريخ.",
+        "fr_example": "Vente à crédit 100 DA → avance 40 DA (reste 60 DA) → versement 80 DA (avance nette 20 DA) → annulation du versement (reste 60 DA).",
+        "ar_example": "بيع بـ 100 دج ← تسبيق 40 دج (متبقي 60 دج) ← دفعة 80 دج (رصيد دائن 20 دج) ← إلغاء الدفعة (يعود المتبقي 60 دج).",
     },
     "4-4": {
-        "fr_title": "📄 Édition de l'extrait de compte client",
-        "ar_title": "📄 استخراج كشوف حسابات الزبائن",
+        "fr_title": "Édition, annulation et impression PDF",
+        "ar_title": "التعديل والإلغاء وطباعة PDF",
+        "fr_summary": "Depuis Opérations (/operations) ou une fiche client, vous pouvez modifier, supprimer ou imprimer vos bons et relevés de compte en PDF.",
+        "ar_summary": "من صفحة العمليات (/operations) أو بطاقة العميل يمكنك تعديل الوصولات أو حذفها أو طباعتها بصيغة PDF.",
         "fr_usage": [
-            "Allez sur la fiche du client.",
-            "Consultez l'extrait chronologique.",
-            "Imprimez en PDF pour le remettre au client.",
+            "Cliquez sur l'icône crayon pour modifier une opération (ou double-cliquez sur la ligne). Une vente liée à des versements doit d'abord avoir ses paiements retirés.",
+            "Un clic droit sur une ligne (ou appui long sur mobile) ouvre le menu contextuel rapide : Consulter, Voir, Imprimer, Modifier, Supprimer.",
+            "Cliquez sur l'icône imprimante pour ouvrir le bon (/print/...) ou depuis la fiche client pour éditer son relevé de compte PDF.",
+            "En impression multipage, l'en-tête du tableau se répète automatiquement et chaque ligne reste entière (avec cadre Cachet & Signature en bas).",
         ],
         "ar_usage": [
-            "افتح بطاقة الزبون الخاصة.",
-            "راجع كشف الحركة التفصيلي.",
-            "اطبع المستند بصيغة PDF لتسليمه للزبون.",
+            "انقر على أيقونة القلم للتعديل (أو انقر نقرًا مزدوجًا على السطر). لتعديل هيكل فاتورة مرتبطة بدفعات، يجب إزالة الدفعات أولاً.",
+            "النقر بالزر الأيمن (أو الضغط المطوّل على الهاتف) يفتح القائمة السريعة: عرض، طباعة، تعديل، حذف.",
+            "انقر على أيقونة الطابعة لفتح الوصل (/print/...) أو من بطاقة العميل لاستخراج كشف الحساب بصيغة PDF.",
+            "في الطباعة متعددة الصفحات، يتكرر عنوان الجدول تلقائيًا وتبقى كل صفوفه متماسكة مع خانة الختم والتوقيع أسفل الوثيقة.",
         ],
-        "fr_example": "Imprimer l'extrait de compte d'Aanouche Amar montrant le détail de ses 25 opérations pour valider sa dette de 318 150 DA.",
-        "ar_example": "طباعة كشف حساب مفصل لعنوش عمار يوضح حركاته الـ 25 لتأكيد دينه البالغ 318,150 دج.",
-    },
-    "4-5": {
-        "fr_title": "💵 Enregistrement d'avances et acomptes",
-        "ar_title": "💵 تسجيل العربون والتسبيقات المالية",
-        "fr_usage": [
-            'Lors du paiement, sélectionnez le type "Acompte".',
-            "Ce montant est déduit de la future facture.",
-            "Suivez les acomptes en attente.",
-        ],
-        "ar_usage": [
-            'عند تسجيل الدفعة، حدد خيار "عربون".',
-            "يتم خصم هذا المبلغ تلقائيًا من الفاتورة القادمة.",
-            "تابع مبالغ العربون المعلقة للزبائن.",
-        ],
-        "fr_example": "Recevoir un acompte de 20 000 DA pour réserver un lot d'aliment de bétail à fabriquer.",
-        "ar_example": "قبض عربون بقيمة 20,000 دج لحجز كمية من الأعلاف قبل تصنيعها.",
-    },
-    "4-6": {
-        "fr_title": "📜 Consultation du journal global des transactions",
-        "ar_title": "📜 تصفح السجل العام للمبيعات والتحصيلات",
-        "fr_usage": [
-            "Allez dans Opérations > Historique.",
-            "Filtrez par type d'opération ou par date.",
-            "Utilisez la recherche pour retrouver un numéro de bon.",
-        ],
-        "ar_usage": [
-            "اذهب إلى العمليات > السجل العام.",
-            "قم بالتصفية حسب نوع العملية أو التاريخ.",
-            "استخدم شريط البحث للبحث عن رقم فاتورة معين.",
-        ],
-        "fr_example": "Filtrer l'historique pour afficher uniquement les versements du mois en cours afin de faire le point de caisse.",
-        "ar_example": "تصفية السجل لعرض المدفوعات النقدية المقبوضة هذا الشهر فقط لمراجعة حركة الصندوق.",
+        "fr_example": "Filtrer /operations par type (Toutes, Achats, Ventes, Versements), date ou nom permet de retrouver rapidement une pièce avant réimpression.",
+        "ar_example": "تصفية /operations حسب النوع أو التاريخ أو الاسم تساعدك في إيجاد أي وصل بسرعة قبل إعادة طباعته.",
     },
     "5-1": {
-        "fr_title": "📋 Définition des formules de recettes",
-        "ar_title": "📋 إعداد وتعديل بطاقات وصفات الأعلاف",
+        "fr_title": "Catalogue et alertes de stock",
+        "ar_title": "دليل المنتجات وتنبيهات المخزون",
+        "fr_summary": "La page Produits (/catalog) gère séparément les matières premières (coût moyen PAMP) et les produits finis (prix de vente et stock disponible).",
+        "ar_summary": "تدير صفحة المنتجات (/catalog) المواد الأولية (بمتوسط التكلفة) والمنتجات الجاهزة (بسعر البيع والكمية المتاحة).",
         "fr_usage": [
-            "Allez dans Production > Recettes.",
-            "Saisissez le nom du produit fini.",
-            "Définissez le pourcentage de chaque matière première.",
+            "Créez ou modifiez une matière première ou un produit fini depuis Produits (/catalog).",
+            "Renseignez l'unité, le prix de vente et le seuil d'alerte minimum.",
+            "Lorsque la quantité passe sous le seuil d'alerte, l'article est signalé afin de planifier le réapprovisionnement.",
+            "Les articles déjà utilisés dans des ventes, achats ou productions ne sont pas supprimés afin de préserver l'historique.",
         ],
         "ar_usage": [
-            "اذهب إلى الإنتاج > الوصفات.",
-            "أدخل اسم المنتج النهائي.",
-            "حدد نسب المكونات والمواد الأولية بدقة.",
+            "أنشئ أو عدّل مادة أولية أو منتجًا جاهزًا من صفحة المنتجات (/catalog).",
+            "أدخل الوحدة وسعر البيع وحد التنبيه الأدنى.",
+            "عندما تنخفض الكمية عن حد التنبيه، يظهر تنبيه للتزود من جديد.",
+            "المواد المرتبطة بعمليات بيع أو شراء أو إنتاج لا يمكن حذفها لحماية السجل.",
         ],
-        "fr_example": 'Créer la recette "Aliment Mouton standard" composée de 60% d\'orge et 40% de son de blé.',
-        "ar_example": 'إنشاء وصفة "علف أغنام عادي" تتكون من 60% شعير و 40% نخالة.',
+        "fr_example": "La modification du prix de vente d'un produit s'applique uniquement aux nouvelles ventes ; les anciennes factures conservent leur prix historique.",
+        "ar_example": "تعديل سعر البيع يُطبّق على المبيعات الجديدة فقط، وتبقى الفواتير القديمة محتفظة بأسعارها الأصلية.",
     },
     "5-2": {
-        "fr_title": "🏭 Lancement d'un ordre de fabrication",
-        "ar_title": "🏭 إطلاق وتأكيد عمليات الإنتاج والتصنيع",
+        "fr_title": "Production et recettes réutilisables",
+        "ar_title": "الإنتاج والوصفات المحفوظة",
+        "fr_summary": "Le module Production (/production) transforme des matières premières en produits finis en calculant et figeant le coût de revient réel du lot.",
+        "ar_summary": "يحوّل قسم الإنتاج (/production) المواد الأولية إلى منتجات جاهزة مع حساب وتثبيت التكلفة الفعلية لكل دفعة.",
         "fr_usage": [
-            "Allez dans Production > Lancer.",
-            "Sélectionnez la recette et la quantité.",
-            "Le stock d'ingrédients est déduit automatiquement.",
+            "Ouvrez Outils → Production → Nouvelle production (/production/new).",
+            "Choisissez le produit fini, la quantité produite, la date et ajoutez chaque matière première consommée (ou chargez une recette existante).",
+            "Cochez la sauvegarde de recette si vous souhaitez réutiliser la même composition plus tard.",
+            "La validation déduit les matières premières, augmente le produit fini et fige le coût de revient ; supprimer un lot restaure exactement les stocks.",
         ],
         "ar_usage": [
-            "اذهب إلى الإنتاج > إطلاق إنتاج.",
-            "حدد الوصفة والكمية المراد إنتاجها.",
-            "يتم خصم مكونات الخلطة من مخزن المواد الأولية تلقائيًا.",
+            "افتح الأدوات ← الإنتاج ← إنتاج جديد (/production/new).",
+            "اختر المنتج النهائي والكمية وتاريخ الإنتاج والمواد الأولية المستهلكة (أو حمّل وصفة محفوظة).",
+            "فعّل خيار حفظ الوصفة لإعادة استخدام نفس التركيبة لاحقًا.",
+            "يخصم الحفظ المواد الأولية ويزيد المنتج الجاهز ويثبّت التكلفة؛ وحذف الدفعة يعيد المخزون بدقة.",
         ],
-        "fr_example": "Produire 50 sacs d'aliment consomme immédiatement les matières premières correspondantes en stock.",
-        "ar_example": "إنتاج 50 كيس علف يخصم كميات الشعير والنخالة المطلوبة من المخزون فورًا.",
-    },
-    "5-3": {
-        "fr_title": "📦 Alertes de niveau de stock minimum",
-        "ar_title": "📦 مراقبة المخازن وتنبيهات المستوى الأدنى",
-        "fr_usage": [
-            "Configurez le seuil d'alerte pour chaque article.",
-            "Le système clignote en rouge en cas de stock bas.",
-            "Réapprovisionnez pour lever l'alerte.",
-        ],
-        "ar_usage": [
-            "حدد حد التنبيه الأدنى لكل مادة.",
-            "يتحول لون المادة للأحمر عند انخفاض الكمية.",
-            "قم بالشراء وتعبئة المخزن لإلغاء التنبيه.",
-        ],
-        "fr_example": "Le maïs passe sous la barre des 10 quintaux, déclenchant une alerte de réapprovisionnement.",
-        "ar_example": "انخفاض مخزون المايس إلى أقل من 10 قناطير يطلق تنبيهًا لشراء السلعة وتفادي التوقف.",
-    },
-    "5-4": {
-        "fr_title": "📜 Suivi de l'historique des productions",
-        "ar_title": "📜 مراجعة وتتبع سجل عمليات التصنيع",
-        "fr_usage": [
-            "Allez dans Production > Historique.",
-            "Consultez les dates et quantités produites.",
-            "Suivez le rendement de l'usine par période.",
-        ],
-        "ar_usage": [
-            "اذهب إلى الإنتاج > سجل التصنيع.",
-            "راجع تواريخ وكميات الأعلاف المنتجة.",
-            "تابع إنتاجية المطحنة اليومية والأسبوعية.",
-        ],
-        "fr_example": "Consulter l'historique pour vérifier le nombre de sacs produits la semaine dernière.",
-        "ar_example": "مراجعة السجل للتأكد من كمية أكياس الأعلاف المنتجة الأسبوع الماضي.",
-    },
-    "5-5": {
-        "fr_title": "🍂 Déclaration de pertes ou déchets de matières",
-        "ar_title": "🍂 تسجيل كميات الضياع والتلف للمواد الأولية",
-        "fr_usage": [
-            "Sélectionnez l'ingrédient concerné.",
-            "Saisissez la quantité perdue.",
-            "Sélectionnez le motif (humidité, poussière).",
-        ],
-        "ar_usage": [
-            "حدد المادة الأولية المتضررة.",
-            "أدخل الكمية التالفة أو المفقودة.",
-            "اختر سبب التلف (رطوبة، غبار، أكياس ممزقة).",
-        ],
-        "fr_example": "Enregistrer une perte de 15 kg d'orge suite à des dommages causés par l'humidité.",
-        "ar_example": "تسجيل تلف 15 كغ من الشعير بسبب تعرضها للرطوبة في المستودع.",
-    },
-    "5-6": {
-        "fr_title": "🧮 Évaluation du coût de revient industriel",
-        "ar_title": "🧮 حساب تكلفة الإنتاج والربح المتوقع",
-        "fr_usage": [
-            "Allez sur la fiche recette.",
-            "Consultez le coût de revient calculé.",
-            "Le système base le calcul sur le prix d'achat moyen.",
-        ],
-        "ar_usage": [
-            "افتح بطاقة الوصفة المطلوبة.",
-            "راجع تكلفة الإنتاج التقديرية للكيس.",
-            "يعتمد البرنامج على متوسط سعر شراء المواد لحساب التكلفة.",
-        ],
-        "fr_example": "Vérifier que le coût de revient d'un sac d'aliment est de 1 200 DA pour fixer un prix de vente rentable.",
-        "ar_example": "التأكد من أن تكلفة إنتاج الكيس هي 1200 دج لتحديد سعر بيع يضمن هامش ربح مناسب.",
+        "fr_example": "Si vous consommez 4,5 kg de matière première pour fabriquer un lot puis supprimez ce lot, les 4,5 kg reviennent immédiatement en stock.",
+        "ar_example": "إذا استهلكت دفعة إنتاج 4,5 كغ من مادة أولية ثم حذفت الدفعة، تعود الكمية فورًا إلى المخزون.",
     },
     "6-1": {
-        "fr_title": "💸 Enregistrement des charges et dépenses annexes",
-        "ar_title": "💸 تسجيل المصاريف والتكاليف العامة",
+        "fr_title": "Dépenses, bloc-notes et espace bons",
+        "ar_title": "المصاريف ودفتر الملاحظات ومساحة الوصولات",
+        "fr_summary": "Le menu Outils rassemble trois utilitaires quotidiens : suivi des dépenses, bloc-notes interne et bibliothèque de documents PDF.",
+        "ar_summary": "تجمع قائمة الأدوات ثلاث وسائل يومية: المصاريف، دفتر الملاحظات، ومكتبة ملفات PDF.",
         "fr_usage": [
-            "Allez dans Outils > Dépenses.",
-            "Saisissez le montant et la catégorie.",
-            "Ces charges diminuent automatiquement le bénéfice net.",
+            "Dépenses (/expenses) : saisissez les charges (électricité, carburant, loyer, etc.) prises en compte dans le calcul du résultat.",
+            "Bloc-note (/notes) : créez, épinglez, colorez et modifiez vos mémos internes.",
+            "Espace bons (/bons) : recherchez et consultez les documents générés par l'ERP et importez/supprimez vos propres fichiers PDF.",
+            "Sur /notes, Ctrl+S est réservé à l'édition de la note et n'envoie pas de formulaire caché.",
         ],
         "ar_usage": [
-            "اذهب إلى الأدوات > المصاريف.",
-            "أدخل قيمة المصاريف وفئتها.",
-            "تخصم هذه التكاليف مباشرة من صافي الأرباح اليومية.",
+            "المصاريف (/expenses): سجّل المصاريف العامة (كهرباء، وقود، كراء...) الداخلة في حساب صافي الربح.",
+            "دفتر الملاحظات (/notes): أنشئ الملاحظات وثبّتها ولوّنها وعدّلها بسهولة.",
+            "مساحة الوصولات (/bons): ابحث عن الوصولات الصادرة من النظام وارفع أو احذف ملفات PDF الخاصة بك.",
+            "داخل صفحة الملاحظات (/notes)، يُترك Ctrl+S لحفظ الملاحظة دون إرسال نماذج أخرى.",
         ],
-        "fr_example": "Enregistrer une facture d'électricité Sonelgaz de 8 500 DA.",
-        "ar_example": "تسجيل فاتورة الكهرباء والغاز بقيمة 8,500 دج كدورة مصاريف.",
+        "fr_example": "Importer un bon fournisseur scanné au format PDF dans /bons permet de le retrouver depuis la recherche unifiée par nom.",
+        "ar_example": "رفع وصل مورد ممسوح ضوئيًا بصيغة PDF داخل /bons يتيح الوصول إليه سريعًا عبر البحث.",
     },
     "6-2": {
-        "fr_title": "📝 Utilisation du bloc-notes intégré",
-        "ar_title": "📝 تدوين المهام في دفتر الملاحظات المدمج",
+        "fr_title": "Rapports et comptabilité SCF",
+        "ar_title": "التقارير والمحاسبة SCF",
+        "fr_summary": "Suivez les marges, exportez vos journaux et contrôlez le bilan SCF (/accounting/scf) équilibré actif/passif sans compensation trompeuse entre tiers.",
+        "ar_summary": "تابع الهوامش وصدّر السجلات وراجع الميزانية المحاسبية SCF (/accounting/scf) المتوازنة بين الأصول والخصوم دون مقاصة مضللة بين الأطراف.",
         "fr_usage": [
-            "Ouvrez le bloc-notes depuis les outils.",
-            "Saisissez vos rappels ou tâches.",
-            "Les notes restent sauvegardées pour votre compte.",
+            "Rapports (/reports) : consultez la synthèse et exportez les données en Excel (.xlsx) ou CSV (dont marge brute).",
+            "Comptabilité SCF (/accounting/scf) : ouvrez l'onglet Bilan pour vérifier l'égalité stricte Total Actif = Total Passif.",
+            "Les soldes débiteurs et créditeurs sont ventilés par tiers distincts : Créances Clients vs Avances Clients (411), Dettes Fournisseurs vs Avances Fournisseurs (401).",
+            "Exportez la balance (/accounting/balance/export) ou le fichier SCF complet (/accounting/scf/export-excel) pour le comptable.",
         ],
         "ar_usage": [
-            "افتح دفتر الملاحظات من قائمة الأدوات.",
-            "أدخل تذكيراتك اليومية أو مهامك.",
-            "تظل الملاحظات محفوظة ومقترنة بحسابك الشخصي.",
+            "التقارير (/reports): راجع الملخص وصدّر البيانات بصيغة Excel (.xlsx) أو CSV (بما في ذلك هامش الربح).",
+            "المحاسبة SCF (/accounting/scf): افتح تبويب الميزانية للتأكد من تطابق مجموع الأصول ومجموع الخصوم.",
+            "تُعرض الأرصدة المدينة والدائنة مفصولة لكل طرف: مستحقات العملاء مقابل تسبيقاتهم (411)، وديون الموردين مقابل تسبيقاتهم (401).",
+            "صدّر ميزان المراجعة (/accounting/balance/export) أو ملف SCF الكامل (/accounting/scf/export-excel) للمحاسب.",
         ],
-        "fr_example": 'Noter "Rappeler le client Lotfi pour son chèque lundi prochain".',
-        "ar_example": 'تدوين ملاحظة "الاتصال بالزبون لطفي بخصوص الصك يوم الإثنين المقبل".',
+        "fr_example": "Un client A qui doit 13,25 DA et un client B qui a avancé 5,03 DA apparaissent chacun sur leur ligne (+13,25 en créances et +5,03 en avances), jamais fusionnés en 8,22.",
+        "ar_example": "عميل (أ) مدين بـ 13,25 دج وعميل (ب) له تسبيق 5,03 دج يظهران في سطرين منفصلين (+13,25 و+5,03) وليس في صافٍ واحد 8,22.",
     },
     "6-3": {
-        "fr_title": "🗃️ Consultation du catalogue des produits",
-        "ar_title": "🗃️ تصفح دليل المواد والسلع المتوفرة",
+        "fr_title": "Administration, sauvegardes et audit",
+        "ar_title": "الإدارة والنسخ الاحتياطي وسجل الرقابة",
+        "fr_summary": "Réservé au rôle administrateur (/admin) : gestion des comptes, sauvegardes PostgreSQL, journal d'audit, statut système et réglages de l'Assistant IA.",
+        "ar_summary": "قسم مخصص للمدير (/admin): إدارة الحسابات، النسخ الاحتياطي، سجل الرقابة، حالة النظام وإعدادات المساعد الذكي.",
         "fr_usage": [
-            "Allez dans Produits > Catalogue.",
-            "Consultez les prix et stocks disponibles.",
-            "Ajoutez ou modifiez les fiches articles.",
+            "Utilisateurs & rôles : créez des comptes et attribuez le rôle adapté (les rôles inconnus sont restreints en lecture seule par sécurité).",
+            "Sauvegardes : configurez l'heure, la rétention (en nombre entier de jours) et le dossier de synchronisation, vérifiez les archives et restaurez si besoin. Modifier la seule rétention conserve les autres réglages.",
+            "Journal d'audit & statut système : consultez les connexions, erreurs, requêtes lentes (> 300 ms) et mouvements de stock ; exportez en CSV si nécessaire.",
+            "Assistant IA : configurez le modèle (Gemini ou Ollama) et testez la clé API depuis le bouton de test dédié.",
         ],
         "ar_usage": [
-            "اذهب إلى المنتجات > دليل السلع.",
-            "راجع الأسعار والكميات المتوفرة في المخزن.",
-            "أضف سلعًا جديدة أو عدل بيانات الحالية.",
+            "المستخدمون والصلاحيات: أنشئ الحسابات وحدد الدور المناسب (أي دور غير معروف يُقيّد تلقائيًا للقراءة فقط).",
+            "النسخ الاحتياطي: اضبط التوقيت ومدة الاحتفاظ (عدد أيام صحيح) ومجلد المزامنة، وتحقق من النسخ أو استرجعها عند الحاجة. تعديل مدة الاحتفاظ وحدها يحافظ على باقي الإعدادات.",
+            "سجل الرقابة وحالة النظام: راجع عمليات الدخول والأخطاء والاستعلامات البطيئة (>300ms) وحركات المخزون مع إمكانية التصدير.",
+            "المساعد الذكي: اضبط النموذج (Gemini أو Ollama) واختبر مفتاح API مباشرة.",
         ],
-        "fr_example": "Consulter le catalogue pour vérifier s'il reste assez d'Aliment Mouton avant de valider une grosse commande.",
-        "ar_example": "مراجعة دليل السلع للتأكد من توفر علف الأغنام قبل قبول طلبية كبيرة.",
+        "fr_example": "Avant toute mise à jour importante, déclenchez une sauvegarde puis lancez sa vérification d'intégrité SHA-256.",
+        "ar_example": "قبل أي تحديث مهم، أنشئ نسخة احتياطية ثم شغّل التحقق من سلامتها عبر SHA-256.",
     },
     "6-4": {
-        "fr_title": "💰 Ajustement dynamique des tarifs de vente",
-        "ar_title": "💰 تعديل أسعار البيع وتحديث القوائم",
+        "fr_title": "Raccourcis clavier réels",
+        "ar_title": "اختصارات لوحة المفاتيح الفعلية",
+        "fr_summary": "Liste exacte des raccourcis implémentés dans shortcuts.js, forms.js, dashboard.js et _scripts_core.html (les touches Alt sont actives hors zones de saisie).",
+        "ar_summary": "القائمة الفعلية الدقيقة للاختصارات المفعّلة في shortcuts.js وforms.js وdashboard.js و_scripts_core.html (مفاتيح Alt تعمل خارج حقول الكتابة).",
         "fr_usage": [
-            "Ouvrez la fiche du produit.",
-            "Modifiez le prix de vente.",
-            "Le nouveau tarif est appliqué pour toutes les prochaines ventes.",
+            "Ctrl + K ou Ctrl + Shift + F : ouvrir la recherche rapide globale (Ctrl + F focalise la recherche de la page).",
+            "Ctrl + J (ou / hors champ texte) : placer le curseur dans l'Assistant IA.",
+            "Ctrl + N / Alt + S : nouvelle vente ; Alt + B : achat ; Alt + P : paiement ; Alt + R : production ; Alt + D : dépense ; Alt + A : ajout rapide.",
+            "Alt + M : nouveau client ; Alt + F : fournisseur ; Alt + K : produit catalogue ; Alt + N : bloc-note.",
+            "Alt + O : opérations ; Alt + C : contacts ; Alt + U : fournisseurs ; Alt + X : rapports ; Alt + H : espace bons (ou Ctrl + B) ; Alt + G : admin.",
+            "Ctrl + S ou Ctrl + Entrée : valider le formulaire visible actif (hors /notes pour Ctrl+S).",
+            "F1, ? ou Alt + / : ouvrir l'aide raccourcis ; F2 : focus sélecteur client ; 1 / 2 / 3 sur Ajout rapide.",
+            "Entrée sur les lignes vente/achat : passer de l'article → quantité → prix → nouvelle ligne ; Échap ferme les modales/tiroirs.",
         ],
         "ar_usage": [
-            "افتح بطاقة السلعة المراد تعديل سعرها.",
-            "أدخل سعر البيع الجديد.",
-            "يطبق السعر الجديد تلقائيًا في جميع فواتير البيع القادمة.",
+            "Ctrl + K أو Ctrl + Shift + F: فتح البحث السريع الشامل (و Ctrl + F للبحث داخل الصفحة).",
+            "Ctrl + J (أو / خارج حقول الكتابة): التركيز على شريط المساعد الذكي.",
+            "Ctrl + N / Alt + S: بيع جديد؛ Alt + B: شراء؛ Alt + P: دفعة؛ Alt + R: إنتاج؛ Alt + D: مصاريف؛ Alt + A: إضافة سريعة.",
+            "Alt + M: عميل جديد؛ Alt + F: مورد؛ Alt + K: منتج؛ Alt + N: دفتر الملاحظات.",
+            "Alt + O: العمليات؛ Alt + C: جهات الاتصال؛ Alt + U: الموردون؛ Alt + X: التقارير؛ Alt + H: الوصولات (أو Ctrl + B)؛ Alt + G: الإدارة.",
+            "Ctrl + S أو Ctrl + Enter: إرسال النموذج الظاهر النشط (باستثناء /notes لـ Ctrl+S).",
+            "F1 أو ? أو Alt + /: فتح نافذة الاختصارات؛ F2: التركيز على قائمة العميل؛ 1 / 2 / 3 في الإضافة السريعة.",
+            "Enter في أسطر البيع والشراء: المادة ← الكمية ← السعر ← سطر جديد؛ Esc لإغلاق النوافذ المنبثقة.",
         ],
-        "fr_example": "Augmenter le prix du sac d'aliment de 50 DA suite à la hausse du cours mondial de l'orge.",
-        "ar_example": "زيادة سعر كيس العلف بـ 50 دج نظير ارتفاع أسعار الشعير في السوق.",
+        "fr_example": "Pour saisir une vente sans souris : Ctrl+N (ou Alt+S) → F2 (client) → Entrée entre article, quantité, prix et nouvelle ligne → Ctrl+S pour enregistrer.",
+        "ar_example": "لإدخال فاتورة دون فأرة: Ctrl+N (أو Alt+S) ← F2 (العميل) ← Enter بين المادة والكمية والسعر والسطر الجديد ← Ctrl+S للحفظ.",
     },
     "6-5": {
-        "fr_title": "🔍 Recherche multicritères intelligente",
-        "ar_title": "🔍 استخدام البحث السريع والمتقدم",
+        "fr_title": "Dépannage rapide",
+        "ar_title": "حل المشاكل الشائعة بسرعة",
+        "fr_summary": "Solutions directes aux incidents courants rencontrés au quotidien.",
+        "ar_summary": "حلول مباشرة لأكثر الحالات اليومية شيوعًا.",
         "fr_usage": [
-            "Cliquez sur la barre de recherche en haut.",
-            "Saisissez un nom, un numéro de bon.",
-            "Le système affiche les résultats instantanément.",
+            "Erreur de connexion base / page indisponible : vérifiez que PostgreSQL est démarré puis consultez Paramètres & supervision → Erreurs.",
+            "Vente ou édition d'achat refusée (HTTP 422) : lisez l'encadré rouge en haut du formulaire ; vos lignes et notes sont conservées pour correction immédiate.",
+            "Impossible de supprimer un client/produit/achat : vérifiez s'il est encore lié à un versement, une vente ou un lot de production.",
+            "Pastille réseau rouge (conflit) : une opération hors-ligne a été rejetée par le serveur ; vérifiez la quantité en stock ou l'existence du tiers avant de relancer.",
+            "Mise à jour visuelle invisible (CSS/JS) : forcez le rechargement (Ctrl+Shift+R) ; sur le bureau, vérifiez que le raccourci pointe vers le bon dossier d'installation.",
         ],
         "ar_usage": [
-            "انقر على شريط البحث العلوي الموحد.",
-            "أدخل اسم زبون، رقم وصل، أو سلعة.",
-            "يعرض النظام النتائج المتطابقة مباشرة أثناء الكتابة.",
+            "خطأ اتصال بقاعدة البيانات: تأكد من تشغيل خدمة PostgreSQL ثم راجع قسم الأخطاء في صفحة الإدارة.",
+            "رفض حفظ بيع أو تعديل شراء (HTTP 422): اقرأ رسالة الخطأ الحمراء أعلى النموذج؛ تبقى أسطرك وملاحظاتك محفوظة لتصحيحها فورًا.",
+            "تعذّر حذف عميل أو منتج أو شراء: تحقق مما إذا كان مرتبطًا بدفعة أو فاتورة أو عملية إنتاج أخرى.",
+            "شارة الشبكة حمراء (تعارض): عملية دون اتصال رُفضت من الخادم؛ راجع كمية المخزون أو الطرف قبل إعادة المحاولة.",
+            "عدم ظهور تحديثات الواجهة (CSS/JS): حدّث الصفحة بقوة (Ctrl+Shift+R)، وعلى سطح المكتب تأكد من أن الاختصار يشير للمجلد الصحيح.",
         ],
-        "fr_example": 'Saisir "318150" pour retrouver instantanément la fiche de compte d\'Aanouche Amar.',
-        "ar_example": 'كتابة "318150" للوصول فورًا لبطاقة حساب الزبون عنوش عمار.',
-    },
-    "6-6": {
-        "fr_title": "🧮 Utilisation de la calculatrice intégrée",
-        "ar_title": "🧮 الآلة الحاسبة المدمجة لحساب المبيعات",
-        "fr_usage": [
-            "Cliquez sur l'icône de calculatrice.",
-            "Effectuez vos calculs sans quitter la page.",
-            "Fermez-la en recliquant sur l'icône.",
-        ],
-        "ar_usage": [
-            "انقر على رمز الآلة الحاسبة في الشريط العلوي.",
-            "قم بالعمليات الحسابية دون الحاجة للخروج من الصفحة.",
-            "اغلقها بالنقر على نفس الرمز.",
-        ],
-        "fr_example": "Calculer rapidement la remise à accorder sur un lot de 50 sacs d'aliment.",
-        "ar_example": "حساب قيمة الخصم الممنوح لزبون عند شراء 50 كيسًا علفيًا.",
-    },
-    "7-1": {
-        "fr_title": "📂 Explorateur et suivi des bons de livraison",
-        "ar_title": "📂 مستعرض ومتابع وصولات التسليم",
-        "fr_usage": [
-            "Allez dans l'Espace Bons.",
-            "Consultez la liste chronologique des bons générés.",
-            "Filtrez par client pour retrouver un historique.",
-        ],
-        "ar_usage": [
-            "افتح مساحة الوصولات والفواتير.",
-            "تصفح قائمة وصولات التسليم الصادرة مرتبة زمنيًا.",
-            "صفِ القائمة حسب الزبون للعثور على فواتيره.",
-        ],
-        "fr_example": "Retrouver le bon de livraison n°45 émis le mois dernier pour vérifier la quantité livrée.",
-        "ar_example": "البحث عن وصل التسليم رقم 45 الصادر الشهر الماضي للتحقق من الكميات المستلمة.",
-    },
-    "7-2": {
-        "fr_title": "🖨️ Choix des formats d'impression PDF (A4/A5)",
-        "ar_title": "🖨️ طباعة الفواتير بقياس A4 أو A5 PDF",
-        "fr_usage": [
-            "Sélectionnez le document à imprimer.",
-            "Choisissez le format A4 pour dossier ou A5 pour le client.",
-            "Cliquez sur Imprimer.",
-        ],
-        "ar_usage": [
-            "حدد المستند أو الفاتورة المراد طباعتها.",
-            "اختر قياس A4 للأرشفة أو A5 الاقتصادي للتسليم.",
-            "اضغط على زر طباعة المستند.",
-        ],
-        "fr_example": "Générer un relevé de compte au format A5 compact pour le remettre en main propre au client.",
-        "ar_example": "استخراج كشف حساب بقياس A5 الاقتصادي لتسليمه للزبون يدًا بيد.",
-    },
-    "7-3": {
-        "fr_title": "📥 Exportation des rapports au format Excel / CSV",
-        "ar_title": "📥 تصدير البيانات إلى جداول Excel أو CSV",
-        "fr_usage": [
-            "Ouvrez le rapport ou la liste à exporter.",
-            'Cliquez sur le bouton "Exporter".',
-            "Sélectionnez le format Excel (.xlsx).",
-        ],
-        "ar_usage": [
-            "افتح التقرير أو القائمة التي تريد تصديرها.",
-            'اضغط على زر "تصدير البيانات".',
-            "اختر صيغة Excel (.xlsx) لتحميل الملف.",
-        ],
-        "fr_example": "Exporter le bilan des ventes mensuelles pour le transmettre à votre comptable.",
-        "ar_example": "تصدير جدول المبيعات الشهرية لتسليمه للمحاسب القانوني للمؤسسة.",
-    },
-    "7-4": {
-        "fr_title": "🧾 Impression de tickets de caisse thermiques",
-        "ar_title": "🧾 طباعة الفواتير على الورق الحراري 80 مم",
-        "fr_usage": [
-            "Sélectionnez le bon de vente.",
-            'Cliquez sur "Imprimer Ticket".',
-            "Le ticket est formaté pour imprimante 80mm.",
-        ],
-        "ar_usage": [
-            "حدد وصل البيع أو الدفع.",
-            'اضغط على زر "طباعة تذكرة".',
-            "يتم تنسيق الوصل تلقائيًا ليناسب طابعات الورق 80 مم.",
-        ],
-        "fr_example": "Imprimer un ticket thermique rapide pour un client qui emporte ses sacs immédiatement.",
-        "ar_example": "طباعة وصل حراري سريع لزبون يستلم بضاعته مباشرة من المخزن.",
-    },
-    "7-5": {
-        "fr_title": "✒️ Personnalisation des entêtes et logos de l'entreprise",
-        "ar_title": "✒️ ضبط وإعداد ترويسة وشعار المؤسسة",
-        "fr_usage": [
-            "Allez dans Paramètres > Entête.",
-            "Saisissez le nom de l'entreprise et l'adresse.",
-            "Importez le fichier logo (JPG/PNG).",
-        ],
-        "ar_usage": [
-            "اذهب إلى الإعدادات > ترويسة الفاتورة.",
-            "أدخل اسم المؤسسة، العنوان، ورقم الهاتف.",
-            "ارفع شعار المؤسسة بصيغة JPG أو PNG.",
-        ],
-        "fr_example": "Ajouter votre numéro de téléphone et le logo du dépôt sur tous les bons imprimés.",
-        "ar_example": "إدراج شعار المستودع ورقم الهاتف في ترويسة جميع الوصولات المطبوعة.",
-    },
-    "7-6": {
-        "fr_title": "✍️ Configuration de la signature et du cachet",
-        "ar_title": "✍️ إعداد التوقيع والختم التلقائي للفواتير",
-        "fr_usage": [
-            "Importez l'image de votre signature ou cachet.",
-            "Activez l'affichage sur les documents PDF.",
-            "Configurez la position sur le bon.",
-        ],
-        "ar_usage": [
-            "ارفع صورة الختم والتوقيع الرقمي الخاص بك.",
-            "قم بتفعيل ميزة إدراج الختم تلقائيًا في مستندات PDF.",
-            "اضبط موضع الختم أسفل الوصل.",
-        ],
-        "fr_example": "Afficher automatiquement le cachet humide de l'entreprise sur les factures envoyées par e-mail.",
-        "ar_example": "إدراج الختم والتوقيع تلقائيًا أسفل فواتير البيع المصدرة كـ PDF.",
-    },
-    "8-1": {
-        "fr_title": "⚙️ Configuration de la clé d'API Gemini (Assistant IA)",
-        "ar_title": "⚙️ ضبط إعدادات مفتاح الذكاء الاصطناعي",
-        "fr_usage": [
-            "Allez dans Admin > IA.",
-            "Saisissez votre clé d'API Gemini.",
-            "Sélectionnez le modèle d'IA (Flash/Pro).",
-        ],
-        "ar_usage": [
-            "اذهب إلى الإدارة > إعدادات الذكاء الاصطناعي.",
-            "أدخل مفتاح API الخاص بجوجل جيميناي.",
-            "اختر نموذج الذكاء الاصطناعي المناسب.",
-        ],
-        "fr_example": "Enregistrer la clé API générée gratuitement sur Google AI Studio pour activer l'assistant IA.",
-        "ar_example": "حفظ مفتاح الـ API المجاني من موقع Google AI Studio لتفعيل المساعدة سابرينا.",
-    },
-    "8-2": {
-        "fr_title": "💾 Sauvegardes automatiques et restauration de base",
-        "ar_title": "💾 النسخ الاحتياطي التلقائي واسترجاع البيانات",
-        "fr_usage": [
-            "Activez la sauvegarde automatique.",
-            "Configurez le dossier local de destination.",
-            "Utilisez la restauration en cas de problème.",
-        ],
-        "ar_usage": [
-            "فعل خيار النسخ الاحتياطي التلقائي.",
-            "حدد مسار الحفظ الاحتياطي على القرص الصلب.",
-            "استخدم ميزة استرجاع البيانات عند الحاجة.",
-        ],
-        "fr_example": "Restaurer la base de données à partir de la sauvegarde automatique de la veille suite à une fausse manipulation.",
-        "ar_example": "استرجاع قاعدة البيانات من نسخة الأمس الاحتياطية لتفادي خطأ في تسجيل العمليات.",
-    },
-    "8-3": {
-        "fr_title": "🔑 Gestion des comptes utilisateurs et rôles",
-        "ar_title": "🔑 إدارة حسابات المستخدمين وصلاحياتهم",
-        "fr_usage": [
-            "Allez dans Admin > Utilisateurs.",
-            "Créez un nouveau compte.",
-            "Définissez le rôle (Admin, Manager, Opérateur).",
-        ],
-        "ar_usage": [
-            "اذهب إلى الإدارة > حسابات المستخدمين.",
-            "أنشئ حسابًا جديدًا للعاملين.",
-            "حدد صلاحيات الحساب (مدير، مسير، عامل).",
-        ],
-        "fr_example": 'Créer un compte de rôle "Operator" pour le nouveau vendeur du dépôt avec son propre PIN.',
-        "ar_example": 'إنشاء حساب بصلاحية "عامل" للبائع الجديد في المستودع برقم PIN مستقل.',
-    },
-    "8-4": {
-        "fr_title": "🕵️ Consultation du journal d'audit de sécurité",
-        "ar_title": "🕵️ مراجعة سجل الرقابة والأمان للعمليات",
-        "fr_usage": [
-            "Allez dans Admin > Audit.",
-            "Consultez les actions des différents utilisateurs.",
-            "Identifiez qui a créé, modifié ou supprimé un bon.",
-        ],
-        "ar_usage": [
-            "اذهب إلى الإدارة > سجل الرقابة.",
-            "راجع جميع الحركات والعمليات المسجلة باسم المستخدمين.",
-            "معرفة من قام بإنشاء، تعديل أو حذف أي فاتورة.",
-        ],
-        "fr_example": "Consulter le journal pour vérifier quel utilisateur a modifié le solde d'un client hier soir.",
-        "ar_example": "مراجعة السجل لمعرفة المستخدم الذي قام بتعديل رصيد زبون ليلة أمس.",
-    },
-    "8-5": {
-        "fr_title": "🪙 Configuration des symboles de devise (DA)",
-        "ar_title": "🪙 ضبط العملة المحلية وتنسيق الأسعار",
-        "fr_usage": [
-            "Sélectionnez le symbole monétaire (par défaut DA).",
-            "Définissez le format d'affichage des nombres.",
-            "Enregistrez pour appliquer sur les rapports.",
-        ],
-        "ar_usage": [
-            "حدد رمز العملة الوطنية (افتراضيًا دج).",
-            "اضبط شكل عرض وفواصل الأرقام المالية.",
-            "احفظ التعديل ليتم تطبيقه في الفواتير والتقارير.",
-        ],
-        "fr_example": 'Changer le symbole pour afficher "DA" sur les documents officiels de vente.',
-        "ar_example": 'ضبط تنسيق العملة ليظهر "دج" بجانب المبالغ في الفواتير والوصولات.',
-    },
-    "8-6": {
-        "fr_title": "🔄 Réinitialisation complète de l'application",
-        "ar_title": "🔄 إعادة تهيئة البرنامج وتفريغ البيانات",
-        "fr_usage": [
-            "Allez dans Admin > Réinitialiser.",
-            "Cette action supprime TOUTES les données.",
-            "Confirmez avec le mot de passe administrateur.",
-        ],
-        "ar_usage": [
-            "اذهب إلى الإدارة > إعادة تهيئة التطبيق.",
-            "انتبه: هذا الإجراء يحذف جميع البيانات والعمليات.",
-            "أدخل كلمة مرور المدير للتأكيد والمسح.",
-        ],
-        "fr_example": "Vider la base de données de test pour démarrer l'exploitation réelle de l'application.",
-        "ar_example": "تفريغ قاعدة البيانات التجريبية لبدء العمل الفعلي وتسجيل المبيعات الحقيقية.",
-    },
-    "9-1": {
-        "fr_title": "❓ Dépannage rapide des erreurs courantes",
-        "ar_title": "❓ حلول سريعة لأهم المشاكل الشائعة",
-        "fr_usage": [
-            "Consultez la liste des erreurs connues.",
-            "Vérifiez l'état de la connexion locale.",
-            "Suivez la procédure pas-à-pas pour résoudre.",
-        ],
-        "ar_usage": [
-            "راجع قائمة المشاكل والأعطال المعروفة.",
-            "تحقق من حالة الاتصال بالخادم المحلي.",
-            "اتبع خطوات الحل الموضحة لكل مشكلة.",
-        ],
-        "fr_example": 'Si l\'application affiche "Erreur de connexion", vérifier que le serveur PostgreSQL est actif.',
-        "ar_example": 'عند ظهور رسالة "خطأ في الاتصال"، تأكد من تشغيل خادم قاعدة البيانات PostgreSQL.',
-    },
-    "9-2": {
-        "fr_title": "💬 Questions & Réponses fréquentes",
-        "ar_title": "💬 الأسئلة الأكثر شيوعًا وإجاباتها",
-        "fr_usage": [
-            "Consultez les questions des autres utilisateurs.",
-            "Trouvez des conseils d'utilisation avancés.",
-            "Apprenez à mieux utiliser l'assistant IA.",
-        ],
-        "ar_usage": [
-            "راجع أسئلة المستخدمين الآخرين وإجاباتها.",
-            "تعرف على نصائح متقدمة لتحسين العمل بالبرنامج.",
-            "تعلم كيفية صياغة أسئلتك للمساعدة سابرينا.",
-        ],
-        "fr_example": "Consulter la FAQ pour comprendre la différence entre un versement et un acompte.",
-        "ar_example": "مراجعة الأسئلة الشائعة لمعرفة الفرق المحاسبي بين الدفعة المالية والعربون.",
-    },
-    "9-3": {
-        "fr_title": "⌨️ Liste complète des raccourcis clavier rapides",
-        "ar_title": "⌨️ قائمة اختصارات لوحة المفاتيح الكاملة والسريعة",
-        "fr_usage": [
-            "Alt + ? ou Alt + / : Ouvrir ce Manuel d'utilisation",
-            "Alt + A : Accès rapide à la page d'Ajout global",
-            "Alt + S : Lancer une nouvelle Vente (Sale)",
-            "Alt + B : Enregistrer un nouvel Achat (Buy)",
-            "Alt + P : Enregistrer un nouveau Règlement / Versement (Payment)",
-            "Alt + R : Lancer un nouvel ordre de Production / Recette",
-            "Alt + D : Enregistrer une nouvelle Dépense annexe",
-            "Alt + N : Ouvrir instantanément le Bloc-Notes",
-            "Alt + M : Créer un nouveau client (Membre)",
-            "Alt + F : Ajouter un nouveau Fournisseur",
-            "Alt + K : Ajouter un nouveau produit au Catalogue",
-            "Alt + O : Ouvrir le journal global des Opérations",
-            "Alt + C : Ouvrir la gestion des Contacts",
-            "Alt + X : Ouvrir le Dashboard des Rapports d'activité",
-            "Alt + H : Ouvrir l'Historique des Bons et PDF",
-            "Alt + U : Filtrer les contacts sur les Fournisseurs",
-            "Alt + G : Ouvrir les Paramètres d'administration (Gestion)",
-            "Ctrl + S : Enregistrer / Soumettre le formulaire actif",
-            "Ctrl + F : Placer le curseur sur le champ de recherche de la page",
-            "Ctrl + K : Ouvrir la barre de recherche globale rapide",
-        ],
-        "ar_usage": [
-            "Alt + ? أو Alt + / : فتح دليل الاستخدام هذا",
-            "Alt + A : الانتقال لصفحة الإضافة السريعة العامة",
-            "Alt + S : تسجيل بيع جديد",
-            "Alt + B : تسجيل شراء جديد (مواد أولية/سلع)",
-            "Alt + P : تسجيل دفعة مالية جديدة مقبوضة",
-            "Alt + R : إطلاق عملية إنتاج جديدة",
-            "Alt + D : تسجيل مصاريف أو تكاليف عامة جديدة",
-            "Alt + N : فتح دفتر الملاحظات والمهام",
-            "Alt + M : إضافة بطاقة زبون جديد",
-            "Alt + F : إضافة مورد جديد للمؤسسة",
-            "Alt + K : إضافة سلعة جديدة للدليل الفني",
-            "Alt + O : الانتقال لسجل العمليات والمعاملات",
-            "Alt + C : الانتقال لإدارة جهات الاتصال",
-            "Alt + X : الانتقال لتقارير ومؤشرات الأداء",
-            "Alt + H : الانتقال لأرشيف ومستندات الوصولات",
-            "Alt + U : التصفية وعرض قائمة الموردين فقط",
-            "Alt + G : فتح لوحة الإدارة والإعدادات العامة",
-            "Ctrl + S : حفظ أو إرسال النموذج/الاستمارة النشطة",
-            "Ctrl + F : التركيز على خانة البحث في الصفحة الحالية",
-            "Ctrl + K : فتح شريط البحث الموحد والسريع",
-        ],
-        "fr_example": "Appuyer sur Alt+S pour lancer un bon de vente sans toucher à la souris, puis Ctrl+S pour le valider.",
-        "ar_example": "اضغط على Alt+S لفتح استمارة بيع جديدة مباشرة دون استعمال الفأرة، ثم Ctrl+S لتأكيدها وحفظها.",
-    },
-    "9-4": {
-        "fr_title": "📞 Support technique et informations de version",
-        "ar_title": "📞 معلومات الإصدار وطلب الدعم الفني",
-        "fr_usage": [
-            "Consultez les informations de version active.",
-            "Notez le numéro de licence.",
-            "Contactez le support par téléphone ou email.",
-        ],
-        "ar_usage": [
-            "راجع رقم نسخة البرنامج الحالية المثبتة.",
-            "سجل رقم رخصة الاستخدام الخاصة بك.",
-            "اتصل بالدعم الفني عبر الهاتف أو البريد الإلكتروني.",
-        ],
-        "fr_example": "Vérifier que vous utilisez bien la dernière version stable de FABOuanes.",
-        "ar_example": "التأكد من استخدامك لآخر نسخة مستقرة ومحدثة من برنامج فاب وناس.",
-    },
-    "9-5": {
-        "fr_title": "📱 Configuration rapide de l'application mobile",
-        "ar_title": "📱 دليل الإعداد السريع لتطبيق الهاتف",
-        "fr_usage": [
-            "Téléchargez l'application mobile.",
-            "Scannez le QR Code de connexion.",
-            "Les données sont synchronisées automatiquement.",
-        ],
-        "ar_usage": [
-            "حمل تطبيق الهاتف المخصص للبرنامج.",
-            "امسح رمز QR للاتصال ومزامنة الحساب.",
-            "تتزامن فواتير المبيعات والزبائن تلقائيًا.",
-        ],
-        "fr_example": "Scanner le QR Code pour enregistrer des ventes directement depuis votre téléphone dans le hangar.",
-        "ar_example": "مسح رمز QR لتسجيل المبيعات من الهاتف الذكي مباشرة داخل المخزن.",
-    },
-    "9-6": {
-        "fr_title": "📖 Lexique des termes comptables et techniques",
-        "ar_title": "📖 قاموس المصطلحات المحاسبية والتقنية",
-        "fr_usage": [
-            "Consultez la définition des termes.",
-            "Comprenez ce qu'est le PAMP ou le recalcul.",
-            "Lexique disponible en bilingue.",
-        ],
-        "ar_usage": [
-            "راجع معاني وتعاريف المصطلحات المستخدمة.",
-            "فهم معنى متوسط سعر الشراء أو الحساب التسلسلي.",
-            "قاموس المصطلحات متوفر باللغتين.",
-        ],
-        "fr_example": "Consulter la définition du PAMP (Prix d'Achat Moyen Pondéré) pour mieux évaluer votre marge.",
-        "ar_example": "مراجعة مفهوم متوسط التكلفة لفهم كيفية تقييم أرباح وهوامش البيع.",
+        "fr_example": "Pour l'Assistant IA, utilisez Paramètres & supervision → Tester la clé afin de distinguer une clé invalide/révoquée d'une coupure réseau.",
+        "ar_example": "بالنسبة للمساعد الذكي، استخدم زر اختبار المفتاح في الإدارة للتفريق بين مفتاح غير صالح وانقطاع الشبكة.",
     },
 }
 
 
-def enrich_chapter_content(chapter_id: str, original_html: str) -> str:
-    """Enrichit dynamiquement le code HTML original d'un chapitre du manuel
+def _render_chapter_html(chapter_id: str, data: dict[str, Any]) -> str:
+    esc = html.escape
+    fr_title = esc(str(data["fr_title"]))
+    ar_title = esc(str(data["ar_title"]))
+    fr_summary = esc(str(data.get("fr_summary", "")))
+    ar_summary = esc(str(data.get("ar_summary", "")))
+    fr_example = esc(str(data.get("fr_example", "")))
+    ar_example = esc(str(data.get("ar_example", "")))
+    cid = esc(chapter_id)
 
-    avec des instructions détaillées et des exemples d'utilisation spécifiques à ce chapitre.
-    """
+    fr_steps = "".join(f"<li class='mb-2'>{esc(str(item))}</li>" for item in data.get("fr_usage", []))
+    ar_steps = "".join(f"<li class='mb-2'>{esc(str(item))}</li>" for item in data.get("ar_usage", []))
+
+    return f"""
+<div class="lang-fr">
+  <h3>{fr_title} <span class="badge bg-secondary bg-opacity-25 text-body fw-normal ms-2" style="font-size:0.7rem;">{cid}</span></h3>
+  <p class="manual-summary">{fr_summary}</p>
+  <h4 class="manual-section-title"><i class="bi bi-list-check me-2"></i>Comment faire</h4>
+  <ol class="manual-steps">{fr_steps}</ol>
+  <div class="book-callout">
+    <strong>Exemple / Repère :</strong> {fr_example}
+  </div>
+</div>
+<div class="lang-ar" dir="rtl" style="display:none; text-align:right;">
+  <h3>{ar_title} <span class="badge bg-secondary bg-opacity-25 text-body fw-normal me-2" style="font-size:0.7rem;">{cid}</span></h3>
+  <p class="manual-summary">{ar_summary}</p>
+  <h4 class="manual-section-title"><i class="bi bi-list-check ms-2"></i>طريقة الاستخدام</h4>
+  <ol class="manual-steps">{ar_steps}</ol>
+  <div class="book-callout book-callout-rtl">
+    <strong>مثال / ملاحظة :</strong> {ar_example}
+  </div>
+</div>
+""".strip()
+
+
+def enrich_chapter_content(chapter_id: str, original_html: str = "") -> str:
+    """Render clean bilingual HTML for a documented manual chapter (no filler boilerplate)."""
     clean_id = chapter_id.strip()
-    data = SPECIFIC_CHAPTER_DATA.get(
-        clean_id,
-        {
-            "fr_title": f"💡 Guide d'utilisation - Chapitre {clean_id}",
-            "ar_title": f"💡 دليل الاستخدام - الفصل {clean_id}",
-            "fr_usage": [
-                "Consultez les informations de ce chapitre.",
-                "Suivez les instructions à l'écran.",
-                "Enregistrez les modifications.",
-            ],
-            "ar_usage": [
-                "راجع تفاصيل هذا الفصل بدقة.",
-                "اتبع التعليمات الموضحة في الشاشة.",
-                "احفظ التغييرات عند الانتهاء.",
-            ],
-            "fr_example": "Utilisation courante de l'application au quotidien.",
-            "ar_example": "الاستخدام اليومي المعتاد للبرنامج.",
-        },
-    )
-
-    # 1. Extraction du contenu français et arabe d'origine
-    fr_match = re.search(r'<div class="lang-fr">(.*?)</div>', original_html, re.DOTALL)
-    ar_match = re.search(r'<div class="lang-ar"[^>]*>(.*?)</div>', original_html, re.DOTALL)
-
-    fr_body = fr_match.group(1).strip() if fr_match else ""
-    ar_body = ar_match.group(1).strip() if ar_match else ""
-
-    # Nettoyage des titres h3 originaux pour éviter les doublons de titres
-    fr_body = re.sub(r"<h3>.*?</h3>", "", fr_body)
-    ar_body = re.sub(r"<h3.*?>.*?</h3>", "", ar_body)
-
-    # 2. Génération du titre propre
-    title_match_fr = re.search(r"<h3>(.*?)</h3>", original_html)
-    title_match_ar = re.search(r"<h3.*?>((?:(?!<\/h3>).)*)<\/h3>", original_html)
-
-    title_fr = title_match_fr.group(1).strip() if title_match_fr else f"Chapitre {clean_id}"
-    title_ar = title_match_ar.group(1).strip() if title_match_ar else f"الفصل {clean_id}"
-
-    # 3. Construction du contenu enrichi en Français
-    fr_steps_li = "".join(f"<li class='mb-2'>{item}</li>" for item in data["fr_usage"])
-    enriched_fr = f"""
-    <div class="lang-fr">
-        <h3>{title_fr}</h3>
-
-        <div class="mb-4">
-            <h5 class="fw-bold text-primary mb-2" style="font-size: 0.95rem;">
-                <i class="bi bi-bookmark-fill me-2"></i>1. Présentation & Enjeux métier
-            </h5>
-            <p class="text-secondary mb-2" style="font-size: 0.85rem; line-height: 1.6;">
-                La fonctionnalité <strong>"{data["fr_title"]}"</strong> joue un rôle crucial dans le fonctionnement quotidien.
-                Elle permet d'assurer une traçabilité rigoureuse, de fiabiliser les calculs financiers complexes, et d'éviter les erreurs humaines d'écriture.
-                {fr_body if len(fr_body) > 30 else "Elle fournit un support opérationnel indispensable pour fluidifier les saisies et clarifier les comptes."}
-            </p>
-        </div>
-
-        <div class="mb-4">
-            <h5 class="fw-bold text-primary mb-2" style="font-size: 0.95rem;">
-                <i class="bi bi-patch-check-fill me-2"></i>2. Instructions & Étapes d'exécution
-            </h5>
-            <p class="text-muted mb-2" style="font-size: 0.82rem;">Pour utiliser cette fonction efficacement, suivez ces étapes :</p>
-            <ol class="ps-3 mb-2" style="font-size: 0.85rem; line-height: 1.65;">
-                {fr_steps_li}
-            </ol>
-        </div>
-
-        <div class="mb-4">
-            <h5 class="fw-bold text-primary mb-2" style="font-size: 0.95rem;">
-                <i class="bi bi-lightbulb-fill me-2"></i>3. Cas pratique d'utilisation réelle
-            </h5>
-            <div class="p-3 border rounded bg-light" style="font-size: 0.83rem; line-height: 1.5; border-left: 4px solid var(--system-blue, #2563eb) !important;">
-                <strong>Scénario concret :</strong> {data["fr_example"]}
-            </div>
-        </div>
-    </div>
-    """
-
-    # 4. Construction du contenu enrichi en Arabe
-    ar_steps_li = "".join(f"<li class='mb-2'>{item}</li>" for item in data["ar_usage"])
-    enriched_ar = f"""
-    <div class="lang-ar" dir="rtl" style="display:none; text-align: right;">
-        <h3 style="border-bottom: 2px solid var(--system-blue, #2563eb); padding-bottom: 6px; font-family: 'Outfit', sans-serif;">{title_ar}</h3>
-
-        <div class="mb-4" style="text-align: right;">
-            <h5 class="fw-bold text-primary mb-2" style="font-size: 0.95rem; font-family: 'Outfit', sans-serif;">
-                <i class="bi bi-bookmark-fill ms-2"></i>1. نظرة عامة والأهمية العملية
-            </h5>
-            <p class="text-secondary mb-2" style="font-size: 0.85rem; line-height: 1.6;">
-                تعتبر ميزة <strong>"{data["ar_title"]}"</strong> أداة أساسية في تنظيم سير العمل اليومي للمؤسسة.
-                فهي تضمن الدقة المتناهية في الحسابات المالية وتمنع حدوث الأخطاء الناتجة عن الإدخال اليدوي العشوائي.
-                {ar_body if len(ar_body) > 30 else "توفر هذه الميزة حلاً متكاملاً لتسريع تسجيل البيانات وضمان شفافية الحسابات للزبائن والموردين."}
-            </p>
-        </div>
-
-        <div class="mb-4" style="text-align: right;">
-            <h5 class="fw-bold text-primary mb-2" style="font-size: 0.95rem; font-family: 'Outfit', sans-serif;">
-                <i class="bi bi-patch-check-fill ms-2"></i>2. الخطوات التفصيلية للاستخدام
-            </h5>
-            <p class="text-muted mb-2" style="font-size: 0.82rem;">لتحقيق أقصى استفادة من هذه الوظيفة، يرجى اتباع التعليمات التالية :</p>
-            <ol class="pr-3 mb-2" style="font-size: 0.85rem; line-height: 1.65; padding-right: 18px;">
-                {ar_steps_li}
-            </ol>
-        </div>
-
-        <div class="mb-4" style="text-align: right;">
-            <h5 class="fw-bold text-primary mb-2" style="font-size: 0.95rem; font-family: 'Outfit', sans-serif;">
-                <i class="bi bi-lightbulb-fill ms-2"></i>3. مثال تطبيقي من واقع العمل
-            </h5>
-            <div class="p-3 border rounded bg-light" style="font-size: 0.83rem; line-height: 1.5; border-right: 4px solid var(--system-blue, #2563eb) !important; border-left: none; text-align: right;">
-                <strong>سيناريو عملي :</strong> {data["ar_example"]}
-            </div>
-        </div>
-    </div>
-    """
-
-    # 5. Extraction des widgets interactifs d'origine s'ils existent
-    widget_match = re.search(
-        r'(<!-- Interactive Widget.*?</div>\s*</div>|<!-- Interactive Widget.*?-->.*?<div class="widget-wrapper.*?</div>\s*</div>)',
-        original_html,
-        re.DOTALL,
-    )
-    widget_html = widget_match.group(1).strip() if widget_match else ""
-
-    if not widget_html:
-        clean_html = re.sub(r'<div class="lang-fr">.*?</div>', "", original_html, flags=re.DOTALL)
-        clean_html = re.sub(r'<div class="lang-ar"[^>]*>.*?</div>', "", clean_html, flags=re.DOTALL)
-        widget_html = clean_html.strip()
-
-    return f"{enriched_fr}\n{enriched_ar}\n{widget_html}"
+    data = SPECIFIC_CHAPTER_DATA.get(clean_id)
+    if not data:
+        return original_html
+    return _render_chapter_html(clean_id, data)
 
 
 @router.get("/manual/chapter/{chapter_id}", response_class=HTMLResponse)
 async def get_manual_chapter(request: Request, chapter_id: str):
-    """Serve a bilingual user manual chapter as HTML (authenticated users only).
-
-    Used for lazy-loading the 54 chapters to keep the initial page size low.
-    """
+    """Serve a bilingual user manual chapter as HTML (authenticated users only)."""
     if not get_current_user(request):
         raise HTTPException(status_code=401, detail="Authentification requise.")
     clean_id = chapter_id.strip()
-    original_html = MANUAL_CHAPTERS.get(clean_id, "")
-    if not original_html and clean_id not in SPECIFIC_CHAPTER_DATA:
+    if clean_id not in SPECIFIC_CHAPTER_DATA:
         raise HTTPException(status_code=404, detail="Chapitre introuvable")
-
-    return enrich_chapter_content(clean_id, original_html)
+    return _render_chapter_html(clean_id, SPECIFIC_CHAPTER_DATA[clean_id])

@@ -475,27 +475,21 @@ class PaymentsService:
     async def create_mobile_payment(
         self,
         client_id: int,
-        amount: float,
+        amount: float | Decimal,
         payment_date: str | date,
         notes: str,
         recorded_by: int | None = None,
+        *,
+        payment_type: str = "versement",
+        sale_link: str = "",
     ) -> dict:
-        parsed_date = payment_date
-        if isinstance(payment_date, str) and payment_date.strip():
-            try:
-                parsed_date = date.fromisoformat(payment_date.strip())
-            except ValueError:
-                parsed_date = date.today()
-        elif not payment_date:
-            parsed_date = date.today()
-
         payment_id = await self.create_payment_record(
             client_id=client_id,
             amount=amount,
-            payment_date=parsed_date,
+            payment_date=payment_date,
             notes=notes,
-            sale_link="",
-            payment_type="versement",
+            sale_link=sale_link,
+            payment_type=payment_type,
         )
         await self.session.commit()
 
@@ -813,16 +807,9 @@ async def get_open_credit_entries(client_id: int | None = None, db: AsyncSession
 
 async def apply_payment_to_entry(
     kind: str, row_id: int, amount: float | Decimal, entry: dict | None = None, db: AsyncSession | None = None
-) -> float:
-    try:
-        async with unit_of_work(db) as session:
-            return await PaymentsService(session).apply_payment_to_entry(
-                kind=kind, row_id=row_id, amount=amount
-            )
-    except (KeyError, AttributeError, TypeError):
-        if float(amount) <= 0:
-            return 0.0
-        return float(amount)
+) -> Decimal:
+    async with unit_of_work(db) as session:
+        return await PaymentsService(session).apply_payment_to_entry(kind=kind, row_id=row_id, amount=amount)
 
 
 async def reverse_payment_allocations(payment_row, db: AsyncSession | None = None) -> None:

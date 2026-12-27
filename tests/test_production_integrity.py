@@ -17,6 +17,79 @@ from app.modules.production import service, web
 from app.modules.production.schemas import ProductionCreateSchema
 
 
+@pytest.mark.integration
+@pytest.mark.parametrize("recipe_format", ["items", "arrays"])
+def test_http_production_roundtrip_preserves_cost_and_stock_history(erp_client, recipe_format):
+    from app.core.models import ProductionBatchItem
+
+    async def setup():
+        async with unit_of_work() as session:
+            material = RawMaterial(name=uuid4().hex, stock_qty=10, avg_cost=4)
+            product = FinishedProduct(name=uuid4().hex, stock_qty=2, avg_cost=8)
+            session.add_all([material, product])
+            await session.flush()
+            return material.id, product.id
+
+    raw_id, product_id = erp_client.portal.call(setup)
+    endpoint = "/api/v1/production-batches"
+    payload = {
+        "finished_product_id": product_id, "output_quantity": "2",
+        "items": [{"raw_material_id": raw_id, "quantity": "3"}],
+    }
+
+    async def snapshot():
+        async with unit_of_work() as session:
+            raw = await session.get(RawMaterial, raw_id)
+            product = await session.get(FinishedProduct, product_id)
+            movements = (await session.execute(select(
+                StockMovement.item_kind, StockMovement.direction, StockMovement.quantity
+            ).where(
+                StockMovement.reference_type == "production",
+                ((StockMovement.item_kind == "raw") & (StockMovement.item_id == raw_id))
+                | ((StockMovement.item_kind == "finished") & (StockMovement.item_id == product_id))
+            ).order_by(StockMovement.id))).all()
+            return raw.stock_qty, product.stock_qty, product.avg_cost, movements
+
+    async def cleanup():
+        async with unit_of_work() as session:
+            batches = select(ProductionBatch.id).where(ProductionBatch.finished_product_id == product_id)
+            await session.execute(delete(ProductionBatchItem).where(ProductionBatchItem.batch_id.in_(batches)))
+            await session.execute(delete(ProductionBatch).where(ProductionBatch.finished_product_id == product_id))
+            for kind, identifier in (("finished", product_id), ("raw", raw_id)):
+                await session.execute(delete(StockMovement).where(
+                    StockMovement.item_kind == kind, StockMovement.item_id == identifier
+                ))
+            await session.execute(delete(FinishedProduct).where(FinishedProduct.id == product_id))
+            await session.execute(delete(RawMaterial).where(RawMaterial.id == raw_id))
+
+    try:
+        rejected = erp_client.post(endpoint, json={**payload, "items": payload["items"] * 4})
+        assert rejected.status_code == 400
+        assert erp_client.portal.call(snapshot) == (10, 2, 8, [])
+        if recipe_format == "arrays":
+            payload.pop("items")
+            payload.update({"raw_material_id[]": [raw_id], "quantity[]": [3]})
+        response = erp_client.post(endpoint, json=payload)
+        assert response.status_code == 201
+        assert response.json()["success"] is True
+        batch = response.json()["data"]["batch"]
+        assert Decimal(str(batch["production_cost"])) == 12
+        path = f"{endpoint}/{batch['id']}"
+        detail = erp_client.get(path)
+        assert detail.status_code == 200
+        line, = detail.json()["data"]["items"]
+        assert line["raw_material_id"] == raw_id
+        history = [("raw", "out", 3), ("finished", "in", 2)]
+        assert erp_client.portal.call(snapshot) == (7, 4, 7, history)
+        assert erp_client.delete(path).status_code == 200
+        assert erp_client.delete(path).status_code == 404
+        assert erp_client.get(path).status_code == 404
+        history.extend([("raw", "in", 3), ("finished", "out", 2)])
+        assert erp_client.portal.call(snapshot) == (10, 2, 8, history)
+    finally:
+        erp_client.portal.call(cleanup)
+
+
 @pytest.mark.asyncio
 @pytest.mark.integration
 async def test_saved_recipe_search_matches_name_before_notes():
