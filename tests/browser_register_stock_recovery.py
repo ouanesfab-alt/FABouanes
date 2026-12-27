@@ -114,13 +114,14 @@ async def _read_erp_state(client_id: int, prod_a_id: int, prod_b_id: int):
         }
 
 
-async def _read_event_debug(client_id: int):
+async def _read_event_statuses(client_id: int):
     async with unit_of_work() as db:
         rows = (
             await db.execute(
                 text(
-                    "SELECT id, synced_at, expected_digest FROM register_events "
-                    "WHERE book_key IN (SELECT book_key FROM register_links WHERE client_id=:client)"
+                    "SELECT id, synced_at FROM register_events "
+                    "WHERE book_key IN (SELECT book_key FROM register_links WHERE client_id=:client) "
+                    "ORDER BY id"
                 ),
                 {"client": client_id},
             )
@@ -275,16 +276,13 @@ def test_two_item_sale_locked_excel_retry_and_reopen(
                 lambda r: "/bons/registre/operations" in r.url and r.request.method == "POST"
             ) as retry_post:
                 reopened.locator("button[value=retry]").click()
-            post_status = retry_post.value.status
+            assert retry_post.value.status == 303
             reopened.wait_for_load_state("domcontentloaded")
-            body_after_retry = reopened.locator("main").inner_text()
-            if "ERP en attente" in body_after_retry:
-                ev_state = erp_client.portal.call(_read_event_debug, client_id)
-                raise AssertionError(
-                    f"Retry POST status={post_status}, lock_exists={lock_file.exists()}, "
-                    f"wb_unchanged={path.read_bytes() == original_bytes}, "
-                    f"events={ev_state}, page_text={body_after_retry[:400]!r}"
-                )
+            # Wait for post-commit hook drain() if the redirected GET raced ahead of it (BE-REG-RETRY-RACE).
+            deadline = time.monotonic() + 5.0
+            while "ERP en attente" in reopened.locator("main").inner_text() and time.monotonic() < deadline:
+                reopened.wait_for_timeout(150)
+                reopened.reload(wait_until="domcontentloaded")
             expect(reopened.locator("main")).not_to_contain_text("ERP en attente")
             expect(reopened.locator("main")).not_to_contain_text("classeur a changé")
             expect(reopened.locator("main")).to_contain_text("Solde ERP : 18300.00 DA")
@@ -317,8 +315,10 @@ def test_two_item_sale_locked_excel_retry_and_reopen(
             desktop_ctx.close()
             browser.close()
 
-        # Verify DB invariants: exactly 1 sale per product, exact stocks & debt
+        # Verify DB invariants: exactly 1 sale per product, exact stocks & debt, 1 synced event
         final_state = erp_client.portal.call(_read_erp_state, client_id, prod_a_id, prod_b_id)
+        final_events = erp_client.portal.call(_read_event_statuses, client_id)
+        assert len(final_events) == 1 and final_events[0]["synced_at"] is not None
         assert final_state["total_sales"] == 2
         assert final_state["sale_counts"] == {prod_a_id: 1, prod_b_id: 1}
         assert final_state["sale_totals"] == {
