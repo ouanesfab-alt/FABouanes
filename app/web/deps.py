@@ -72,7 +72,7 @@ COMPAT_ROUTE_MAP = {
     "edit_payment": "/operations/payments/{payment_id}/edit",
     "delete_payment": "/operations/payments/{payment_id}/delete",
     "print_document": "/print/{doc_type}/{item_id}",
-    "notes_page": "/notes",
+    "notes_page": "/agenda",
     "bons_space": "/bons",
     "bons_pdf_file": "/bons/file/{filename}",
     "pdf_reader": "/pdf-reader",
@@ -181,7 +181,7 @@ def _qty_filter(value: Any) -> str:
             return "0"
         number = float(value)
         if abs(number - round(number)) < 1e-9:
-            return str(int(round(number)))
+            return f"{int(round(number)):,}".replace(",", " ")
         rendered = f"{number:,.2f}".replace(",", " ").replace(".", ",")
         return rendered.rstrip("0").rstrip(",")
     except (ValueError, TypeError, decimal.InvalidOperation, UndefinedError):

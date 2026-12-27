@@ -976,12 +976,17 @@ if ($envInfo.HasExistingUsers) {
 Write-Host "=============================================================" -ForegroundColor Green
 Write-Host ""
 
+$launchVbs = Join-Path $AppDir "FABOuanes.vbs"
 $launchBat = Join-Path $AppDir "LANCER.bat"
-if (Test-Path -LiteralPath $launchBat) {
+if ((Test-Path -LiteralPath $launchVbs) -or (Test-Path -LiteralPath $launchBat)) {
     try {
         [void](Read-Host -Prompt "Notez vos identifiants puis appuyez sur Entree pour lancer FABOuanes")
     } catch {}
-    Start-Process -FilePath $launchBat -WorkingDirectory $AppDir
+    if (Test-Path -LiteralPath $launchVbs) {
+        Start-Process -FilePath "wscript.exe" -ArgumentList "`"$launchVbs`"" -WorkingDirectory $AppDir
+    } else {
+        Start-Process -FilePath $launchBat -WorkingDirectory $AppDir
+    }
 }
 exit 0
 #__PS_END__

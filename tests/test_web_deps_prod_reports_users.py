@@ -236,14 +236,14 @@ def test_production_web_full_lifecycle(erp_client):
 
 
 def test_reports_notes_sw_and_bons(erp_client, tmp_path):
-    csrf = _csrf_token(erp_client, "/notes")
+    csrf = _csrf_token(erp_client, "/agenda")
     headers = {"X-CSRF-Token": csrf}
 
-    # Notes API CRUD + validation + errors
-    assert erp_client.get("/notes").status_code == 200
+    # Agenda API CRUD + validation + errors
+    assert erp_client.get("/agenda").status_code == 200
     with patch("app.modules.reports.web.create_user_note", return_value={"id": "n1", "title": "T"}):
         r_create = erp_client.post(
-            "/notes/api/create",
+            "/agenda/api/create",
             data={"csrf_token": csrf, "title": "T", "content": "C", "color": "blue"},
             headers=headers,
         )
@@ -251,32 +251,32 @@ def test_reports_notes_sw_and_bons(erp_client, tmp_path):
         assert r_create.json()["success"] is True
 
     with patch("app.modules.reports.web.create_user_note", side_effect=RuntimeError("disk full")):
-        r_create_err = erp_client.post("/notes/api/create", data={"csrf_token": csrf, "title": "T"}, headers=headers)
+        r_create_err = erp_client.post("/agenda/api/create", data={"csrf_token": csrf, "title": "T"}, headers=headers)
         assert r_create_err.status_code == 500
 
-    assert erp_client.post("/notes/api/save", data={"csrf_token": csrf, "id": ""}, headers=headers).status_code == 400
+    assert erp_client.post("/agenda/api/save", data={"csrf_token": csrf, "id": ""}, headers=headers).status_code == 400
     with patch("app.modules.reports.web.save_user_note", return_value={"id": "n1"}):
         r_save = erp_client.post(
-            "/notes/api/save",
+            "/agenda/api/save",
             data={"csrf_token": csrf, "id": "n1", "title": "T2", "pinned": "true"},
             headers=headers,
         )
         assert r_save.status_code == 200
     with patch("app.modules.reports.web.save_user_note", side_effect=RuntimeError("save err")):
-        assert erp_client.post("/notes/api/save", data={"csrf_token": csrf, "id": "n1"}, headers=headers).status_code == 500
+        assert erp_client.post("/agenda/api/save", data={"csrf_token": csrf, "id": "n1"}, headers=headers).status_code == 500
 
-    assert erp_client.post("/notes/api/delete", data={"csrf_token": csrf, "id": ""}, headers=headers).status_code == 400
+    assert erp_client.post("/agenda/api/delete", data={"csrf_token": csrf, "id": ""}, headers=headers).status_code == 400
     with patch("app.modules.reports.web.delete_user_note", return_value=True):
-        assert erp_client.post("/notes/api/delete", data={"csrf_token": csrf, "id": "n1"}, headers=headers).json() == {"success": True}
+        assert erp_client.post("/agenda/api/delete", data={"csrf_token": csrf, "id": "n1"}, headers=headers).json() == {"success": True}
     with patch("app.modules.reports.web.delete_user_note", side_effect=RuntimeError("del err")):
-        assert erp_client.post("/notes/api/delete", data={"csrf_token": csrf, "id": "n1"}, headers=headers).status_code == 500
+        assert erp_client.post("/agenda/api/delete", data={"csrf_token": csrf, "id": "n1"}, headers=headers).status_code == 500
 
-    # Unauthenticated guards on notes/bons/sw
+    # Unauthenticated guards on agenda/bons/sw
     with patch("app.modules.reports.web.get_current_user", return_value=None):
-        assert erp_client.get("/notes", follow_redirects=False).status_code == 303
-        assert erp_client.post("/notes/api/create", headers=headers).status_code == 401
-        assert erp_client.post("/notes/api/save", headers=headers).status_code == 401
-        assert erp_client.post("/notes/api/delete", headers=headers).status_code == 401
+        assert erp_client.get("/agenda", follow_redirects=False).status_code == 303
+        assert erp_client.post("/agenda/api/create", headers=headers).status_code == 401
+        assert erp_client.post("/agenda/api/save", headers=headers).status_code == 401
+        assert erp_client.post("/agenda/api/delete", headers=headers).status_code == 401
         assert erp_client.get("/bons", follow_redirects=False).status_code == 303
         assert erp_client.post("/bons", headers=headers, follow_redirects=False).status_code == 303
         assert erp_client.get("/bons/file/test.pdf", follow_redirects=False).status_code == 303
@@ -553,3 +553,13 @@ async def test_deps_csrf_and_async_session_guards():
         assert ok_user["role"] == "admin"
 
     assert isinstance(get_client_fingerprint(_make_req(headers={"user-agent": "pytest"})), str)
+
+
+def test_qty_filter_formats_integer_and_decimal_thousands():
+    assert deps._qty_filter(None) == "0"
+    assert deps._qty_filter(0) == "0"
+    assert deps._qty_filter(50) == "50"
+    assert deps._qty_filter(50000) == "50 000"
+    assert deps._qty_filter(1234567) == "1 234 567"
+    assert deps._qty_filter(1234.5) == "1 234,5"
+    assert deps._qty_filter("1000.25") == "1 000,25"

@@ -35,17 +35,29 @@ def detect_and_apply_adaptive_hardware_profile():
         try:
             import subprocess
             creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            gpu_kwargs = {
+                "text": True,
+                "stdin": subprocess.DEVNULL,
+                "stderr": subprocess.DEVNULL,
+                "timeout": 5,
+                "creationflags": creation_flags,
+            }
+            startupinfo_cls = getattr(subprocess, "STARTUPINFO", None)
+            if startupinfo_cls is not None:
+                si = startupinfo_cls()
+                si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0)
+                si.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
+                gpu_kwargs["startupinfo"] = si
             out = subprocess.check_output(
                 [
                     "powershell",
                     "-NoProfile",
+                    "-WindowStyle",
+                    "Hidden",
                     "-Command",
                     "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name",
                 ],
-                text=True,
-                stderr=subprocess.DEVNULL,
-                timeout=5,
-                creationflags=creation_flags,
+                **gpu_kwargs,
             )
             out_lower = out.lower()
             if any(brand in out_lower for brand in ("nvidia", "geforce", "rtx", "gtx", "radeon", "arc")):
@@ -273,10 +285,17 @@ def _find_pg_bin_dir() -> Path | None:
 
 
 def _sub_kwargs(kwargs: dict) -> dict:
-    """Ensure subprocess execution on Windows uses CREATE_NO_WINDOW flag to prevent console popups."""
+    """Ensure subprocess execution on Windows hides any console window completely."""
     if os.name == "nt":
         creation_flags = kwargs.get("creationflags", 0)
         kwargs["creationflags"] = creation_flags | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        kwargs.setdefault("stdin", subprocess.DEVNULL)
+        startupinfo_cls = getattr(subprocess, "STARTUPINFO", None)
+        if startupinfo_cls is not None and "startupinfo" not in kwargs:
+            startupinfo = startupinfo_cls()
+            startupinfo.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0)
+            startupinfo.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
+            kwargs["startupinfo"] = startupinfo
     return kwargs
 
 
@@ -919,7 +938,7 @@ def auto_open_browser(target_url: str, delay: float = 1.0) -> None:
     threading.Thread(target=_open, daemon=True).start()
 
 
-def run_server(host: str, port: int) -> None:
+def run_server(host: str, port: int, *, skip_bootstrap: bool = False) -> None:
     import uvicorn
 
     from app.core.database import bootstrap_and_migrate, print_initial_admin_pin_if_exists
@@ -927,10 +946,11 @@ def run_server(host: str, port: int) -> None:
     from app.core.runtime_paths import ensure_runtime_dirs
 
     ensure_desktop_paths()
-    ensure_postgres_running()
-    ensure_runtime_dirs()
+    if not skip_bootstrap:
+        ensure_postgres_running()
+        ensure_runtime_dirs()
+        bootstrap_and_migrate()
     server_mode = bool(LAUNCH_ARGS & SERVER_MODE_ARGS)
-    bootstrap_and_migrate()
     print_initial_admin_pin_if_exists()
     log_server_start()
 
@@ -1061,11 +1081,19 @@ def show_startup_splash(port: int, timeout: float = 45.0) -> bool:
     except Exception:
         return wait_server(port, timeout=timeout)
 
+    bg_color = "#0F172A"
+    border_color = "#263449"
+    fg_title = "#F8FAFC"
+    fg_muted = "#94A3B8"
+    fg_version = "#64748B"
+    track_color = "#1E293B"
+    accent_color = "#0A84FF"
+
     ready = False
     deadline = time.time() + timeout
     root = tk.Tk()
     root.title(APP_NAME)
-    root.configure(bg="#F5F7FB")
+    root.configure(bg=bg_color)
     root.overrideredirect(True)
     root.attributes("-topmost", True)
     root.resizable(False, False)
@@ -1077,78 +1105,107 @@ def show_startup_splash(port: int, timeout: float = 45.0) -> bool:
         except Exception:
             pass
 
-    frame = tk.Frame(root, bg="#F5F7FB", bd=1, relief="solid", padx=28, pady=26)
+    frame = tk.Frame(
+        root,
+        bg=bg_color,
+        highlightbackground=border_color,
+        highlightthickness=1,
+        padx=38,
+        pady=30,
+    )
     frame.pack(fill="both", expand=True)
 
     logo_image = None
     if SPLASH_LOGO_PATH.exists():
         try:
-            logo_image = tk.PhotoImage(file=str(SPLASH_LOGO_PATH))
-            if logo_image.width() > 260:
-                scale = max(1, round(logo_image.width() / 220))
-                logo_image = logo_image.subsample(scale, scale)
+            from PIL import Image, ImageTk
+
+            pil_img = Image.open(str(SPLASH_LOGO_PATH)).convert("RGBA")
+            pil_img.thumbnail((82, 82), Image.Resampling.LANCZOS)
+            logo_image = ImageTk.PhotoImage(pil_img)
         except Exception:
-            logo_image = None
+            try:
+                logo_image = tk.PhotoImage(file=str(SPLASH_LOGO_PATH))
+                if logo_image.width() > 96:
+                    scale = max(1, round(logo_image.width() / 82))
+                    logo_image = logo_image.subsample(scale, scale)
+            except Exception:
+                logo_image = None
 
     if logo_image is not None:
-        logo_label = tk.Label(frame, image=logo_image, bg="#F5F7FB")
+        logo_label = tk.Label(frame, image=logo_image, bg=bg_color, bd=0)
         logo_label.image = logo_image
-        logo_label.pack(pady=(0, 12))
+        logo_label.pack(pady=(0, 14))
 
     tk.Label(
         frame,
         text=APP_NAME,
-        bg="#F5F7FB",
-        fg="#16253F",
-        font=("Segoe UI", 22, "bold"),
+        bg=bg_color,
+        fg=fg_title,
+        font=("Segoe UI", 21, "bold"),
     ).pack()
-    tk.Label(
-        frame,
-        text="Application desktop Windows",
-        bg="#F5F7FB",
-        fg="#4F5E73",
-        font=("Segoe UI", 11),
-    ).pack(pady=(4, 14))
 
-    status_var = tk.StringVar(value="Démarrage du serveur local...")
+    status_var = tk.StringVar(value="Démarrage en cours…")
     tk.Label(
         frame,
         textvariable=status_var,
-        bg="#F5F7FB",
-        fg="#5F6C7E",
+        bg=bg_color,
+        fg=fg_muted,
         font=("Segoe UI", 10),
-    ).pack()
+    ).pack(pady=(4, 18))
 
-    footer_text = f"{APP_VERSION}   |   Données locales : {DATA_DIR}"
+    bar_w, bar_h, pill_w = 240, 5, 84
+    canvas = tk.Canvas(frame, width=bar_w, height=bar_h, bg=track_color, highlightthickness=0, bd=0)
+    canvas.pack()
+    pill = canvas.create_rectangle(-pill_w, 0, 0, bar_h, fill=accent_color, outline="")
+
     tk.Label(
         frame,
-        text=footer_text,
-        bg="#F5F7FB",
-        fg="#7A8596",
+        text=f"{APP_VERSION}",
+        bg=bg_color,
+        fg=fg_version,
         font=("Segoe UI", 8),
-        wraplength=420,
-        justify="center",
     ).pack(pady=(14, 0))
 
     root.update_idletasks()
-    width = max(420, frame.winfo_reqwidth())
-    height = max(350, frame.winfo_reqheight())
+    width = max(360, frame.winfo_reqwidth())
+    height = max(270, frame.winfo_reqheight())
     screen_width = root.winfo_screenwidth()
     screen_height = root.winfo_screenheight()
     pos_x = int((screen_width - width) / 2)
     pos_y = int((screen_height - height) / 2)
     root.geometry(f"{width}x{height}+{pos_x}+{pos_y}")
 
+    # Native Windows 11 rounded corners + dark frame for frameless splash
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            hwnd = root.winfo_id()
+            dwm = ctypes.windll.dwmapi
+            corner_pref = ctypes.c_int(2)  # DWMWCP_ROUND
+            dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corner_pref), ctypes.sizeof(corner_pref))
+            dark_flag = ctypes.c_int(1)
+            dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark_flag), ctypes.sizeof(dark_flag))
+        except Exception:
+            pass
+
+    step = 0
     try:
         while time.time() < deadline:
-            remaining = int(max(0, deadline - time.time()))
-            status_var.set(f"Démarrage du serveur local... {remaining}s")
+            offset = ((step * 14) % (bar_w + pill_w)) - pill_w
+            canvas.coords(pill, offset, 0, offset + pill_w, bar_h)
+            step += 1
+            if step == 18:
+                status_var.set("Connexion au serveur local…")
             root.update_idletasks()
             root.update()
             if not port_free(port):
+                canvas.coords(pill, 0, 0, bar_w, bar_h)
+                root.update_idletasks()
                 ready = True
                 break
-            time.sleep(0.15)
+            time.sleep(0.05)
     except Exception:
         ready = not port_free(port)
     finally:
@@ -1645,7 +1702,7 @@ def main() -> None:
         os.environ["FAB_LAN_IP"] = get_local_ip()
     else:
         os.environ.pop("FAB_LAN_IP", None)
-    thread = threading.Thread(target=run_server, args=(host, port), daemon=True)
+    thread = threading.Thread(target=run_server, args=(host, port), kwargs={"skip_bootstrap": True}, daemon=True)
     thread.start()
 
     if not show_startup_splash(port):

@@ -400,11 +400,14 @@ def search_user_notes(query: str, limit: int = 3) -> List[Dict[str, Any]]:
     for n in notes[:50]:
         title = str(n.get("title") or "")
         content = str(n.get("content") or "")
-        blob = normalize_text(f"{title} {content}")
+        event_date = str(n.get("date") or "")
+        event_time = str(n.get("time") or "")
+        category = str(n.get("category") or "")
+        blob = normalize_text(f"{title} {content} {event_date} {category}")
         title_norm = normalize_text(title)
         score = sum(3 if w in title_norm else 1 for w in words if w in blob)
         if score > 0:
-            scored.append((score, {"id": n.get("id", ""), "title": title, "content": content[:320]}))
+            scored.append((score, {"id": n.get("id", ""), "title": title, "content": content[:320], "date": event_date, "time": event_time, "category": category}))
     scored.sort(key=lambda x: x[0], reverse=True)
     return [item for _, item in scored[:limit]]
 
@@ -529,10 +532,11 @@ def get_rag_context(query: str) -> str:
         context_lines.append("================================================================\n")
 
     if note_matches:
-        context_lines.append("\n=== NOTES UTILISATEUR PERTINENTES (BLOC-NOTES) ===")
+        context_lines.append("\n=== AGENDA UTILISATEUR PERTINENT ===")
         for n in note_matches:
-            context_lines.append(f"- [Note #{n['id']}] {n['title']}: {n['content']}")
-        context_lines.append("==================================================\n")
+            when = f" [{n.get('date', '')}{' ' + n['time'] if n.get('time') else ''}]" if n.get("date") else ""
+            context_lines.append(f"- [Agenda #{n['id']}]{when} {n['title']}: {n['content']}")
+        context_lines.append("=============================================\n")
 
     if recipe_matches:
         context_lines.append("\n=== RECETTES DE PRODUCTION PERTINENTES ===")

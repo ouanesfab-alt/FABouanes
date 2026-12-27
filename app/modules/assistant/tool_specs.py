@@ -996,7 +996,7 @@ def _all_gemini_tools() -> List[Dict[str, Any]]:
                 },
                 {
                     "name": "list_user_notes",
-                    "description": "Liste toutes les notes enregistrées de l'utilisateur dans son bloc-notes (retourne les IDs, titres, couleurs, épinglages, etc.).",
+                    "description": "Liste tous les événements enregistrés dans l'Agenda (IDs, titres, dates, heures, durées, lieux, catégories, récurrences).",
                     "parameters": {"type": "OBJECT", "properties": {}},
                 },
                 {
@@ -1012,18 +1012,35 @@ def _all_gemini_tools() -> List[Dict[str, Any]]:
                 },
                 {
                     "name": "create_user_note",
-                    "description": "Crée une nouvelle note dans le bloc-notes avec un titre, du contenu et une couleur optionnelle.",
+                    "description": "Crée un nouvel événement ou une tâche Google Tasks dans l'Agenda.",
                     "parameters": {
                         "type": "OBJECT",
                         "properties": {
-                            "title": {"type": "STRING", "description": "Le titre de la note."},
+                            "kind": {"type": "STRING", "description": "Type : event (événement calendrier) ou task (tâche Google Tasks)."},
+                            "task_list": {"type": "STRING", "description": "Nom de la liste Google Tasks (ex : Mes tâches, Clients, Livraisons)."},
+                            "starred": {"type": "BOOLEAN", "description": "True pour marquer la tâche comme suivie (étoile)."},
+                            "title": {"type": "STRING", "description": "Le titre de l'événement ou de la tâche."},
                             "content": {
                                 "type": "STRING",
-                                "description": "Le contenu textuel de la note (Markdown supporté).",
+                                "description": "La description ou les détails.",
                             },
+                            "location": {"type": "STRING", "description": "Lieu optionnel de l'événement."},
+                            "duration": {"type": "INTEGER", "description": "Durée en minutes (5 à 1440, défaut 60)."},
+                            "all_day": {"type": "BOOLEAN", "description": "True si toute la journée."},
                             "color": {
                                 "type": "STRING",
-                                "description": "La couleur visuelle de la note (yellow, rose, mint, blue, lavender, black).",
+                                "description": "La couleur (blue, yellow, rose, mint, lavender, black).",
+                            },
+                            "date": {"type": "STRING", "description": "Date optionnelle au format AAAA-MM-JJ."},
+                            "time": {"type": "STRING", "description": "Heure optionnelle au format HH:MM."},
+                            "category": {
+                                "type": "STRING",
+                                "description": "Catégorie (general, client, fournisseur, livraison, paiement, rappel, urgent).",
+                            },
+                            "priority": {"type": "STRING", "description": "Priorité (low, normal, high)."},
+                            "recurrence": {
+                                "type": "STRING",
+                                "description": "Récurrence (none, daily, weekly, monthly, yearly).",
                             },
                         },
                         "required": ["title", "content"],
@@ -1031,28 +1048,40 @@ def _all_gemini_tools() -> List[Dict[str, Any]]:
                 },
                 {
                     "name": "save_user_note",
-                    "description": "Enregistre ou met à jour les informations d'une note existante (titre, contenu, couleur, épinglage).",
+                    "description": "Met à jour un événement ou une tâche Google Tasks de l'Agenda.",
                     "parameters": {
                         "type": "OBJECT",
                         "properties": {
-                            "note_id": {"type": "STRING", "description": "L'identifiant de la note à sauvegarder."},
-                            "title": {"type": "STRING", "description": "Le nouveau titre de la note."},
-                            "content": {"type": "STRING", "description": "Le nouveau contenu textuel de la note."},
+                            "note_id": {"type": "STRING", "description": "L'identifiant de l'événement/tâche."},
+                            "kind": {"type": "STRING", "description": "event ou task."},
+                            "task_list": {"type": "STRING", "description": "Liste Google Tasks."},
+                            "starred": {"type": "BOOLEAN", "description": "True si suivie (étoile)."},
+                            "title": {"type": "STRING", "description": "Le nouveau titre."},
+                            "content": {"type": "STRING", "description": "La nouvelle description."},
+                            "location": {"type": "STRING", "description": "Le lieu."},
+                            "duration": {"type": "INTEGER", "description": "Durée en minutes."},
+                            "all_day": {"type": "BOOLEAN", "description": "True si toute la journée."},
                             "color": {
                                 "type": "STRING",
-                                "description": "La couleur de la note (yellow, rose, mint, blue, lavender, black).",
+                                "description": "La couleur (blue, yellow, rose, mint, lavender, black).",
                             },
-                            "pinned": {
-                                "type": "BOOLEAN",
-                                "description": "Mettre à True pour épingler la note en haut de la liste.",
+                            "pinned": {"type": "BOOLEAN", "description": "Épingler l'élément."},
+                            "date": {"type": "STRING", "description": "Date au format AAAA-MM-JJ (ou vide)."},
+                            "time": {"type": "STRING", "description": "Heure au format HH:MM (ou vide)."},
+                            "category": {"type": "STRING", "description": "Catégorie."},
+                            "priority": {"type": "STRING", "description": "Priorité (low, normal, high)."},
+                            "recurrence": {
+                                "type": "STRING",
+                                "description": "Récurrence (none, daily, weekly, monthly, yearly).",
                             },
+                            "done": {"type": "BOOLEAN", "description": "True si terminé."},
                         },
-                        "required": ["note_id", "title", "content"],
+                        "required": ["note_id"],
                     },
                 },
                 {
                     "name": "delete_user_note",
-                    "description": "Supprime définitivement une note du bloc-notes.",
+                    "description": "Supprime définitivement un événement de l'Agenda.",
                     "parameters": {
                         "type": "OBJECT",
                         "properties": {

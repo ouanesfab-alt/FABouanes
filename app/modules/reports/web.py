@@ -12,6 +12,7 @@ import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -32,6 +33,7 @@ from app.modules.workbooks.preview import catalog_rates, preview
 from app.modules.workbooks.reader import PAGE_SIZE, MissingPage, UnreadableWorkbook, list_books, read_page
 from app.modules.workbooks.web import router as register_router
 from app.utils.tool_pages import (
+    compute_agenda_summary,
     create_user_note,
     delete_pdf_reader_file,
     delete_user_note,
@@ -267,26 +269,47 @@ async def export_marge_brute(
     )
 
 
-# ── NOTES UTILISATEURS & BONS / DOCUMENTS ─────────────────────────────────────
+# ── AGENDA & BONS / DOCUMENTS ─────────────────────────────────────────────────
 
 
-@router.get("/notes", name="notes_page")
+def _parse_optional_bool(form: Any, key: str) -> bool | None:
+    if key not in form:
+        return None
+    return str(form.get(key) or "").strip().lower() in ("true", "1", "on", "yes")
+
+
+@router.get("/agenda", name="notes_page")
 async def notes_page(request: Request):
     if not get_current_user(request):
         return RedirectResponse("/login", status_code=303)
 
-    notes = list_user_notes()
+    events = list_user_notes()
+    today_iso = date.today().isoformat()
+    agenda_summary = compute_agenda_summary(events, today_iso=today_iso)
     return templates.TemplateResponse(
-        "notes.html",
+        "agenda.html",
         template_context(
             request,
-            notes=notes,
+            events=events,
+            today_iso=today_iso,
+            agenda_summary=agenda_summary,
         ),
     )
 
 
-@router.post("/notes/api/create", name="notes_api_create")
-async def notes_api_create(request: Request):
+@router.get("/agenda/api/summary", name="agenda_api_summary")
+async def agenda_api_summary(request: Request):
+    if not get_current_user(request):
+        return JSONResponse({"success": False, "error": "Non authentifié"}, status_code=401)
+    events = list_user_notes()
+    today_iso = date.today().isoformat()
+    summary = compute_agenda_summary(events, today_iso=today_iso)
+    summary["today_iso"] = today_iso
+    return JSONResponse({"success": True, "summary": summary})
+
+
+@router.post("/agenda/api/create", name="agenda_api_create")
+async def agenda_api_create(request: Request):
     if not get_current_user(request):
         return JSONResponse({"success": False, "error": "Non authentifié"}, status_code=401)
     await csrf_protect(request)
@@ -295,56 +318,124 @@ async def notes_api_create(request: Request):
         form = await request.form()
         title = str(form.get("title", "") or "Sans titre").strip()
         content = str(form.get("content", "") or "")
-        color = str(form.get("color", "yellow") or "yellow").strip()
+        kind = str(form.get("kind", "event") or "event").strip()
+        task_list = str(form.get("task_list", "Mes tâches") or "Mes tâches").strip()
+        starred = _parse_optional_bool(form, "starred") or False
+        subtasks = form.get("subtasks") if "subtasks" in form else None
+        location = str(form.get("location", "") or "").strip()
+        color = str(form.get("color", "blue") or "blue").strip()
+        event_date = str(form.get("date", "") or "").strip()
+        event_time = str(form.get("time", "") or "").strip()
+        duration = form.get("duration")
+        all_day = _parse_optional_bool(form, "all_day")
+        category = str(form.get("category", "general") or "general").strip()
+        priority = str(form.get("priority", "normal") or "normal").strip()
+        recurrence = str(form.get("recurrence", "none") or "none").strip()
+        pinned = _parse_optional_bool(form, "pinned") or False
+        done = _parse_optional_bool(form, "done") or False
 
-        note = create_user_note(title, content, color)
-        return JSONResponse({"success": True, "note": note})
+        event = create_user_note(
+            title,
+            content,
+            color,
+            kind=kind,
+            task_list=task_list,
+            starred=starred,
+            subtasks=subtasks,
+            date=event_date,
+            time_str=event_time,
+            duration=duration if duration is not None and str(duration).strip() != "" else 60,
+            all_day=all_day,
+            location=location,
+            category=category,
+            priority=priority,
+            recurrence=recurrence,
+            pinned=pinned,
+            done=done,
+        )
+        return JSONResponse({"success": True, "event": event, "note": event})
+    except ValueError as exc:
+        return JSONResponse({"success": False, "error": str(exc)}, status_code=400)
     except Exception:
-        logger.exception("Failed creating user note")
-        return JSONResponse({"success": False, "error": "Erreur interne lors de la création de la note."}, status_code=500)
+        logger.exception("Failed creating agenda event")
+        return JSONResponse({"success": False, "error": "Erreur interne lors de la création de l'événement."}, status_code=500)
 
 
-@router.post("/notes/api/save", name="notes_api_save")
-async def notes_api_save(request: Request):
+@router.post("/agenda/api/save", name="agenda_api_save")
+async def agenda_api_save(request: Request):
     if not get_current_user(request):
         return JSONResponse({"success": False, "error": "Non authentifié"}, status_code=401)
     await csrf_protect(request)
 
     try:
         form = await request.form()
-        note_id = str(form.get("id", "") or "").strip()
-        if not note_id:
-            return JSONResponse({"success": False, "error": "ID de note manquant"}, status_code=400)
+        event_id = str(form.get("id", "") or "").strip()
+        if not event_id:
+            return JSONResponse({"success": False, "error": "ID d'événement manquant"}, status_code=400)
 
-        title = str(form.get("title", "") or "").strip()
-        content = str(form.get("content", "") or "")
-        color = str(form.get("color", "yellow") or "yellow").strip()
-        pinned = str(form.get("pinned", "") or "").lower() in ("true", "1", "on")
+        title = str(form.get("title", "") or "").strip() if "title" in form else None
+        content = str(form.get("content", "") or "") if "content" in form else None
+        kind = str(form.get("kind", "") or "").strip() if "kind" in form else None
+        task_list = str(form.get("task_list", "") or "").strip() if "task_list" in form else None
+        starred = _parse_optional_bool(form, "starred")
+        subtasks = form.get("subtasks") if "subtasks" in form else None
+        location = str(form.get("location", "") or "").strip() if "location" in form else None
+        color = str(form.get("color", "blue") or "blue").strip() if "color" in form else None
+        pinned = _parse_optional_bool(form, "pinned")
+        event_date = str(form.get("date", "") or "").strip() if "date" in form else None
+        event_time = str(form.get("time", "") or "").strip() if "time" in form else None
+        duration = form.get("duration") if "duration" in form else None
+        all_day = _parse_optional_bool(form, "all_day")
+        category = str(form.get("category", "") or "").strip() if "category" in form else None
+        priority = str(form.get("priority", "") or "").strip() if "priority" in form else None
+        recurrence = str(form.get("recurrence", "") or "").strip() if "recurrence" in form else None
+        done = _parse_optional_bool(form, "done")
 
-        note = save_user_note(note_id, title, content, color, pinned)
-        return JSONResponse({"success": True, "note": note})
+        event = save_user_note(
+            event_id,
+            title,
+            content,
+            color,
+            pinned,
+            kind=kind,
+            task_list=task_list,
+            starred=starred,
+            subtasks=subtasks,
+            date=event_date,
+            time_str=event_time,
+            duration=duration,
+            all_day=all_day,
+            location=location,
+            category=category,
+            priority=priority,
+            recurrence=recurrence,
+            done=done,
+        )
+        return JSONResponse({"success": True, "event": event, "note": event})
+    except ValueError as exc:
+        return JSONResponse({"success": False, "error": str(exc)}, status_code=400)
     except Exception:
-        logger.exception("Failed saving user note")
-        return JSONResponse({"success": False, "error": "Erreur interne lors de l'enregistrement de la note."}, status_code=500)
+        logger.exception("Failed saving agenda event")
+        return JSONResponse({"success": False, "error": "Erreur interne lors de l'enregistrement de l'événement."}, status_code=500)
 
 
-@router.post("/notes/api/delete", name="notes_api_delete")
-async def notes_api_delete(request: Request):
+@router.post("/agenda/api/delete", name="agenda_api_delete")
+async def agenda_api_delete(request: Request):
     if not get_current_user(request):
         return JSONResponse({"success": False, "error": "Non authentifié"}, status_code=401)
     await csrf_protect(request)
 
     try:
         form = await request.form()
-        note_id = str(form.get("id", "") or "").strip()
-        if not note_id:
-            return JSONResponse({"success": False, "error": "ID de note manquant"}, status_code=400)
+        event_id = str(form.get("id", "") or "").strip()
+        if not event_id:
+            return JSONResponse({"success": False, "error": "ID d'événement manquant"}, status_code=400)
 
-        success = delete_user_note(note_id)
+        success = delete_user_note(event_id)
         return JSONResponse({"success": success})
     except Exception:
-        logger.exception("Failed deleting user note")
-        return JSONResponse({"success": False, "error": "Erreur interne lors de la suppression de la note."}, status_code=500)
+        logger.exception("Failed deleting agenda event")
+        return JSONResponse({"success": False, "error": "Erreur interne lors de la suppression de l'événement."}, status_code=500)
 
 
 @router.get("/sw.js", name="service_worker")
@@ -528,4 +619,51 @@ async def pdf_reader_file(request: Request, filename: str):
     if not path:
         return JSONResponse({"error": "Not found"}, status_code=404)
     return FileResponse(path, media_type="application/pdf")
+
+
+# ── MISES À JOUR GITHUB OFFICIELLES (ADMIN UNIQUEMENT) ────────────────────────
+
+
+def _require_admin_user(request: Request):
+    user = get_current_user(request)
+    if not user:
+        return None, JSONResponse({"success": False, "error": "Non authentifié"}, status_code=401)
+    if str(user.get("role") or "").strip().lower() != "admin":
+        return None, JSONResponse({"success": False, "error": "Accès réservé à l'administrateur."}, status_code=403)
+    return user, None
+
+
+@router.get("/updates/api/check", name="updates_api_check")
+async def updates_api_check(request: Request):
+    _, err = _require_admin_user(request)
+    if err is not None:
+        return err
+    from app.modules.admin.update_service import check_for_updates
+
+    force = str(request.query_params.get("force", "")).strip().lower() in ("1", "true", "yes")
+    status_data = await asyncio.to_thread(check_for_updates, force=force)
+    return JSONResponse({"success": True, **status_data})
+
+
+@router.post("/updates/api/apply", name="updates_api_apply")
+async def updates_api_apply(request: Request):
+    _, err = _require_admin_user(request)
+    if err is not None:
+        return err
+    await csrf_protect(request)
+    from app.modules.admin.update_service import UpdateConflictError, UpdateError, apply_github_update
+
+    try:
+        result = await asyncio.to_thread(apply_github_update)
+        return JSONResponse(result)
+    except UpdateConflictError as exc:
+        return JSONResponse({"success": False, "error": str(exc)}, status_code=409)
+    except UpdateError as exc:
+        return JSONResponse({"success": False, "error": str(exc)}, status_code=400)
+    except Exception:
+        logger.exception("Failed applying GitHub update")
+        return JSONResponse(
+            {"success": False, "error": "Erreur interne lors de la mise à jour."},
+            status_code=500,
+        )
 

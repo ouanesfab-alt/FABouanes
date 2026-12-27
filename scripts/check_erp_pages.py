@@ -8,7 +8,7 @@ from playwright.sync_api import Error, sync_playwright
 
 PAGES = (
     "/", "/contacts", "/catalog", "/operations", "/expenses", "/reports", "/accounting/scf",
-    "/production", "/notes", "/bons", "/mobile-connect", "/quick-add", "/admin", "/change-password",
+    "/production", "/agenda", "/bons", "/mobile-connect", "/quick-add", "/admin", "/change-password",
     "/operations/new", "/contacts/new", "/catalog/new", "/operations/sales/new",
     "/operations/payments/new", "/operations/purchases/new", "/production/new",
 )

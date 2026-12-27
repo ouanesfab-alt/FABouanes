@@ -453,7 +453,7 @@ def test_rag_notes_recipes_and_context():
     ):
         ctx = rag.get_rag_context("recette stock mais production")
         assert "CONTEXTE CATALOGUE PRODUITS" in ctx
-        assert "NOTES UTILISATEUR" in ctx
+        assert "AGENDA UTILISATEUR" in ctx
         assert "RECETTES DE PRODUCTION" in ctx
         assert "CONTEXTE MANUEL UTILISATEUR" in ctx
         assert "CONTEXTE DOCUMENTS UTILISATEURS" in ctx

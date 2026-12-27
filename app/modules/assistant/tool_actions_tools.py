@@ -27,16 +27,45 @@ async def handle_tools(
 
         title = func_args.get("title", "Sans titre")
         content = func_args.get("content", "")
-        color = func_args.get("color", "yellow")
-        return {"note": create_user_note(title, content, color)}
+        color = func_args.get("color", "blue")
+        kwargs = {}
+        if func_args.get("kind") is not None:
+            kwargs["kind"] = str(func_args.get("kind") or "event")
+        if func_args.get("task_list") is not None:
+            kwargs["task_list"] = str(func_args.get("task_list") or "Mes tâches")
+        if func_args.get("starred") is not None:
+            kwargs["starred"] = bool(func_args.get("starred"))
+        if func_args.get("subtasks") is not None:
+            kwargs["subtasks"] = func_args.get("subtasks")
+        if func_args.get("location") is not None:
+            kwargs["location"] = str(func_args.get("location") or "")
+        if func_args.get("duration") is not None:
+            kwargs["duration"] = func_args.get("duration")
+        if func_args.get("all_day") is not None:
+            kwargs["all_day"] = bool(func_args.get("all_day"))
+        if func_args.get("date") is not None:
+            kwargs["date"] = str(func_args.get("date") or "")
+        if func_args.get("time") is not None:
+            kwargs["time_str"] = str(func_args.get("time") or "")
+        if func_args.get("category") is not None:
+            kwargs["category"] = str(func_args.get("category") or "general")
+        if func_args.get("priority") is not None:
+            kwargs["priority"] = str(func_args.get("priority") or "normal")
+        if func_args.get("recurrence") is not None:
+            kwargs["recurrence"] = str(func_args.get("recurrence") or "none")
+        if func_args.get("pinned") is not None:
+            kwargs["pinned"] = bool(func_args.get("pinned"))
+        if func_args.get("done") is not None:
+            kwargs["done"] = bool(func_args.get("done"))
+        return {"note": create_user_note(title, content, color, **kwargs)}
 
     elif func_name == "save_user_note":
         from app.utils.tool_pages import get_user_note, save_user_note
 
         note_id = func_args.get("note_id", "")
         existing = get_user_note(note_id) if note_id else None
-        title = func_args.get("title", "")
-        content = func_args.get("content", "")
+        title = func_args.get("title") if "title" in func_args and func_args.get("title") is not None else ((existing or {}).get("title") or "")
+        content = func_args.get("content") if "content" in func_args and func_args.get("content") is not None else ((existing or {}).get("content") or "")
         color = (
             func_args["color"]
             if "color" in func_args and func_args.get("color") is not None
@@ -47,7 +76,27 @@ async def handle_tools(
             if "pinned" in func_args and func_args.get("pinned") is not None
             else bool((existing or {}).get("pinned", False))
         )
-        return {"note": save_user_note(note_id, title, content, color, pinned)}
+        kwargs = {}
+        for arg_key, kw_key in (
+            ("kind", "kind"),
+            ("task_list", "task_list"),
+            ("location", "location"),
+            ("date", "date"),
+            ("time", "time_str"),
+            ("category", "category"),
+            ("priority", "priority"),
+            ("recurrence", "recurrence"),
+        ):
+            if arg_key in func_args and func_args.get(arg_key) is not None:
+                kwargs[kw_key] = str(func_args.get(arg_key) or "")
+        if "duration" in func_args and func_args.get("duration") is not None:
+            kwargs["duration"] = func_args.get("duration")
+        if "subtasks" in func_args and func_args.get("subtasks") is not None:
+            kwargs["subtasks"] = func_args.get("subtasks")
+        for bool_key in ("all_day", "starred", "done"):
+            if bool_key in func_args and func_args.get(bool_key) is not None:
+                kwargs[bool_key] = bool(func_args.get(bool_key))
+        return {"note": save_user_note(note_id, title, content, color, pinned, **kwargs)}
 
     elif func_name == "delete_user_note":
         from app.utils.tool_pages import delete_user_note
