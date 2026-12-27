@@ -21,7 +21,6 @@
     --reg-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
   }
 
-  /* Folder bar */
   .register-folders {
     display: flex;
     flex-wrap: wrap;
@@ -67,7 +66,6 @@
     min-width: 0;
   }
 
-  /* Directory & Sidebar surface */
   .register-directory-card,
   .register-page #classeur:not(:empty),
   .register-page aside.register-sidebar {
@@ -88,7 +86,6 @@
     padding: clamp(0.9rem, 2vw, 1.5rem);
   }
 
-  /* Search toolbar */
   .register-toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -132,7 +129,6 @@
     border-color: var(--reg-accent);
     box-shadow: 0 0 0 0.2rem rgba(37, 99, 235, 0.16);
   }
-  /* !important overrides global `button { position: relative; }` in app.css */
   .register-search-clear {
     position: absolute !important;
     right: 0.4rem;
@@ -183,7 +179,6 @@
     font-weight: 600;
   }
 
-  /* Vertical list for both directory and workspace sidebar (fixes FE-REG-15-A & FE-REG-15-B) */
   #register-list {
     display: flex;
     flex-direction: column;
@@ -279,7 +274,6 @@
     opacity: 1;
   }
 
-  /* Put search input cleanly inline and avoid awkward wrapping of clear icon */
   .register-search-wrap .register-search-icon {
     z-index: 2;
   }
@@ -301,7 +295,6 @@
     }
   }
 
-  /* Workspace layout */
   .register-page .register-workspace {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -341,7 +334,6 @@
     }
   }
 
-  /* Empty state */
   #no-results {
     margin: 0.75rem 0 0;
     padding: 1.25rem;
@@ -352,7 +344,6 @@
     background: var(--reg-surface-soft);
   }
 
-  /* Workbook viewer header & tabs */
   #classeur {
     min-width: 0;
     scroll-margin-top: 6.5rem;
@@ -472,7 +463,6 @@
     max-height: 78vh;
   }
 
-  /* Responsive polish on narrow phones */
   @media (max-width: 576px) {
     .register-folders form {
       width: 100%;
@@ -495,7 +485,6 @@
     }
   }
 
-  /* Print layout preserved for clean landscape PDF export */
   @media print {
     @page { size: landscape; margin: 10mm; }
     body > :not(main),
@@ -537,8 +526,7 @@
     <div class="register-folders-meta me-auto">
       <span class="register-folder-badge" aria-hidden="true"><i class="bi bi-folder2-open"></i></span>
       <div class="text-break">
-        <small class="d-block text-body-secondary">Dossier des registres</small>
-        <strong>{{ active_folder.name if active_folder else 'Aucun dossier sélectionné' }}</strong>
+        <strong>{{ active_folder.name if active_folder else 'Aucun dossier' }}</strong>
       </div>
     </div>
     <form method="post" action="/bons/registre/dossier" id="register-folder-form">
@@ -554,12 +542,9 @@
       <button type="button" class="btn btn-primary" id="register-choose"><i class="bi bi-folder-plus me-2"></i>Choisir un dossier</button>
     </form>
     <span id="folder-status" class="small text-body-secondary" role="status"></span>
-    {% if write_enabled %}
-    <small class="w-100 text-body-secondary">Choisir ou ouvrir un dossier active l’import automatique des ajouts Excel vérifiés pour cette session. Les modifications incertaines restent à valider.</small>
-    {% if raw_request.session.get('register_folder') %}
-    <button type="button" class="btn btn-outline-secondary btn-sm" id="excel-check">Vérifier Excel maintenant</button>
-    <small id="excel-watch-status" role="status">Synchronisation active</small>
-    {% endif %}
+    {% if write_enabled and raw_request.session.get('register_folder') %}
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="excel-check">Vérifier Excel</button>
+    <span class="badge rounded-pill text-bg-success" id="excel-watch-status" role="status">Sync</span>
     {% endif %}
   </section>
 
@@ -601,7 +586,7 @@
         {% endif %}
 
         <p hidden id="no-results">
-          <i class="bi bi-search me-1" aria-hidden="true"></i>Aucun client trouvé. Essayez une autre orthographe.
+          <i class="bi bi-search me-1" aria-hidden="true"></i>Aucun résultat.
         </p>
 
         <nav class="list-group register-list mt-2" aria-label="Classeurs clients" id="register-list">
@@ -614,7 +599,7 @@
 
               <div class="register-row-body">
                 <strong>{{ file.name[:-5] }}</strong>
-                <small class="register-row-meta">Modifié le {{ file.modified.strftime('%d/%m/%Y à %H:%M') }}</small>
+                <small class="register-row-meta">{{ file.modified.strftime('%d/%m/%Y %H:%M') }}</small>
               </div>
               <i class="bi bi-chevron-right register-row-chevron" aria-hidden="true"></i>
             </div>
@@ -631,9 +616,9 @@
         <div class="register-sheet-title">
           <h2>{{ selected.name[:-5] }}</h2>
           {% if not write_enabled %}
-          <span class="register-mode-badge"><i class="bi bi-eye" aria-hidden="true"></i>Lecture seule · Simulation sans modifier le fichier</span>
+          <span class="register-mode-badge"><i class="bi bi-eye" aria-hidden="true"></i>Lecture seule</span>
           {% else %}
-          <span class="register-mode-badge"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Synchronisation ERP active</span>
+          <span class="register-mode-badge"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Sync ERP</span>
           {% endif %}
         </div>
         <div class="register-sheet-actions">
@@ -649,8 +634,9 @@
       </div>
 
       <p class="d-none d-print-block print-sheet">{{ content.sheets[sheet] }} · Page {{ page }}</p>
-      {% if content.clipped %}<p class="small text-body-secondary">Aperçu limité aux colonnes A à Z.</p>{% endif %}
+      {% if content.clipped %}<p class="small text-body-secondary">Colonnes A–Z.</p>{% endif %}
 
+      {% if content.sheets|length > 1 %}
       <nav class="nav nav-pills register-sheet-tabs" aria-label="Feuilles visibles">
         {% for title in content.sheets %}
         <a class="nav-link{% if loop.index0 == sheet %} active{% endif %}"
@@ -658,6 +644,7 @@
            href="?book={{ selected.key }}&amp;sheet={{ loop.index0 }}#classeur">{{ title }}</a>
         {% endfor %}
       </nav>
+      {% endif %}
 
       {% include "partials/_register_grid.html" %}
 
@@ -674,7 +661,7 @@
             <option value="credit">À crédit</option><option value="cash">Au comptant</option>
           </select>
         </label>
-        <span class="small text-body-secondary">Saisissez une vente en C ou un versement en D.</span>
+        <span class="small text-body-secondary">C : vente · D : versement</span>
         <button class="btn btn-success" name="action" value="review">Vérifier la ligne {{ history.last_row + 1 }}</button>
       </form>
       {% elif last_page %}
@@ -755,7 +742,7 @@
     const status = document.getElementById('folder-status');
     const api = window.pywebview?.api;
     if (!api?.choose_register_folder) {
-      status.textContent = 'Pour autoriser un nouveau dossier, ouvrez cette page dans FABouanes sur le poste Windows.';
+      status.textContent = 'Disponible dans FABouanes Windows.';
       return;
     }
     chooseRegister.disabled = true;
