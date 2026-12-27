@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 from datetime import datetime
@@ -325,22 +326,15 @@ async def _apply_retention_to_directory(directory: Path, backup_type: str, db: A
     if not directory.exists():
         return
     # Gestion des extensions de sauvegarde (.sql.gz.enc, .sql.gz, .sql)
-    all_files = []
-    for pattern in ("*.sql.gz.enc", "*.sql.gz", "*.sql"):
-        all_files.extend(directory.glob(pattern))
-    files = sorted(set(all_files), key=lambda p: p.stat().st_mtime, reverse=True)
-    if backup_type == "nightly":
-        typed_files = [p for p in files if "nightly" in p.name.lower()]
-        if typed_files:
-            files = typed_files
-        else:
-            files = [
-                p
-                for p in files
-                if not any(tok in p.name.lower() for tok in ("event", "manual", "before_restore", "before_upload"))
-            ]
-    else:
-        files = [p for p in files if "nightly" not in p.name.lower()]
+    pattern = re.compile(r"(?:database_\d{8}_\d{6}_[\w-]+|backup_\d+)\.sql(?:\.gz(?:\.enc)?)?")
+    files = []
+    for path in directory.iterdir():
+        if not pattern.fullmatch(path.name) or path.is_symlink() or not path.is_file():
+            continue
+        nightly = "nightly" in path.name.lower() or path.name.startswith("backup_")
+        if nightly == (backup_type == "nightly"):
+            files.append(path)
+    files.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
     limit = max(1, int(await _retention_limit_for_type(backup_type, db) or 1))
     for old_file in files[limit:]:
         try:
@@ -408,31 +402,23 @@ async def run_pending_backup_jobs(limit: int = 3) -> int:
     processed = 0
 
     async with get_async_sessionmaker()() as session:
-        jobs_res = await session.execute(
-            text("""
-            SELECT *
-            FROM backup_jobs
-            WHERE status = 'pending'
-            ORDER BY id ASC
-            LIMIT :limit
-            FOR UPDATE SKIP LOCKED
-            """),
-            {"limit": int(limit)},
-        )
-        jobs = [dict(row._mapping) for row in jobs_res.all()]
-        if jobs:
-            job_ids = [int(job["id"]) for job in jobs]
-            await session.execute(
-                text("UPDATE backup_jobs SET status = 'running', started_at = CURRENT_TIMESTAMP WHERE id = ANY(:ids)"),
-                {"ids": job_ids},
-            )
-            await session.commit()
-
-        for job in jobs:
+        for _ in range(int(limit)):
+            result = await session.execute(text("""
+                UPDATE backup_jobs SET status = 'running', started_at = CURRENT_TIMESTAMP
+                WHERE id = (
+                    SELECT id FROM backup_jobs WHERE status = 'pending'
+                    ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
+                )
+                RETURNING id, local_path, reason, backup_type
+            """))
+            job = result.mappings().first()
+            if job is None:
+                break
             processed += 1
 
             sync_file_name = ""
             details = "local-only"
+            attempt = await session.begin_nested()
             try:
                 local_path = Path(job["local_path"])
                 if str(job["local_path"]) == BACKUP_CREATE_IN_WORKER:
@@ -475,10 +461,9 @@ async def run_pending_backup_jobs(limit: int = 3) -> int:
                 await _record_backup_run(
                     job["id"], "success", cloud_file_name=sync_file_name, details=json.dumps(job_details), db=session
                 )
-                await session.commit()
-
+                await attempt.commit()
             except Exception as exc:
-                await session.rollback()
+                await attempt.rollback()
                 await session.execute(
                     text("""
                     UPDATE backup_jobs
@@ -497,6 +482,7 @@ async def run_pending_backup_jobs(limit: int = 3) -> int:
                 logger.exception("Backup job %s failed", job["id"])
                 continue
 
+            await session.commit()
             with BACKGROUND_LOCK:
                 BACKGROUND_STATE["last_backup_ts"] = time.time()
             try:

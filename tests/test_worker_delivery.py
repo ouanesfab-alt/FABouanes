@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -38,6 +39,29 @@ async def test_invalid_job_never_invokes_handler(queues, payload):
     handler.assert_not_called()
     row = (await queues.execute(text("SELECT status, error_message, completed_at FROM background_jobs"))).one()
     assert row.status == "failed" and row.error_message and row.completed_at is not None
+
+
+async def test_cancelled_worker_marks_interruption_and_propagates_cancellation(queues):
+    job = await queues.scalar(text("""
+        INSERT INTO background_jobs(task_name, status, payload, started_at)
+        VALUES ('interruptible', 'running', '{}', now()) RETURNING id
+    """))
+    started = asyncio.Event()
+
+    async def interruptible(context):
+        started.set()
+        await asyncio.Event().wait()
+
+    with patch.dict(worker.TASK_MAPPING, {"interruptible": interruptible}):
+        task = asyncio.create_task(worker.execute_job(job, "interruptible", "{}"))
+        await asyncio.wait_for(started.wait(), 2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    result = (await queues.execute(text("SELECT status, error_message, completed_at FROM background_jobs"))).one()
+    assert result.status == "failed"
+    assert "cancel" in result.error_message.lower()
+    assert result.completed_at is not None
 
 
 @pytest.mark.parametrize("late_failure", [False, True])

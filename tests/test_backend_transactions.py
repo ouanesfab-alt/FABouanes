@@ -1,6 +1,9 @@
 import asyncio
+import csv
 import hashlib
+import io
 import json
+import os
 import threading
 from datetime import date
 from uuid import uuid4
@@ -27,6 +30,69 @@ async def isolated_sessions():
             yield async_sessionmaker(connection, expire_on_commit=False, join_transaction_mode="create_savepoint")
         finally:
             await transaction.rollback()
+
+
+async def test_admin_user_lifecycle_and_audit_csv(isolated_sessions, monkeypatch):
+    from app.core import audit
+    from app.modules.admin import service
+    from app.modules.users import repository
+
+    actor = "operator-" + uuid4().hex
+    monkeypatch.setattr(audit, "get_async_sessionmaker", lambda: isolated_sessions)
+    monkeypatch.setattr(service, "log_activity", lambda *args: None)
+    monkeypatch.setattr(service, "mark_backup_needed", lambda *args: None)
+    recorded = []
+
+    def record(action, entity_type, entity_id, **kwargs):
+        recorded.append((action, entity_type, entity_id))
+
+    monkeypatch.setattr(service, "audit_event", record)
+    async with isolated_sessions() as session:
+        await session.execute(text("""
+            CREATE TEMP TABLE audit_logs (
+                id serial, actor_username text, entity_type text, entity_id int, action text, status text,
+                before_json text, after_json text, created_at timestamp
+            ) ON COMMIT DROP
+        """))
+        identifier = await repository.create_user(actor, "unused", db=session)
+        assert await repository.user_exists(actor, db=session)
+        assert (await service.update_user_account(identifier, "operator", False, db=session))["ok"]
+        assert not (await repository.get_user_by_id(identifier, db=session))["is_active"]
+        assert (await service.delete_user_account(identifier, db=session))["ok"]
+        assert await repository.get_user_by_id(identifier, db=session) is None
+        assert recorded == [("update_user", "user", identifier), ("delete_user", "user", identifier)]
+        for action, entity_type, entity_id in recorded:
+            await session.execute(text("""
+                INSERT INTO audit_logs(actor_username, entity_type, entity_id, action, status, created_at)
+                VALUES (:actor, :entity, :id, :action, 'success', '2026-12-27 23:59:59')
+            """), {"actor": actor, "entity": entity_type, "id": entity_id, "action": action})
+        await session.commit()
+    filters = {"actor": actor, "action": "user", "entity_type": "user", "status": "success",
+               "date_from": "27/12/2026", "date_to": "2026-12-27", "q": "USER"}
+    rows = await audit.list_audit_logs(filters, limit=1)
+    assert [row["action"] for row in rows] == ["delete_user"]
+    exported = await audit.export_audit_logs_csv(filters)
+    parsed = list(csv.DictReader(io.StringIO(exported.decode("utf-8-sig"))))
+    assert [row["action"] for row in parsed] == ["delete_user", "update_user"]
+    assert all(row["entity_id"] == str(identifier) for row in parsed)
+    assert not await audit.list_audit_logs({**filters, "date_from": "2026-12-28"})
+
+
+async def test_retention_separates_backup_families_and_preserves_unrelated_sql(isolated_sessions, tmp_path):
+    files = ["report.sql", "database_20261222_120000_nightly_snapshot.sql.gz.enc",
+             "database_20261223_120000_manual.sql.gz", "database_20261224_120000_nightly_snapshot.sql.gz.enc",
+             "database_20261225_120000_event.sql.gz"]
+    for index, name in enumerate(files):
+        path = tmp_path / name
+        path.write_bytes(b"fixture")
+        os.utime(path, (1000 + index, 1000 + index))
+    async with isolated_sessions() as session:
+        await session.execute(text("CREATE TEMP TABLE app_settings (LIKE public.app_settings INCLUDING ALL) ON COMMIT DROP"))
+        await backup_service.save_backup_configuration({"backup_local_retention": 1, "backup_event_retention": 1}, db=session)
+        await backup_service._apply_retention_to_directory(tmp_path, "nightly", session)
+        assert {path.name for path in tmp_path.iterdir()} == set(files) - {files[1]}
+        await backup_service._apply_retention_to_directory(tmp_path, "event", session)
+        assert {path.name for path in tmp_path.iterdir()} == {files[0], files[3], files[4]}
 
 
 async def test_two_nightly_schedulers_capture_only_once(monkeypatch, tmp_path):
@@ -97,6 +163,36 @@ async def test_admin_backup_patch_preserves_unrelated_settings(isolated_sessions
             assert error.value.status_code == 400
             assert await backup_service.get_backup_settings(db=session) == before
             assert not audits
+
+
+async def test_interrupted_backup_batch_can_resume(isolated_sessions, monkeypatch, tmp_path):
+    async def interrupt(path, session):
+        raise asyncio.CancelledError
+
+    async def settings(session):
+        return {"gdrive_backup_dir": str(tmp_path), "backup_event_retention": 3}
+
+    monkeypatch.setattr(backup_service, "get_async_sessionmaker", lambda: isolated_sessions)
+    monkeypatch.setattr(backup_service, "APP_DATA_DIR", tmp_path)
+    monkeypatch.setattr(backup_service, "BACKGROUND_STATE", dict(backup_service.BACKGROUND_STATE))
+    monkeypatch.setattr(backup_service, "_get_backup_settings_impl", settings)
+    async with isolated_sessions() as session:
+        for table in ("backup_jobs", "backup_runs"):
+            await session.execute(text(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL) ON COMMIT DROP"))
+        await session.commit()
+    for name in ("early.sql", "late.sql"):
+        path = tmp_path / name
+        path.write_text("SELECT 1;", encoding="utf-8")
+        await backup_service.enqueue_backup_upload("test", "manual", path)
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(backup_service, "_mirror_backup_to_sync_folder", interrupt)
+        with pytest.raises(asyncio.CancelledError):
+            await backup_service.run_pending_backup_jobs(limit=2)
+    assert [row["status"] for row in await backup_service.list_backup_jobs()] == ["pending", "pending"]
+    assert await backup_service.run_pending_backup_jobs(limit=2) == 2
+    assert [row["status"] for row in await backup_service.list_backup_jobs()] == ["success", "success"]
+    async with isolated_sessions() as session:
+        assert await session.scalar(text("SELECT count(*) FROM backup_runs WHERE status='success'")) == 2
 
 
 async def test_backup_queue_recovers_after_failed_run_insert(isolated_sessions, monkeypatch, tmp_path):

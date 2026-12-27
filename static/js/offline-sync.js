@@ -104,16 +104,21 @@ export async function updateNetworkPillUI() {
   pill.setAttribute('title', 'Connecté au réseau — Données synchronisées');
 }
 
-let _syncInFlight = null;
+const syncRequests = new Map();
+let syncTail = Promise.resolve();
+
+function scheduleSync(key, run) {
+  if (syncRequests.has(key)) return syncRequests.get(key);
+  const task = syncTail.then(run, run).finally(() => syncRequests.delete(key));
+  syncRequests.set(key, task);
+  syncTail = task;
+  return task;
+}
 
 /** Synchronise toutes les opérations en attente avec verrou anti-concurrence et isolation Dead-Letter Queue */
 export async function syncPendingOperations() {
   if (!navigator.onLine) return { synced: 0, failed: 0, conflicts: 0 };
-  if (_syncInFlight) return _syncInFlight;
-  _syncInFlight = _doSyncPendingOperations().finally(() => {
-    _syncInFlight = null;
-  });
-  return _syncInFlight;
+  return scheduleSync('pending', _doSyncPendingOperations);
 }
 
 async function _doSyncPendingOperations() {
@@ -196,11 +201,9 @@ export async function syncOperationsBulk(operations) {
   if (!navigator.onLine || !operations || operations.length === 0) {
     return { results: [] };
   }
-  if (_syncInFlight) return _syncInFlight;
-  _syncInFlight = _doSyncOperationsBulk(operations).finally(() => {
-    _syncInFlight = null;
-  });
-  return _syncInFlight;
+  const batch = operations.slice();
+  const key = JSON.stringify(batch.map(op => op.mutation_id || op.uuid || op.id));
+  return scheduleSync(key, () => _doSyncOperationsBulk(batch));
 }
 
 async function _doSyncOperationsBulk(operations) {

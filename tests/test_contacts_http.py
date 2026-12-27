@@ -165,6 +165,47 @@ def test_queued_excel_import_uses_original_name_and_removes_temporary_file(
     assert erp_client.portal.call(account_state, result["client_id"])[1] == Decimal("70.25")
 
 
+def test_excel_classifies_partial_payment_to_the_cent(tmp_path):
+    from app.modules.admin.excel_import_service import parse_client_history_excel
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Date", "Désignation", "Achats", "Versements", "Solde"])
+    sheet.append([date.today(), "Farine", 10, 9.99, 0.01])
+    sheet.append([date.today(), "Huile", 10, 10, 0.01])
+    path = tmp_path / "Client Exemple.xlsx"
+    workbook.save(path)
+    workbook.close()
+    parsed = parse_client_history_excel(str(path))
+    assert [row["type_operation"] for row in parsed["rows"]] == ["mixte", "immediat"]
+
+
+def test_multi_excel_preview_duplicate_and_confirm(erp_client, contact_name, tmp_path, monkeypatch, excel_book):
+    monkeypatch.setattr("app.modules.clients.service.IMPORT_DIR", tmp_path)
+    endpoint = "/contacts/clients/import-excel"
+    page = erp_client.get(endpoint)
+    token = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+    names = [contact_name + suffix for suffix in ("A", "B")]
+    files = [("excel_files", (name + ".xlsx", excel_book)) for name in names]
+    fields = {"csrf_token": token, "action": "preview"}
+    duplicates = erp_client.post(endpoint, files=[files[0], files[0]], data=fields)
+    assert duplicates.status_code == 200 and 'id="btnConfirmBatch"' not in duplicates.text
+    assert not list(tmp_path.iterdir())
+    preview = erp_client.post(endpoint, files=files, data=fields)
+    assert preview.status_code == 200
+    batch = re.search(r'id="btnConfirmBatch" data-token="([^"]+)"', preview.text)
+    assert batch and all(name in preview.text for name in names)
+    assert not erp_client.get("/api/v1/clients", params={"q": contact_name}).json()["data"]
+    fields.update(action="confirm_preview", preview_token=batch.group(1))
+    assert erp_client.post(endpoint, data=fields).status_code == 303
+    assert not list(tmp_path.iterdir())
+    customers = erp_client.get("/api/v1/clients", params={"q": contact_name}).json()["data"]
+    assert [(row["name"], row["current_balance"]) for row in customers] == [(name, 70.25) for name in names]
+    for customer in customers:
+        history = erp_client.get(f"/api/v1/clients/{customer['id']}/history").json()["data"]
+        assert [row["solde_cumule"] for row in history["rows"]] == [100.25, 70.25]
+
+
 def test_excel_preview_import_and_replay_use_original_filename(erp_client, contact_name, tmp_path, monkeypatch, excel_book):
     monkeypatch.setattr("app.modules.clients.service.IMPORT_DIR", tmp_path)
     root = "/contacts/clients/import"
