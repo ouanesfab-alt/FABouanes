@@ -56,7 +56,7 @@
           {{ macros.render_client_select(clients, selected_id=submitted.get('client_id', payment.client_id), required=true) }}
           {{ macros.render_client_credit_badge('paymentEditClientCreditBadge') }}
         </div>
-        <div class="span-6">
+        <div class="span-6" id="paymentSaleWrapper"{% if selected_type == "avance" %} hidden{% endif %}>
           <label for="paymentSale" class="form-label">Créance liée</label>
           <select id="paymentSale" name="sale_link" class="form-select">
             <option value="">Affectation automatique FIFO</option>
@@ -91,4 +91,29 @@
     </div>
   </div>
 </div>
+<script nonce="{{ csp_nonce }}">
+  document.addEventListener('DOMContentLoaded', () => {
+    const paymentType = document.getElementById('paymentType');
+    const saleWrapper = document.getElementById('paymentSaleWrapper');
+    const saleSelect = document.getElementById('paymentSale');
+    const errorsBox = document.getElementById('paymentErrors');
+
+    function syncPaymentSaleVisibility() {
+      if (!paymentType || !saleWrapper || !saleSelect) return;
+      const isAvance = paymentType.value === 'avance';
+      saleWrapper.hidden = isAvance;
+      if (isAvance) {
+        saleSelect.value = '';
+      }
+    }
+
+    if (paymentType) {
+      paymentType.addEventListener('change', syncPaymentSaleVisibility);
+      syncPaymentSaleVisibility();
+    }
+    if (errorsBox) {
+      errorsBox.focus();
+    }
+  });
+</script>
 {% endblock %}
