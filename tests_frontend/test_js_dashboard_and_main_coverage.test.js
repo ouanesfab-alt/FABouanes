@@ -582,6 +582,119 @@ test('dashboard.js handles SSE streaming, confirmation, theme/redirect tags and 
   input.dispatchEvent(makeEvent('blur'));
   flushTimeouts();
   document.dispatchEvent(makeEvent('mousedown', { target: createEl('div') }));
+
+  // Escape closes KPI overlay without closeKpiSheet helper
+  kpiOverlay.classList.add('open');
+  delete window.closeKpiSheet;
+  document.dispatchEvent(makeEvent('keydown', { key: 'Escape' }));
+  assert.equal(kpiOverlay.classList.contains('open'), false);
+
+  // THEME & REDIRECT markers in final_response + no themeToggleBtn fallback
+  elementsById.delete('themeToggleBtnNavbar');
+  document.documentElement.setAttribute('data-theme', 'light');
+  sseQueue.push([{ type: 'final_response', text: 'Done [THEME:dark] [REDIRECT:/dashboard]' }]);
+  input.value = 'Theme';
+  sendBtn.dispatchEvent(makeEvent('click'));
+  await new Promise(r => realSetTimeout(r, 25));
+  flushTimeouts();
+  elementsById.set('themeToggleBtnNavbar', themeToggleBtn);
+
+  // File input variants: empty, image, pdf, excel + remove
+  fileInput.dispatchEvent(makeEvent('change', { target: { files: [] } }));
+  fileInput.dispatchEvent(makeEvent('change', { target: { files: [{ name: 'a.png', type: 'image/png' }] } }));
+  fileInput.dispatchEvent(makeEvent('change', { target: { files: [{ name: 'a.pdf', type: 'application/pdf' }] } }));
+  fileInput.dispatchEvent(makeEvent('change', { target: { files: [{ name: 'a.xlsx', type: 'application/vnd.ms-excel' }] } }));
+  removeFile.dispatchEvent(makeEvent('click'));
+
+  // Non-base64 audio bubble & voice playback controls (including ended event)
+  sseQueue.push([{ type: 'final_response', text: '[AUDIO:https://example.test/v.mp3|Trans]' }]);
+  input.value = '[AUDIO:https://example.test/v.mp3|Trans]';
+  sendBtn.dispatchEvent(makeEvent('click'));
+  await new Promise(r => realSetTimeout(r, 25));
+  const audioEl = chatArea.querySelector('audio');
+  const playBtn = chatArea.querySelector('.voice-play-btn');
+  if (audioEl) {
+    audioEl.dispatchEvent(makeEvent('loadedmetadata'));
+    audioEl.dispatchEvent(makeEvent('timeupdate'));
+    audioEl.dispatchEvent(makeEvent('ended'));
+    if (playBtn) {
+      playBtn.dispatchEvent(makeEvent('click'));
+      audioEl.paused = false;
+      playBtn.dispatchEvent(makeEvent('click'));
+    }
+  }
+
+  // Markdown: SQL block, generic code block, inline code, bold, italic, link, and aligned table
+  const mdRich = [
+    'Voici **gras**, *italique*, `code`, [Lien](https://example.test/p) et [Bad](javascript:alert(1))',
+    '```sql',
+    'SELECT 1;',
+    '```',
+    '```json',
+    '{"ok":true}',
+    '```',
+    '| ColG | ColC | ColD | Def |',
+    '| :--- | :---: | ---: | --- |',
+    '| a | b | c | d |',
+  ].join('\n');
+  sseQueue.push([{ type: 'final_response', text: mdRich }]);
+  input.value = 'Markdown';
+  sendBtn.dispatchEvent(makeEvent('click'));
+  await new Promise(r => realSetTimeout(r, 25));
+  assert.ok(chatArea.children.some(b => String(b.innerHTML).includes('<table') || String(b.children?.[0]?.innerHTML || '').includes('<table') || String(b.children?.[0]?.innerHTML || '').includes('Transparence SQL')));
+
+  // Confirmation bubble: batch_execute_actions -> cancel path
+  sseQueue.push([{
+    type: 'confirmation_required',
+    message: 'Exécuter lot ?',
+    query: JSON.stringify({ name: 'batch_execute_actions', args: { actions: [{ name: 'a1', args: { x: 1 } }] } }),
+  }]);
+  input.value = 'Batch';
+  sendBtn.dispatchEvent(makeEvent('click'));
+  await new Promise(r => realSetTimeout(r, 30));
+  const batchBubble = chatArea.children[chatArea.children.length - 1];
+  batchBubble?.querySelector('.btn-cancel-write')?.dispatchEvent(makeEvent('click'));
+  await new Promise(r => realSetTimeout(r, 20));
+});
+
+test('dashboard.js covers plusBtn recording fallback, focus restore, and KPI date lookup', async () => {
+  const { initDashboard } = await import('../static/js/modules/dashboard.js');
+  const plusBtn = createEl('button', { id: 'fabPlusBtn', title: 'Plus' });
+  plusBtn.setAttribute('data-bs-toggle', 'dropdown');
+  const menuMicBtn = createEl('button', { id: 'fabMenuMicBtn' });
+  const menuAttachBtn = createEl('button', { id: 'fabMenuAttachBtn' });
+  const kpiInput = createEl('input', { id: 'kpiDateInput', value: '2026-12-26' });
+  const kpiResult = createEl('div', { id: 'kpiResult' });
+  const kpiLabel = createEl('span', { id: 'kpiResultLabel' });
+  const kpiValue = createEl('span', { id: 'kpiResultValue' });
+  const kpiDate = createEl('span', { id: 'kpiResultDate' });
+
+  elementsById.delete('fabStopBtn');
+  elementsById.set('fabPlusBtn', plusBtn);
+  elementsById.set('fabMenuMicBtn', menuMicBtn);
+  elementsById.set('fabMenuAttachBtn', menuAttachBtn);
+  elementsById.set('kpiDateInput', kpiInput);
+  elementsById.set('kpiResult', kpiResult);
+  elementsById.set('kpiResultLabel', kpiLabel);
+  elementsById.set('kpiResultValue', kpiValue);
+  elementsById.set('kpiResultDate', kpiDate);
+
+  localMap.set('fab_chat_expanded', 'true');
+  localMap.set('fab_assistant_threads', JSON.stringify([
+    { id: 't2', title: 'Nouvelle discussion 💬', history: [{ role: 'user', content: 'Un très long message de test qui dépasse vingt-quatre caractères' }] },
+  ]));
+  localMap.set('fab_assistant_active_thread_id', 't2');
+
+  if (typeof initDashboard === 'function') initDashboard();
+  input.dispatchEvent(makeEvent('focus'));
+  menuMicBtn.dispatchEvent(makeEvent('click'));
+  await new Promise(r => realSetTimeout(r, 15));
+  plusBtn.dispatchEvent(makeEvent('click'));
+  await new Promise(r => realSetTimeout(r, 15));
+
+  // Reset stopBtn for cleanliness
+  elementsById.set('fabStopBtn', stopBtn);
+  elementsById.delete('fabPlusBtn');
 });
 
 test('main.js bootstraps all modules and reacts to fab:page-loaded', async () => {

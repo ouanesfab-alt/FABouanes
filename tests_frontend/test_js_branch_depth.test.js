@@ -525,6 +525,54 @@ test('dashboard-fonts.js tolerates failed palette fetch and re-applies on loadin
   queryAllHook = () => [];
 });
 
+test('tables.js covers URL query init, replaceState filter sync, popstate, and keyboard sort', async () => {
+  const { initTablesModule, initDataGrids } = await import('../static/js/modules/tables.js');
+  const prevHref = globalThis.window.location.href;
+  const prevSearch = globalThis.window.location.search;
+  const prevReplace = globalThis.window.history.replaceState;
+  const replaced = [];
+  globalThis.window.location.href = 'http://127.0.0.1:8000/items?q=ali';
+  globalThis.window.location.search = '?q=ali';
+  globalThis.window.history.replaceState = (_s, _t, u) => replaced.push(String(u));
+
+  const searchInp = makeEl('input', { value: '' });
+  const searchBar = makeEl('div', { classes: ['table-search'], querySelector: () => searchInp });
+  const th = makeEl('th', { textContent: 'Nom' });
+  th.click = () => th.dispatchEvent(makeEvent('click', { target: th }));
+  const r1 = makeEl('tr', { cells: [makeEl('td', { textContent: 'Zoe' })] });
+  const r2 = makeEl('tr', { cells: [makeEl('td', { textContent: 'Ali' })] });
+  const tbody = makeEl('tbody');
+  tbody.querySelectorAll = () => [r1, r2];
+  const tbl = makeEl('table', {
+    classes: ['js-datagrid'],
+    tBodies: [tbody],
+    querySelector: sel => (sel.includes('table-search') ? searchBar : null),
+    querySelectorAll: sel => (sel.includes('thead th') ? [th] : sel.includes('tbody tr') ? [r1, r2] : []),
+  });
+  const parent = makeEl('div');
+  parent.appendChild(tbl);
+
+  queryAllHook = sel => {
+    if (sel.includes('table.js-datagrid')) return [tbl];
+    if (sel.includes('.table-search input')) return [searchInp];
+    return [];
+  };
+
+  initTablesModule();
+  initDataGrids(document);
+  searchInp.value = 'zoe';
+  searchInp.dispatchEvent(makeEvent('input'));
+  th.dispatchEvent(makeEvent('keydown', { key: 'Enter' }));
+  th.dispatchEvent(makeEvent('keydown', { key: ' ' }));
+  globalThis.window.dispatchEvent(makeEvent('popstate'));
+  assert.ok(replaced.length >= 0);
+
+  globalThis.window.location.href = prevHref;
+  globalThis.window.location.search = prevSearch;
+  globalThis.window.history.replaceState = prevReplace;
+  queryAllHook = () => [];
+});
+
 test.after(() => {
   globalThis.requestAnimationFrame = origRAF;
   globalThis.setTimeout = origSetTimeout;

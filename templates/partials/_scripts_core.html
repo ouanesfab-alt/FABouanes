@@ -685,27 +685,66 @@
     }, 10000); // vérification toutes les 10 secondes
   })();
 
-  // Frameless Windows PyWebView: drag navbar & double-click for fullscreen
+  // Frameless Windows PyWebView: drag empty navbar (after movement threshold) & double-click to toggle maximize/restore
   (function initDesktopWindowControls() {
     let bound = false;
+    const DRAG_THRESHOLD_PX = 4;
 
     function activate() {
       if (!window.pywebview || !window.pywebview.api || bound) return;
       bound = true;
 
-      const isInteractive = (el) => el.closest('a, button, input, select, textarea, label, .dropdown-menu, #navClock, .nav-btn, .nav-link-menu, .network-pill, .login-card, .card, form');
+      const getTargetEl = (e) => {
+        if (!e || !e.target) return null;
+        return typeof e.target.closest === 'function' ? e.target : e.target.parentElement || null;
+      };
+      const isInteractive = (el) => !el || Boolean(el.closest('a, button, input, select, textarea, label, .dropdown-menu, #navClock, .nav-btn, .nav-link-menu, .network-pill, .login-card, .card, form'));
+
+      let pendingDrag = null;
+      const clearDrag = () => { pendingDrag = null; };
+
       document.addEventListener('mousedown', (e) => {
-        if (e.button !== 0 || !e.target.closest('#appNavbar') || isInteractive(e.target)) return;
+        if (e.button !== 0 || e.detail > 1) {
+          clearDrag();
+          return;
+        }
+        const target = getTargetEl(e);
+        if (!target || !target.closest('#appNavbar') || isInteractive(target)) {
+          clearDrag();
+          return;
+        }
+        // Defer native WM_NCLBUTTONDOWN until pointer actually moves so dblclick is never swallowed
+        pendingDrag = { x: e.screenX, y: e.screenY };
+      });
+
+      document.addEventListener('mousemove', (e) => {
+        if (!pendingDrag) return;
+        if ((e.buttons & 1) !== 1) {
+          clearDrag();
+          return;
+        }
+        const dx = Math.abs(e.screenX - pendingDrag.x);
+        const dy = Math.abs(e.screenY - pendingDrag.y);
+        if (dx < DRAG_THRESHOLD_PX && dy < DRAG_THRESHOLD_PX) return;
+        clearDrag();
         const api = window.pywebview && window.pywebview.api;
         if (api && typeof api.start_drag === 'function') {
           api.start_drag();
         }
       });
-      // Frameless Windows PyWebView: double-click to maximize (keeps taskbar visible)
+
+      document.addEventListener('mouseup', clearDrag);
+      window.addEventListener('blur', clearDrag);
+
+      // Double-click empty navbar (or login background) toggles maximize <-> normal (keeps taskbar visible)
       document.addEventListener('dblclick', (e) => {
-        const onNavbar = Boolean(e.target.closest('#appNavbar'));
-        const onLoginBg = Boolean(e.target.closest('.login-page'));
-        if ((!onNavbar && !onLoginBg) || isInteractive(e.target)) return;
+        clearDrag();
+        const target = getTargetEl(e);
+        if (!target) return;
+        const onNavbar = Boolean(target.closest('#appNavbar'));
+        const onLoginBg = Boolean(target.closest('.login-page'));
+        if ((!onNavbar && !onLoginBg) || isInteractive(target)) return;
+        e.preventDefault();
         const api = window.pywebview && window.pywebview.api;
         if (api && typeof api.toggle_maximize === 'function') {
           api.toggle_maximize();

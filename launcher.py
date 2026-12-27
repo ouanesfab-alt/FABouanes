@@ -1210,17 +1210,65 @@ class DesktopApi:
 
     def is_maximized(self):
         try:
-            if self._window and self._window.native is not None:
-                return str(self._window.native.WindowState) == "Maximized"
+            if not self._window or self._window.native is None:
+                return False
+            win = self._window.native
+            if sys.platform == "win32":
+                from System import Action
+                import System.Windows.Forms as WinForms
+
+                state = {"max": False}
+
+                def _read():
+                    state["max"] = win.WindowState == WinForms.FormWindowState.Maximized
+
+                if getattr(win, "InvokeRequired", False):
+                    win.Invoke(Action(_read))
+                else:
+                    _read()
+                return state["max"]
+            return str(win.WindowState) == "Maximized"
         except Exception:
-            pass
-        return False
+            return False
 
     def toggle_maximize(self):
         if not self._window:
             return False
         try:
-            _apply_frameless_maximized_bounds(self._window)
+            import time
+
+            now = time.monotonic()
+            last = getattr(self, "_last_toggle_ts", 0.0)
+            if now - last < 0.15:
+                return self.is_maximized()
+            self._last_toggle_ts = now
+
+            win = self._window.native
+            if sys.platform == "win32" and win is not None:
+                from System import Action
+                from System.Drawing import Rectangle
+                import System.Windows.Forms as WinForms
+
+                result = {"maximized": False}
+
+                def _toggle():
+                    screen = WinForms.Screen.FromHandle(win.Handle)
+                    wa = screen.WorkingArea
+                    sb = screen.Bounds
+                    win.MaximizedBounds = Rectangle(wa.X - sb.X, wa.Y - sb.Y, wa.Width, wa.Height)
+                    if win.WindowState == WinForms.FormWindowState.Maximized:
+                        win.WindowState = WinForms.FormWindowState.Normal
+                        result["maximized"] = False
+                    else:
+                        win.WindowState = WinForms.FormWindowState.Maximized
+                        result["maximized"] = True
+
+                if getattr(win, "InvokeRequired", False):
+                    win.Invoke(Action(_toggle))
+                else:
+                    _toggle()
+                return result["maximized"]
+
             if self.is_maximized():
                 self._window.restore()
                 return False
@@ -1383,6 +1431,10 @@ def _apply_frameless_maximized_bounds(window) -> None:
                 wa = screen.WorkingArea
                 sb = screen.Bounds
                 win.MaximizedBounds = Rectangle(wa.X - sb.X, wa.Y - sb.Y, wa.Width, wa.Height)
+                # If created maximized, WinForms applied full monitor bounds before MaximizedBounds existed
+                if win.WindowState == WinForms.FormWindowState.Maximized and win.Bounds.Height > wa.Height:
+                    win.WindowState = WinForms.FormWindowState.Normal
+                    win.WindowState = WinForms.FormWindowState.Maximized
             except Exception:
                 pass
 
