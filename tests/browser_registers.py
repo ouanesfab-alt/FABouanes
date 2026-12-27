@@ -67,6 +67,11 @@ def test_register_workspace(erp_credentials, local_server, tmp_path, monkeypatch
         page.locator(".book-head a").first.click()
         page.locator("#register-search").fill("oliviers")
         page.locator("#register-list a").first.click()
+        expect(page.locator("dialog#classeur")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator("#register-list a.active")).to_be_focused()
+        expect(page.locator("#register-search")).to_have_value("oliviers")
+        page.locator("#register-list a.active").click()
         page.get_by_text("Nouvelle opération · aperçu").click()
         page.locator(".order-editor summary").click()
         page.locator("[data-paste]").fill("1 bv 2400 et 3 croissance 12000")
@@ -95,6 +100,8 @@ def test_register_workspace(erp_credentials, local_server, tmp_path, monkeypatch
         expect(page.locator(".order-row")).to_have_count(3)
         expect(page.locator("[data-weight]")).to_contain_text("330 kg")
         expect(page.locator("[data-total]")).to_have_text("22 900,00 DA")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator("#register-close").click()
         page.locator(".book-head a").last.click()
         expect(page.locator("#bonsTableBody")).to_be_attached()
         assert not errors
@@ -133,7 +140,7 @@ async def _clear_order(client_id, product_id):
             await db.execute(text(statement), {"client": client_id, "product": product_id})
 
 
-@pytest.mark.parametrize("width", [360, 768, 1440])
+@pytest.mark.parametrize("width", [360, 768, 1024, 1440])
 def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_server, tmp_path, monkeypatch, width):
     monkeypatch.setenv("FAB_REGISTER_DIR", str(tmp_path))
     monkeypatch.setenv("FAB_DATA_DIR", str(tmp_path / "settings"))
@@ -158,6 +165,11 @@ def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_
             page.goto(local_server + "/bons/registre")
             page.evaluate("token => window.pywebview = {api:{choose_register_folder: async () => ({token})}}",
                           remember_folder(str(recent)))
+            page.locator("#register-folder-open").click()
+            expect(page.locator("#register-folder-dialog")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(page.locator("#register-folder-open")).to_be_focused()
+            page.locator("#register-folder-open").click()
             page.locator("#register-choose").click()
             expect(page.locator(".register-folders strong")).to_contain_text("Récent")
             page.locator("#register-list a").first.click()
@@ -188,6 +200,22 @@ def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_
             assert erp_client.portal.call(_read_order, client_id, product_id) == (350, 13500)
             sheet = load_workbook(path, data_only=True).active
             assert sheet["C3"].value == 12000 and sheet["E3"].value == 13500
+            if width == 1024:
+                page.locator("#register-edit").click()
+                expect(page.locator("[data-field=name]")).to_have_value(name)
+                expect(page.locator("[data-field=unit]")).to_have_value("50")
+                page.locator("[data-field=qty]").fill("2")
+                page.locator("[data-field=amount]").fill("8000")
+                page.locator("button[value=review]").click()
+                expect(page.locator("#confirmation")).to_contain_text("9500.00 DA")
+                page.locator("button[value=confirm]").click()
+                expect(page.locator("#grid-entry th")).to_have_text("6")
+                assert erp_client.portal.call(_read_order, client_id, product_id) == (400, 9500)
+                sheet = load_workbook(path, data_only=True).active
+                assert [sheet[cell].value for cell in ("C3", "C4", "C5", "E5")] == [12000, -12000, 8000, 9500]
+                assert archive.read_bytes() == original
+                browser.close()
+                return
             page.locator("[name=payment]").fill("500")
             expect(page.locator("#grid-balance")).to_have_text("13 000,00")
             page.locator("button[value=review]").click()
@@ -197,6 +225,17 @@ def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_
             assert erp_client.portal.call(_read_order, client_id, product_id) == (350, 13000)
             sheet = load_workbook(path, data_only=True).active
             assert sheet["D4"].value == 500 and sheet["E4"].value == 13000
+            if width == 360:
+                page.locator("#register-edit").click()
+                expect(page.locator("#amount")).to_have_value("500.00")
+                page.locator("#amount").fill("750")
+                page.locator("button[value=review]").click()
+                expect(page.locator("#confirmation")).to_contain_text("12750.00 DA")
+                page.locator("button[value=confirm]").click()
+                expect(page.locator("#grid-entry th")).to_have_text("7")
+                assert erp_client.portal.call(_read_order, client_id, product_id) == (350, 12750)
+                sheet = load_workbook(path, data_only=True).active
+                assert [sheet[cell].value for cell in ("D4", "D5", "D6", "E6")] == [500, -500, 750, 12750]
             if width in (768, 1440):
                 if width == 1440:
                     page.locator("[name=line_0_name]").fill("Saisie en cours")
@@ -217,6 +256,7 @@ def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_
                 assert page.request.get(local_server + "/bons/registre/modifications").json()["changes"] == []
             assert archive.read_bytes() == original
             page.goto(local_server + "/bons/registre")
+            page.locator("#register-folder-open").click()
             page.locator('[name=folder]').select_option('default')
             page.locator('#register-folder-form button').first.click()
             expect(page.locator(".register-folders strong")).to_contain_text(tmp_path.name)

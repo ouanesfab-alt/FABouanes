@@ -2,11 +2,15 @@
 
 ## Choisir le dossier et saisir une vente
 
-Dans la fenêtre Windows de FABouanes, administrateur connecté, ouvrir **Outils → Bons et registres → Clients → Choisir un dossier**. Sélectionner le dossier qui contient directement les fichiers .xlsx. Le dossier est mémorisé sur le poste, sans import ni copie des classeurs. Le choix actif est propre à la session. Depuis un navigateur, sélectionner un dossier déjà autorisé puis **Ouvrir**.
+Dans **Outils → Bons et registres → Clients**, cliquer sur le bouton du dossier. Dans la fenêtre, choisir un dossier autorisé ou, sur le poste Windows, **Choisir un dossier**. Sélectionner le répertoire contenant directement les fichiers .xlsx. Le dossier est mémorisé sur le poste sans copier les classeurs. Le choix actif est propre à la session.
+
+Cliquer sur un client pour ouvrir sa feuille dans l’application. La croix ou Échap ramène à la liste filtrée. Le mode **Lecture seule** ne permet pas de modifier le fichier.
 
 Après vérification de la sauvegarde et des soldes, associer la feuille au client ERP une seule fois via **Ajouter à la fin de cette feuille**. La grille s’ouvre sur la dernière page du registre. La ligne verte suit la dernière opération réelle, même si des lignes vides sont déjà formatées. Ne pas combler les trous au milieu de l’historique.
 
 Pour une vente, saisir la date en A, la quantité et le produit en B et le montant total en C. Pour un versement, laisser B et C vides et saisir le montant en D. E affiche le solde prévu. Cliquer sur **Vérifier la ligne** puis confirmer : le serveur contrôle le stock et le solde et synchronise le classeur. Pour une vente multi-articles ou une avance, utiliser **Nouvelle opération**.
+
+**Modifier la dernière opération** ouvre la vente ou le paiement synchronisé le plus récent encore actif. Après contrôle et confirmation, le registre conserve l’original, l’annulation et la nouvelle opération. Les deux écritures ERP sont validées ensemble. L’historique importé n’est pas éditable directement.
 
 ## Activer sur un poste de test
 

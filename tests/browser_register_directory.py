@@ -287,47 +287,18 @@ def test_register_directory_355_responsive_and_themes(
         expect(page.locator("#classeur h2")).to_contain_text(selected_name[:-5])
         expect(page.locator(".register-grid table")).to_be_visible()
 
-        if width < 1200:
-            page.locator("#register-search").focus()
-            page.wait_for_timeout(100)
-
-        ws_geom = _audit_list_geometry(page)
+        dialog = page.locator("dialog#classeur")
+        expect(dialog).to_be_visible()
+        assert dialog.evaluate("node => node.matches(':modal') && node.scrollWidth <= node.clientWidth + 1")
         page.screenshot(path=shot_dir / f"g15_ws_{theme}_{width}.png", full_page=False)
-
-        failures: list[str] = []
-        if ws_geom["count"] != EXPECTED_WORKBOOK_COUNT:
-            failures.append(f"Workspace count={ws_geom['count']}")
-        if ws_geom["columns"] != 1:
-            failures.append(
-                f"Workspace sidebar columns={ws_geom['columns']} (display={ws_geom['display']})"
-            )
-        if ws_geom["docScrollW"] > ws_geom["innerW"] + 1:
-            failures.append(f"Workspace overflow: {ws_geom['docScrollW']} > {ws_geom['innerW']}")
-        if ws_geom["overlaps"]:
-            failures.append(f"Workspace overlaps: {ws_geom['overlaps'][:3]}")
-        if ws_geom["clippedCount"] > 0:
-            failures.append(
-                f"Workspace clipped={ws_geom['clippedCount']}/{ws_geom['count']} "
-                f"sample={ws_geom['clippedSample'][:2]}"
-            )
-        if ws_geom["listScrollH"] <= ws_geom["listClientH"]:
-            failures.append(
-                f"Sidebar not scrollable: scrollH={ws_geom['listScrollH']} clientH={ws_geom['listClientH']}"
-            )
-        scrolled_to = page.evaluate(
-            """() => {
-                const list = document.getElementById('register-list');
-                list.scrollTop = list.scrollHeight;
-                return list.scrollTop;
-            }"""
-        )
-        if scrolled_to <= 0:
-            failures.append("Sidebar #register-list did not scroll")
-
-        page.evaluate("document.getElementById('register-list').scrollTop = 0")
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+        active = page.locator("#register-list a.active")
+        expect(active).to_be_focused()
         _check_search_and_clear(page)
-
-        # 3) Print preview & PDF generation of the selected sheet
+        active.click()
+        expect(dialog).to_be_visible()
+        failures: list[str] = []
         page.emulate_media(media="print")
         page.wait_for_timeout(150)
         print_state = page.evaluate(
@@ -374,6 +345,5 @@ def test_register_directory_355_responsive_and_themes(
 
         assert not failures, (
             f"dir_cols={dir_geom['columns']} dir_overscrollY={dir_geom['listOverscrollY']} "
-            f"ws_overscrollY={ws_geom['listOverscrollY']} grid_overscrollY={ws_geom['gridOverscrollY']} "
             f"pdf_bytes={len(pdf_bytes)} | FAILURES: " + " ; ".join(failures)
         )

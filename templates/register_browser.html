@@ -21,56 +21,32 @@
     --reg-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
   }
 
-  /* Folder bar */
-  .register-folders {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.85rem 1.1rem;
-    margin-bottom: 1.25rem;
-    padding: clamp(0.9rem, 1.8vw, 1.2rem) clamp(1rem, 2vw, 1.35rem);
-    border: 1px solid var(--reg-border);
-    background: var(--reg-surface);
-    border-radius: 16px;
-    box-shadow: var(--reg-shadow);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+  body:has(.register-page dialog[open]) { overflow:hidden }
+  .register-page dialog {
+    color:var(--bs-body-color);
+    background:var(--bs-body-bg);
+    border:1px solid var(--reg-border);
+    border-radius:18px;
+    box-shadow:0 24px 80px #06142640;
+    padding:1.5rem;
+    margin:auto;
+    max-height:94dvh;
+    overflow:auto;
   }
-  .register-folders-meta {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    min-width: 0;
+  .register-page dialog::backdrop { background:#09162585; backdrop-filter:blur(4px) }
+  #register-folder-dialog { width:min(94vw,30rem) }
+  #register-folder-form { display:grid; gap:1rem }
+  #register-folder-form > * { min-width:0; max-width:100% }
+  #register-folder-open { display:flex; align-items:center; gap:.6rem; max-width:100% }
+  #register-folder-open strong { max-width:min(16rem,55vw); overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+  .register-page dialog#classeur { width:min(96vw,1540px); max-width:none; background:var(--bs-body-bg) }
+  #classeur .register-grid { max-height:52dvh }
+  .register-page .register-close { flex:0 0 auto; align-self:flex-start; margin-left:auto }
+  @media(max-width:768px) {
+    .register-page dialog#classeur { width:100vw; height:100dvh; max-height:100dvh; border:0; border-radius:0 }
   }
-  .register-folder-badge {
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: 11px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    background: rgba(37, 99, 235, 0.12);
-    color: var(--reg-accent);
-    font-size: 1.05rem;
-  }
-  .register-folders form {
-    display: flex;
-    gap: 0.6rem;
-    flex-wrap: wrap;
-    align-items: center;
-    min-width: 0;
-  }
-  .register-folders select {
-    width: auto;
-    max-width: 100%;
-    min-width: 0;
-  }
-
-  /* Directory & Sidebar surface */
   .register-directory-card,
-  .register-page #classeur:not(:empty),
-  .register-page aside.register-sidebar {
+  .register-page #classeur:not(:empty) {
     border: 1px solid var(--reg-border);
     background: var(--reg-surface);
     border-radius: 18px;
@@ -81,14 +57,10 @@
   .register-directory-card {
     padding: clamp(0.95rem, 2vw, 1.35rem);
   }
-  .register-page aside.register-sidebar {
-    padding: clamp(0.85rem, 1.4vw, 1.1rem);
-  }
   .register-page #classeur:not(:empty) {
     padding: clamp(0.9rem, 2vw, 1.5rem);
   }
 
-  /* Search toolbar */
   .register-toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -132,7 +104,7 @@
     border-color: var(--reg-accent);
     box-shadow: 0 0 0 0.2rem rgba(37, 99, 235, 0.16);
   }
-  /* !important overrides global `button { position: relative; }` in app.css */
+
   .register-search-clear {
     position: absolute !important;
     right: 0.4rem;
@@ -174,16 +146,7 @@
     align-items: center;
     justify-content: center;
   }
-  .register-toggle-list {
-    display: none !important;
-    width: 100%;
-    justify-content: space-between;
-    align-items: center;
-    border-radius: 11px;
-    font-weight: 600;
-  }
 
-  /* Vertical list for both directory and workspace sidebar (fixes FE-REG-15-A & FE-REG-15-B) */
   #register-list {
     display: flex;
     flex-direction: column;
@@ -235,18 +198,6 @@
     gap: 0.75rem;
     min-width: 0;
   }
-  .register-file-icon {
-    width: 2.15rem;
-    height: 2.15rem;
-    border-radius: 10px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    background: var(--reg-excel-soft);
-    color: var(--reg-excel);
-    font-size: 1.05rem;
-  }
   .register-row-body {
     flex: 1 1 auto;
     min-width: 0;
@@ -279,7 +230,6 @@
     opacity: 1;
   }
 
-  /* Put search input cleanly inline and avoid awkward wrapping of clear icon */
   .register-search-wrap .register-search-icon {
     z-index: 2;
   }
@@ -301,47 +251,6 @@
     }
   }
 
-  /* Workspace layout */
-  .register-page .register-workspace {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1.15rem;
-    align-items: start;
-  }
-  .register-workspace > * {
-    min-width: 0;
-  }
-  .register-workspace #register-list {
-    max-height: 66vh;
-    overflow-y: auto;
-    padding-right: 0.25rem;
-    scrollbar-width: thin;
-  }
-  @media (min-width: 1200px) {
-    .register-page .register-workspace {
-      grid-template-columns: minmax(290px, 24%) minmax(0, 1fr);
-    }
-    .register-page aside.register-sidebar {
-      position: sticky;
-      top: 5.2rem;
-    }
-  }
-  @media (max-width: 1199px) {
-    .register-workspace .register-toggle-list {
-      display: inline-flex !important;
-      margin-top: 0.65rem;
-    }
-    .register-workspace #register-list {
-      max-height: 15rem;
-      margin-top: 0.75rem;
-    }
-    .register-sidebar:not(:focus-within):not(.is-expanded) #register-list,
-    .register-sidebar:not(:focus-within):not(.is-expanded) #no-results {
-      display: none;
-    }
-  }
-
-  /* Empty state */
   #no-results {
     margin: 0.75rem 0 0;
     padding: 1.25rem;
@@ -352,7 +261,6 @@
     background: var(--reg-surface-soft);
   }
 
-  /* Workbook viewer header & tabs */
   #classeur {
     min-width: 0;
     scroll-margin-top: 6.5rem;
@@ -463,25 +371,10 @@
     font-size: 0.9rem;
     font-weight: 600;
   }
-  #classeur:fullscreen {
-    background: var(--bs-body-bg, #fff);
-    padding: 1rem;
-    overflow: auto;
-  }
-  #classeur:fullscreen .register-grid {
-    max-height: 78vh;
-  }
-
-  /* Responsive polish on narrow phones */
   @media (max-width: 576px) {
-    .register-folders form {
-      width: 100%;
-    }
-    .register-folders #register-choose {
-      flex: 1 1 auto;
-      justify-content: center;
-    }
+    .register-sheet-title { flex:1 1 0 }
     .register-sheet-actions {
+      order:1;
       width: 100%;
     }
     .register-sheet-actions .btn {
@@ -495,7 +388,6 @@
     }
   }
 
-  /* Print layout preserved for clean landscape PDF export */
   @media print {
     @page { size: landscape; margin: 10mm; }
     body > :not(main),
@@ -507,7 +399,9 @@
     .register-mode-badge {
       display: none !important;
     }
-    .register-page .register-workspace { display: block !important; }
+    #classeur[open] { position:static; display:block; max-height:none; height:auto; overflow:visible }
+    #classeur::backdrop { display:none }
+    body:has(#classeur[open]) { overflow:visible }
     .register-sheet-head { border: 0; padding: 0; margin-bottom: 0.4rem; }
     #classeur, .register-page, .register-page .row {
       width: 100% !important;
@@ -533,13 +427,10 @@
   {% set register_tab = 'clients' %}
   {% include 'partials/_register_header.html' %}
 
-  <section class="register-folders" aria-label="Dossier des registres">
-    <div class="register-folders-meta me-auto">
-      <span class="register-folder-badge" aria-hidden="true"><i class="bi bi-folder2-open"></i></span>
-      <div class="text-break">
-        <small class="d-block text-body-secondary">Dossier des registres</small>
-        <strong>{{ active_folder.name if active_folder else 'Aucun dossier sélectionné' }}</strong>
-      </div>
+  <dialog id="register-folder-dialog" aria-labelledby="folder-title">
+    <div class="d-flex align-items-center mb-4">
+      <h2 class="h5 mb-0" id="folder-title">Dossier des registres</h2>
+      <button type="button" class="btn-close ms-auto" aria-label="Fermer" id="folder-close"></button>
     </div>
     <form method="post" action="/bons/registre/dossier" id="register-folder-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -554,26 +445,23 @@
       <button type="button" class="btn btn-primary" id="register-choose"><i class="bi bi-folder-plus me-2"></i>Choisir un dossier</button>
     </form>
     <span id="folder-status" class="small text-body-secondary" role="status"></span>
-    {% if write_enabled %}
-    <small class="w-100 text-body-secondary">Choisir ou ouvrir un dossier active l’import automatique des ajouts Excel vérifiés pour cette session. Les modifications incertaines restent à valider.</small>
-    {% if raw_request.session.get('register_folder') %}
-    <button type="button" class="btn btn-outline-secondary btn-sm" id="excel-check">Vérifier Excel maintenant</button>
-    <small id="excel-watch-status" role="status">Synchronisation active</small>
-    {% endif %}
-    {% endif %}
-  </section>
-
-  {% if message %}<p role="alert" class="alert alert-warning">{{ message }}</p>{% endif %}
-
-  <div class="{{ 'register-workspace' if content else 'row g-3' }}">
-    <aside class="{{ 'register-sidebar' if content else 'col-12 register-directory' }}">
-      <div class="{{ '' if content else 'register-directory-card' }}">
+    {% if write_enabled %}<p class="small text-body-secondary mt-3 mb-0">Les ajouts Excel vérifiés seront importés automatiquement.</p>{% endif %}
+  </dialog>
+  {% if message and not content %}<p role="alert" class="alert alert-warning">{{ message }}</p>{% endif %}
+  <div class="register-workspace">
+    <aside class="register-directory">
+      <div class="register-directory-card">
         <div class="register-toolbar">
           <div class="register-toolbar-head me-auto">
             <label for="register-search" class="fw-semibold mb-0">Dossiers clients</label>
             <span class="badge rounded-pill text-bg-secondary" id="register-count" role="status">{{ files|length }}</span>
           </div>
-          {% if not content and files %}
+          <button type="button" class="btn btn-outline-primary register-folders" id="register-folder-open" aria-haspopup="dialog" aria-controls="register-folder-dialog">
+            <i class="bi bi-folder2-open" aria-hidden="true"></i>
+            <strong>{{ active_folder.name if active_folder else 'Choisir un dossier' }}</strong>
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+          </button>
+          {% if files %}
           <select class="form-select form-select-sm register-sort-select" id="register-sort" aria-label="Trier les classeurs">
             <option value="name_asc">Nom (A → Z)</option>
             <option value="name_desc">Nom (Z → A)</option>
@@ -593,15 +481,8 @@
           </button>
         </div>
 
-        {% if content and files %}
-        <button type="button" class="btn btn-outline-secondary btn-sm register-toggle-list" id="register-toggle-list" aria-expanded="false" aria-controls="register-list">
-          <span><i class="bi bi-people me-2" aria-hidden="true"></i>Changer de client</span>
-          <i class="bi bi-chevron-down" aria-hidden="true"></i>
-        </button>
-        {% endif %}
-
         <p hidden id="no-results">
-          <i class="bi bi-search me-1" aria-hidden="true"></i>Aucun client trouvé. Essayez une autre orthographe.
+          <i class="bi bi-search me-1" aria-hidden="true"></i>Aucun client trouvé.
         </p>
 
         <nav class="list-group register-list mt-2" aria-label="Classeurs clients" id="register-list">
@@ -624,30 +505,40 @@
       </div>
     </aside>
 
-    <section id="classeur">
-      {% if content %}
+    {% if content %}
+    <dialog id="classeur" aria-labelledby="register-title">
       {% set position = '?book=' ~ selected.key ~ '&sheet=' ~ sheet ~ '&page=' ~ page %}
       <div class="register-sheet-head">
         <div class="register-sheet-title">
-          <h2>{{ selected.name[:-5] }}</h2>
+          <h2 id="register-title">{{ selected.name[:-5] }}</h2>
           {% if not write_enabled %}
-          <span class="register-mode-badge"><i class="bi bi-eye" aria-hidden="true"></i>Lecture seule · Simulation sans modifier le fichier</span>
+          <span class="register-mode-badge"><i class="bi bi-eye" aria-hidden="true"></i>Lecture seule</span>
           {% else %}
-          <span class="register-mode-badge"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Synchronisation ERP active</span>
+          <span class="register-mode-badge"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>{{ 'Lecture et écriture' if inline_sale or last_page else 'À vérifier' if message else 'À associer' }}</span>
           {% endif %}
         </div>
         <div class="register-sheet-actions">
           <a class="btn btn-sm btn-outline-secondary" href="/bons?q={{ selected.name[:-5]|urlencode }}"><i class="bi bi-receipt me-1" aria-hidden="true"></i>Bons du client</a>
           <button class="btn btn-outline-secondary btn-sm" type="button" id="register-print"><i class="bi bi-printer me-1" aria-hidden="true"></i>Imprimer / PDF</button>
-          <button class="btn btn-outline-secondary btn-sm" type="button" hidden id="register-fullscreen"><i class="bi bi-arrows-fullscreen me-1" aria-hidden="true"></i>Plein écran</button>
+          {% if editable_event %}
+          <a id="register-edit" class="btn btn-sm btn-outline-secondary" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;edit={{ editable_event.id }}">Modifier la dernière opération</a>
+          {% endif %}
           {% if write_enabled %}
           <a class="btn btn-primary btn-sm" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nouvelle opération</a>
           {% elif not compose %}
           <a class="btn btn-primary btn-sm" href="{{ position }}&amp;compose=1#operation"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nouvelle opération · aperçu</a>
           {% endif %}
         </div>
+        <button type="button" id="register-close" class="btn-close register-close" aria-label="Fermer le classeur" autofocus></button>
       </div>
 
+      {% if message %}<p class="alert alert-warning" role="alert">{{ message }}</p>{% endif %}
+      {% if write_enabled and raw_request.session.get('register_folder') %}
+      <div class="d-flex align-items-center gap-2 mb-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="excel-check" aria-label="Vérifier Excel"><i class="bi bi-arrow-repeat"></i></button>
+        <small id="excel-watch-status" role="status">Synchronisation active</small>
+      </div>
+      {% endif %}
       <p class="d-none d-print-block print-sheet">{{ content.sheets[sheet] }} · Page {{ page }}</p>
       {% if content.clipped %}<p class="small text-body-secondary">Aperçu limité aux colonnes A à Z.</p>{% endif %}
 
@@ -674,7 +565,6 @@
             <option value="credit">À crédit</option><option value="cash">Au comptant</option>
           </select>
         </label>
-        <span class="small text-body-secondary">Saisissez une vente en C ou un versement en D.</span>
         <button class="btn btn-success" name="action" value="review">Vérifier la ligne {{ history.last_row + 1 }}</button>
       </form>
       {% elif last_page %}
@@ -695,7 +585,7 @@
       </div>
       {% endif %}
 
-      <nav class="register-pager" aria-label="Pages de la feuille">
+      {% if page > 1 or content.has_next %}<nav class="register-pager" aria-label="Pages de la feuille">
         <div>
           {% if page > 1 %}
           <a class="btn btn-sm btn-outline-secondary" href="?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;page={{ page - 1 }}#classeur">← Précédente</a>
@@ -708,18 +598,25 @@
           {% elif content.has_next %}<span class="small text-body-secondary">Limite de l’aperçu atteinte.</span>{% endif %}
         </div>
       </nav>
+      {% endif %}
+    </dialog>
       {% elif not message and not files %}
       <div class="register-directory-card text-center py-5">
         <i class="bi bi-folder-x fs-1 text-body-secondary d-block mb-2" aria-hidden="true"></i>
         <p class="mb-0 fw-medium">Aucun fichier .xlsx trouvé dans ce dossier.</p>
       </div>
       {% endif %}
-    </section>
   </div>
 </div>
 {% endblock %}
 {% block scripts %}
 <script nonce="{{ csp_nonce }}">
+  const workbook = document.getElementById('classeur');
+  const watchPanel = document.getElementById('excel-watch');
+  if (workbook) {
+    if (watchPanel) workbook.querySelector('.register-sheet-head').after(watchPanel);
+    workbook.showModal();
+  }
   const gridForm = document.querySelector('form.register-inline');
   if (gridForm) {
     const grid = document.querySelector('#classeur .register-grid');
@@ -748,9 +645,9 @@
   const registerCountEl = document.getElementById('register-count');
   const noResultsEl = document.getElementById('no-results');
   const registerSort = document.getElementById('register-sort');
-  const toggleListBtn = document.getElementById('register-toggle-list');
-  const sidebarEl = document.querySelector('aside.register-sidebar');
-
+  const folderDialog = document.getElementById('register-folder-dialog');
+  document.getElementById('register-folder-open').addEventListener('click', () => folderDialog.showModal());
+  document.getElementById('folder-close').addEventListener('click', () => folderDialog.close());
   chooseRegister?.addEventListener('click', async () => {
     const status = document.getElementById('folder-status');
     const api = window.pywebview?.api;
@@ -783,32 +680,6 @@
   });
 
   document.getElementById('register-print')?.addEventListener('click', () => window.print());
-
-  const fullscreen = document.getElementById('register-fullscreen');
-  if (fullscreen && document.fullscreenEnabled) {
-    fullscreen.hidden = false;
-    fullscreen.addEventListener('click', async () => {
-      try {
-        if (document.fullscreenElement) await document.exitFullscreen();
-        else await document.getElementById('classeur').requestFullscreen();
-      } catch {
-        fullscreen.hidden = true;
-      }
-    });
-    document.addEventListener('fullscreenchange', () => {
-      fullscreen.textContent = document.fullscreenElement ? 'Quitter le plein écran' : 'Plein écran';
-    });
-  }
-
-  toggleListBtn?.addEventListener('click', () => {
-    const expanded = sidebarEl.classList.toggle('is-expanded');
-    toggleListBtn.setAttribute('aria-expanded', String(expanded));
-  });
-
-  const activeBook = document.querySelector('#register-list a.active');
-  if (activeBook && registerListEl) {
-    registerListEl.scrollTop += activeBook.getBoundingClientRect().top - registerListEl.getBoundingClientRect().top - registerListEl.clientHeight / 2;
-  }
 
   const foldName = name => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const applyFilter = () => {
@@ -855,5 +726,32 @@
     for (const item of items) frag.appendChild(item);
     registerListEl.appendChild(frag);
   });
+  const listState = 'register-list:' + document.getElementById('register-folder-open').textContent.trim();
+  registerListEl.addEventListener('click', () => {
+    sessionStorage.setItem(listState, JSON.stringify([registerSearch.value, registerSort?.value]));
+  });
+  if (workbook) {
+    const saved = sessionStorage.getItem(listState);
+    if (saved) {
+      const [query, order] = JSON.parse(saved);
+      registerSearch.value = query;
+      applyFilter();
+      if (registerSort && order) {
+        registerSort.value = order;
+        registerSort.dispatchEvent(new Event('change'));
+      }
+    }
+    const closeBook = () => {
+      if (workbook.dataset.dirty && !window.confirm('Fermer sans enregistrer la saisie ?')) return;
+      workbook.close();
+      if (watchPanel) document.querySelector('.register-directory-card').before(watchPanel);
+      history.replaceState(null, '', '/bons/registre');
+      const active = registerListEl.querySelector('a.active:not(.d-none)');
+      (active || registerSearch).focus();
+    };
+    workbook.addEventListener('input', () => { workbook.dataset.dirty = '1'; });
+    workbook.addEventListener('cancel', event => { event.preventDefault(); closeBook(); });
+    document.getElementById('register-close').addEventListener('click', closeBook);
+  }
 </script>
 {% endblock %}

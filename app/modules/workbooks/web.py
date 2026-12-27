@@ -5,6 +5,7 @@ import json
 import os
 from collections import Counter
 from datetime import date
+from decimal import Decimal
 from hashlib import sha256
 from itertools import zip_longest
 from uuid import uuid4
@@ -64,6 +65,26 @@ def grid_operation(form):
     return {key: value for key, value in form.items() if key != "payment"}
 
 
+def correction_form(event, catalog):
+    operation = event["operation"]
+    reference = operation["reference"]
+    rows = operation["rows"]
+    values = {"day": rows[0][0], "token": str(uuid4()), "grid": "1", "replace": str(event["id"])}
+    if reference["type"] in {"versement", "avance"}:
+        return {**values, "kind": reference["type"], "amount": rows[0][3]}
+    values["kind"] = "cash" if money(rows[0][3]) else "credit"
+    units = {"kg": "1", "qt": "100", **{f"sac ({size}kg)": str(size) for size in (25, 40, 50)}}
+    for index, (line, row) in enumerate(zip(reference["lines"], rows, strict=True)):
+        stock = line[0].split(":")[1]
+        prefix = f"line_{index}_"
+        values[prefix + "name"] = catalog[int(stock)]
+        values[prefix + "stock"] = stock
+        values[prefix + "qty"] = line[1]
+        values[prefix + "unit"] = units[line[2]]
+        values[prefix + "amount"] = row[2]
+    return values
+
+
 def _review(form, catalog, latest, products):
     day = date.fromisoformat(form["day"])
     if day > date.today():
@@ -83,6 +104,10 @@ def _review(form, catalog, latest, products):
         raise Conflict("Type d’opération inconnu.")
     rows = []
     remaining = {item.id: item.stock_qty for item in products}
+    if form.get("replace") and latest:
+        original = correction_form(latest, catalog)
+        for row in form_rows(original):
+            remaining[int(row["stock"])] += Decimal(row["qty"]) * int(row["unit"])
     for line in preview_form(form, products).lines:
         if line.reason:
             raise Conflict(f"Vérifiez la désignation, le tarif et le conditionnement : {line.label}")
@@ -232,6 +257,10 @@ async def operations(
     balance = await debt(db, client_id) if link else None
     projected = None
     try:
+        if request.method == "GET" and request.query_params.get("edit"):
+            if not latest or changed or not history or str(latest["id"]) != request.query_params["edit"]:
+                raise Conflict("Cette opération ne peut plus être modifiée.")
+            form = correction_form(latest, catalog)
         if action in {"attach", "refresh"}:
             if not history or form.get("digest") != history.digest or form.get("sheet_name") != title:
                 raise Conflict("Le fichier a changé depuis la consultation.")
@@ -248,8 +277,17 @@ async def operations(
                 raise Conflict("Rapprochez le classeur avant toute nouvelle opération.")
             if (form.get("external") or "") != (history.digest if appended else ""):
                 raise Conflict("Le fichier a changé depuis la consultation.")
+            opening = balance
+            if form.get("replace"):
+                if (not latest or changed or not history or form["kind"] == "cancel"
+                        or form["replace"] != str(latest["id"]) or form.get("event") != form["replace"]):
+                    raise Conflict("La dernière opération a changé. Rouvrez le classeur.")
+                original = latest["operation"]["rows"]
+                if form["day"] < original[0][0]:
+                    raise Conflict("La correction ne peut pas précéder l’opération.")
+                opening -= sum(money(row[2]) - money(row[3]) for row in original)
             review = _review(form, catalog, latest, products)
-            projected = proposed_balance(form["kind"], balance, review)
+            projected = proposed_balance(form["kind"], opening, review)
             if form["kind"] == "versement" and projected < 0:
                 raise Conflict("Le versement dépasse la dette. Enregistrez l’excédent comme avance.")
             digest = _confirmation(key, form, review, balance)
@@ -258,6 +296,9 @@ async def operations(
             else:
                 if request.session.pop("register_review", None) != digest:
                     raise Conflict("Recalculez l’aperçu avant de confirmer.")
+                if form.get("replace"):
+                    reversal = {"token": str(uuid4()), "kind": "cancel", "day": form["day"], "event": form["replace"]}
+                    await record(db, key, reversal, user["id"], path=path)
                 await record(db, key, form, user["id"], external=history if appended else None, path=path)
         elif action and action != "retry":
             raise Conflict("Action inconnue.")

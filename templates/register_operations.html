@@ -136,8 +136,7 @@
     {% if not link %}
     <section class="ledger-block">
       <h2 class="h5 mb-2">Associer à un client ERP</h2>
-      <p class="text-body-secondary">Les lignes historiques manquantes seront importées sans rejouer les ventes, les versements ou le stock.
-         Sur un compte vierge, le solde Excel deviendra le solde d’ouverture. Un écart sur un compte existant bloque la reprise.</p>
+      <p class="text-body-secondary">Le solde Excel initialise un compte vierge. L’historique est importé sans rejouer le stock.</p>
       {% if duplicates %}
       <div class="alert alert-warning mx-0">Doublons possibles : vérifiez ces lignes avant de continuer.
         {% for row in duplicates %}<div>{{ row|join(' · ') }}</div>{% endfor %}
@@ -207,11 +206,11 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="token" value="{{ values.token }}">
       {% if values.grid %}<input type="hidden" name="grid" value="1">{% endif %}
+      {% if values.get('replace') %}<input type="hidden" name="replace" value="{{ values['replace'] }}">{% endif %}
       {% if appended %}<input type="hidden" name="external" value="{{ history.digest }}">{% endif %}
       {% if latest %}<input type="hidden" name="event" value="{{ latest.id }}">{% endif %}
       <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-        <h3 class="h5 mb-0">{% if appended %}Rapprocher l’ajout Excel{% elif queue or not content %}Nouvelle opération · synchronisation différée{% else %}Insérer à partir de la ligne {{ history.last_row + 1 }} · {{ title }}{% endif %}</h3>
-        <span class="ledger-kbd"><kbd>Ctrl</kbd> + <kbd>Entrée</kbd> pour vérifier</span>
+        <h3 class="h5 mb-0">{% if values.get('replace') %}Modifier l’opération n° {{ values['replace'] }}{% elif appended %}Rapprocher l’ajout Excel{% elif queue or not content %}Synchronisation différée{% else %}Ligne {{ history.last_row + 1 }} · {{ title }}{% endif %}</h3>
       </div>
       <div class="row g-3">
         <div class="col-md-6"><label for="day" class="form-label">Date</label>
@@ -221,7 +220,7 @@
           {% for value, label in [('credit','Vente à crédit'),('cash','Vente au comptant'),('versement','Versement'),('avance','Avance')] %}
             <option value="{{ value }}" {% if values.kind == value %}selected{% endif %}>{{ label }}</option>
           {% endfor %}
-            {% if latest %}
+            {% if latest and not values.get('replace') %}
             <option value="cancel" {% if values.kind == 'cancel' %}selected{% endif %}>
               Annuler la dernière opération synchronisée · n° {{ latest.id }}
             </option>
@@ -258,8 +257,10 @@
         </div>
         {% if appended %}
         <button class="btn btn-success" name="action" value="confirm">Valider l’ajout Excel dans l’ERP</button>
+        {% elif values.get('replace') %}
+        <p>Excel conservera l’original, son annulation et la correction.</p>
+        <button class="btn btn-success" name="action" value="confirm">Confirmer la correction</button>
         {% else %}
-        <p class="small text-body-secondary mb-2">La validation enregistre l’opération dans l’ERP. Si Excel est indisponible, la synchronisation reste en attente.</p>
         <button class="btn btn-success" name="action" value="confirm">
           <i class="bi bi-shield-check me-1" aria-hidden="true"></i>{% if queue or not content %}Enregistrer dans l’ERP et mettre en attente{% else %}Insérer dans Excel et enregistrer dans l’ERP{% endif %}
         </button>
