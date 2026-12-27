@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import csv
 from contextlib import aclosing
+from dataclasses import replace
 import io
 import logging
 import os
@@ -32,8 +33,9 @@ from app.modules.reports.service import ReportsService
 from app.modules.workbooks.folders import active_folder, folders, link_key, scoped_books
 from app.modules.workbooks.preview import form_rows, preview_form, product_aliases
 from app.modules.workbooks.reader import PAGE_SIZE, MissingPage, UnreadableWorkbook, read_page
-from app.modules.workbooks.sync import link_for
+from app.modules.workbooks.sync import inspect_history, link_for, pending
 from app.modules.workbooks.web import router as register_router
+from app.modules.workbooks.writer import Conflict
 from app.utils.tool_pages import (
     compute_agenda_summary,
     create_user_note,
@@ -504,9 +506,34 @@ async def register_browser(
         message, status = "Dossier ou classeur inaccessible. Vérifiez le chemin et les droits de lecture.", 503
     write_enabled = os.getenv("FAB_REGISTER_WRITE") == "1"
     inline_sale = False
+    last_page = None
+    history = None
     if write_enabled and content and not compose:
-        link = await link_for(db, link_key(folder, book))
-        inline_sale = bool(link and link["sheet"] == content.sheets[sheet])
+        key = link_key(folder, book)
+        link = await link_for(db, key)
+        if link and link["sheet"] == content.sheets[sheet]:
+            try:
+                path = folder / selected.name
+                history = await asyncio.to_thread(inspect_history, path, link["sheet"])
+                if await pending(db, key):
+                    message = "Synchronisation Excel en attente. Ouvrez les opérations pour réessayer sans ressaisir."
+                elif link["digest"] != history.digest:
+                    message = "Le fichier a changé. Vérifiez les différences avant de continuer."
+                else:
+                    last_page = (history.last_row - 1) // PAGE_SIZE + 1
+                    if "page" not in request.query_params and page != last_page:
+                        content = await asyncio.to_thread(read_page, path, sheet, last_page)
+                        page = last_page
+                    if page == last_page:
+                        count = history.last_row - (page - 1) * PAGE_SIZE
+                        content = replace(content, rows=content.rows[:count], has_next=False)
+                        inline_sale = True
+                    else:
+                        content = replace(content, has_next=page < last_page)
+            except Conflict as exc:
+                message = str(exc)
+            except (OSError, MissingPage, UnreadableWorkbook):
+                message = "Impossible de relire la feuille. Actualisez le classeur."
     form_context = await _preview_context(request, db) if content and (compose or inline_sale) else {}
     return templates.TemplateResponse(
         "register_browser.html",
@@ -515,6 +542,7 @@ async def register_browser(
             sheet=sheet, page=page, first_row=(page - 1) * PAGE_SIZE + 1,
             compose=compose, **form_context,
             write_enabled=write_enabled, inline_sale=inline_sale, sale_day=date.today(), sale_token=str(uuid4()),
+            history=history, last_page=last_page,
             register_folders=folders(), active_folder=folder,
         ),
         status_code=status,

@@ -33,6 +33,56 @@ async def clean_client(client_id):
             await db.execute(text(query), {"id": client_id})
 
 
+def test_external_batch_atomicity_and_replay(erp_client, tmp_path, monkeypatch):
+    client_id = erp_client.portal.call(create_test_client)
+    try:
+        monkeypatch.setenv("FAB_REGISTER_DIR", str(tmp_path))
+        monkeypatch.setenv("FAB_REGISTER_WRITE", "1")
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.append(["Date", "Designation", "Montant a Payer", "Versement", "Reste a Payer"])
+        sheet.append([date(2025, 1, 1), "Ancien solde", 100, None, 100])
+        path = tmp_path / "test.xlsx"
+        workbook.save(path)
+        book = sha256(path.name.encode()).hexdigest()
+        base = "/bons/registre"
+        url = base + "/operations?book=" + book
+        csrf = re.search(r'name="csrf_token" value="([^"]+)"', erp_client.get(url).text)[1]
+        form = dict(csrf_token=csrf, book=book, folder="default")
+        assert erp_client.post(base + "/dossier", data=form).status_code == 303
+        binding = dict(csrf_token=csrf, action="attach", client_id=client_id, sheet_name="Sheet",
+                       digest=sha256(path.read_bytes()).hexdigest())
+        assert erp_client.post(url, data=binding).status_code == 303
+
+        def sync():
+            return erp_client.post(base + "/synchroniser", data=form).json()
+
+        sheet.append([date(2025, 1, 2), "Versement", None, 20, 80])
+        sheet.append([date(2025, 1, 3), "Versement", None, 90, -10])
+        workbook.save(path)
+        form["digest"] = erp_client.get(base + "/modifications").json()["changes"][0]["digest"]
+        assert "review" in sync()
+        assert "Solde ERP : <strong>100.00 DA" in erp_client.get(url).text
+        sheet["D4"], sheet["E4"] = 30, 50
+        workbook.save(path)
+        assert "review" in sync()
+        form["digest"] = sha256(path.read_bytes()).hexdigest()
+        assert sync() == {"imported": 2}
+        assert sync() == {"imported": 0}
+        assert "Solde ERP : <strong>50.00 DA" in erp_client.get(url).text
+        sheet.append([date(2025, 1, 3), "Versement", None, 30, 20])
+        workbook.save(path)
+        form["digest"] = sha256(path.read_bytes()).hexdigest()
+        assert "Doublon" in sync()["review"]
+        sheet["B2"] = "Correction"
+        workbook.save(path)
+        form["digest"] = sha256(path.read_bytes()).hexdigest()
+        assert "review" in sync()
+        assert "Solde ERP : <strong>50.00 DA" in erp_client.get(url).text
+    finally:
+        erp_client.portal.call(clean_client, client_id)
+
+
 def test_inconsistent_sheet_is_read_only(erp_client, tmp_path, monkeypatch):
     path = tmp_path / "test.xlsx"
     workbook = Workbook()

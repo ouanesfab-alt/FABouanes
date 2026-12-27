@@ -4,7 +4,9 @@
 
 Dans la fenêtre Windows de FABouanes, administrateur connecté, ouvrir **Outils → Bons et registres → Clients → Choisir un dossier**. Sélectionner le dossier qui contient directement les fichiers .xlsx. Le dossier est mémorisé sur le poste, sans import ni copie des classeurs. Le choix actif est propre à la session. Depuis un navigateur, sélectionner un dossier déjà autorisé puis **Ouvrir**.
 
-Après vérification de la sauvegarde et des soldes, associer la feuille au client ERP une seule fois via **Ajouter à la fin de cette feuille**. Une fois la feuille associée, la saisie des ventes est aussi disponible sous la grille : **Ajouter une ligne**, **Vérifier avant insertion**, puis confirmer. Les lignes sont ajoutées à la fin du registre, même si la page affichée est antérieure. Pour un versement ou une avance, utiliser **Nouvelle opération**. En cas de changement de dossier, rouvrir le bon classeur avant de reprendre une saisie.
+Après vérification de la sauvegarde et des soldes, associer la feuille au client ERP une seule fois via **Ajouter à la fin de cette feuille**. La grille s’ouvre sur la dernière page du registre. La ligne verte suit la dernière opération réelle, même si des lignes vides sont déjà formatées. Ne pas combler les trous au milieu de l’historique.
+
+Pour une vente, saisir la date en A, la quantité et le produit en B et le montant total en C. Pour un versement, laisser B et C vides et saisir le montant en D. E affiche le solde prévu. Cliquer sur **Vérifier la ligne** puis confirmer : le serveur contrôle le stock et le solde et synchronise le classeur. Pour une vente multi-articles ou une avance, utiliser **Nouvelle opération**.
 
 ## Activer sur un poste de test
 
@@ -47,6 +49,12 @@ Quand le fichier est lisible, FABouanes simule l’ajout en mémoire avant de va
 
 Si Excel est verrouillé ou indisponible, **ne pas ressaisir la vente**. Fermer Excel, vérifier le dossier, puis cliquer sur **Réessayer la synchronisation**. Les demandes sont traitées dans l’ordre. Le remplacement utilise un fichier temporaire dans le même dossier. Les empreintes avant et après publication permettent la reprise après interruption.
 
-En cas de modification externe, comparer les différences. Une modification de présentation à écritures identiques peut être acceptée. Pour un ajout compatible avec une seule opération, ressaisir la ventilation, vérifier la date, les montants et les soldes puis confirmer : seul l’ERP est modifié. Les suppressions, corrections d’anciennes écritures et lots hétérogènes nécessitent un rapprochement manuel. Ne pas écraser le classeur.
+## Modifications faites dans Excel
+
+Avec un compte administrateur et l’écriture activée, choisir le dossier ou cliquer sur **Ouvrir et synchroniser**. Cette sélection active la surveillance pour la session. Seuls les classeurs déjà associés sont traités. Enregistrer et fermer Excel : FABouanes vérifie le dossier toutes les 30 secondes lorsque l’application est visible et au retour dans la fenêtre. **Vérifier Excel maintenant** déclenche le même contrôle. Aucun service ne continue à importer une fois la fenêtre fermée.
+
+Les ajouts en fin de feuille sont importés dans l’ERP sans réécriture du fichier source. Un lot de 1 à 50 lignes est traité en une transaction par classeur. Une vente exige un produit unique du stock, une quantité et une unité déterminables, un tarif concordant et un stock suffisant. Pour un paiement seul, écrire **Versement** en B et le montant en D. Les soldes en E doivent être calculés et enregistrés par Excel. Les lignes au comptant doivent avoir le même montant en C et D.
+
+Si un ajout est incertain, un doublon est possible, une ligne ancienne est modifiée ou le solde ne concorde pas, le lot n’est pas importé automatiquement. Cliquer sur le nom du fichier dans la notification pour comparer les différences. Vérifier les lignes avant toute validation. Une modification de présentation à écritures identiques peut être acceptée. Les suppressions, les corrections d’anciennes écritures et les lots non rapprochables en une opération nécessitent un rapprochement manuel. Ne pas écraser le classeur.
 
 Les feuilles protégées, les cellules fusionnées, les formules cibles inconnues et les tableaux sans place disponible peuvent empêcher la publication. Ne pas éditer simultanément le fichier pendant la synchronisation. Les classeurs et la base doivent être sauvegardés et restaurés ensemble. Désactiver l’écriture avant toute restauration et contrôler les opérations en attente avant réactivation.

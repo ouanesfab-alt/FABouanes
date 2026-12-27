@@ -63,4 +63,8 @@ def link_key(folder: Path, book: str) -> str:
     name_key = book.removeprefix(prefix)
     if book != prefix + name_key or len(name_key) != 64 or not all(char in "0123456789abcdef" for char in name_key):
         raise ValueError("Classeur hors du dossier courant.")
+    return storage_key(folder, name_key)
+
+
+def storage_key(folder: Path, name_key: str) -> str:
     return sha256(f"{folder}:{name_key}".encode()).hexdigest()

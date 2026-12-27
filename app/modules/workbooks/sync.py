@@ -145,6 +145,10 @@ async def _sale(db, form, client_id, kind, day):
         product = await load_for_update(db, FinishedProduct, product_id)
         if not product:
             raise Conflict(f"Choisissez le produit du stock pour {line.product}.")
+        if form.get("source") == "excel" and (
+            not product.sale_price or line.kg * product.sale_price != line.total or product.stock_qty < line.kg
+        ):
+            raise Conflict("Tarif ou stock à vérifier avant import.")
         alias = normalize(line.label) if line.stock_id else (code if code != "custom" else normalize(form["alias"]))
         suggestions[alias] = {"product": product_id, "rate": str(round(line.total / line.kg, 6).normalize()),
                               "day": day.isoformat()}

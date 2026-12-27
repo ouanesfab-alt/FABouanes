@@ -11,7 +11,7 @@ from uuid import uuid4
 from zipfile import BadZipFile
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +28,7 @@ from app.modules.workbooks.reader import MissingPage, UnreadableWorkbook, read_p
 from app.modules.workbooks.sync import (
     approve_refresh, attach, debt, drain, inspect_history, last_active, link_for, money, pending, prior_rates, record,
 )
+from app.modules.workbooks.watch import changes_in_folder, import_additions
 from app.modules.workbooks.writer import Conflict
 from app.web.deps import csrf_protect, flash, get_current_user, template_context, templates
 
@@ -47,6 +48,20 @@ def proposed_balance(kind, current, review):
         return current
     change = sum(row[2] for row in review)
     return current - change if kind in {"versement", "avance"} else current + change
+
+
+def grid_operation(form):
+    debit = form.get("line_0_amount", "").strip()
+    credit = form.get("payment", "").strip()
+    if bool(debit) == bool(credit):
+        raise Conflict("Saisissez soit une vente, soit un versement sur cette ligne.")
+    if credit:
+        if form.get("line_0_name", "").strip():
+            raise Conflict("Retirez la désignation du produit pour enregistrer un versement seul.")
+        return {key: form.get(key, "") for key in ("day", "token", "grid")} | {
+            "kind": "versement", "amount": credit,
+        }
+    return {key: value for key, value in form.items() if key != "payment"}
 
 
 def _review(form, catalog, latest, products):
@@ -85,6 +100,39 @@ def _review(form, catalog, latest, products):
         left = format(remaining[product_id].normalize(), "f")
         rows.append((product, f"{line.quantity} × {line.unit} · {line.kg} kg · reste {left} kg", line.total))
     return rows
+
+
+@router.get("/bons/registre/modifications")
+async def register_changes(request: Request, db: AsyncSession = Depends(get_async_session)):
+    user = get_current_user(request)
+    if not user or normalize_role(user.get("role")) != ROLE_ADMIN:
+        raise HTTPException(403)
+    folder = active_folder(request)
+    try:
+        items = await changes_in_folder(db, folder) if folder else []
+    except OSError as exc:
+        raise HTTPException(503, "Dossier Excel indisponible.") from exc
+    return JSONResponse({"changes": items, "writable": os.getenv("FAB_REGISTER_WRITE") == "1",
+                         "folder": request.session.get("register_folder")},
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.post("/bons/registre/synchroniser")
+async def sync_external(request: Request, db: AsyncSession = Depends(get_async_session, scope="function")):
+    user = get_current_user(request)
+    if not user or normalize_role(user.get("role")) != ROLE_ADMIN or os.getenv("FAB_REGISTER_WRITE") != "1":
+        raise HTTPException(403)
+    await csrf_protect(request)
+    form = await request.form()
+    folder = active_folder(request)
+    if not folder or not form.get("folder") or form["folder"] != request.session.get("register_folder"):
+        raise HTTPException(409, "Resélectionnez le dossier.")
+    try:
+        count = await import_additions(db, folder, str(form["book"]), str(form["digest"]), user["id"])
+        return {"imported": count}
+    except (ValueError, KeyError, BusinessError, IntegrityError, OSError, BadZipFile) as exc:
+        await rollback_request(db)
+        return {"review": str(exc) if isinstance(exc, Conflict) else "Rapprochement manuel nécessaire."}
 
 
 @router.post("/bons/registre/dossier")
@@ -194,6 +242,8 @@ async def operations(
             else:
                 await approve_refresh(db, key, history)
         elif action in {"review", "confirm"}:
+            if action == "review" and form.get("grid") and "payment" in form:
+                form = grid_operation(form)
             if not link or (changed and not appended):
                 raise Conflict("Rapprochez le classeur avant toute nouvelle opération.")
             if (form.get("external") or "") != (history.digest if appended else ""):
@@ -216,6 +266,10 @@ async def operations(
                 register_post_commit_hook(lambda: drain(key, path))
             flash(request, {"attach": "Historique rapproché.", "confirm": "Opération enregistrée dans l’ERP.",
                             "retry": "Reprise demandée.", "refresh": "Version du classeur acceptée."}[action], "success")
+            if (action == "confirm" and form.get("grid")) or (
+                action == "attach" and request.query_params.get("return_grid") == "1"
+            ):
+                return RedirectResponse(f"/bons/registre?book={book}&sheet={sheet}#classeur", status_code=303)
             return RedirectResponse(str(request.url.path) + f"?book={book}&sheet={sheet}", status_code=303)
     except (ValueError, KeyError, BusinessError, IntegrityError) as exc:
         await rollback_request(db)

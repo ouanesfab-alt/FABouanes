@@ -123,6 +123,7 @@ async def _clear_order(client_id, product_id):
         for statement in (
             "DELETE FROM register_events WHERE book_key IN (SELECT book_key FROM register_links WHERE client_id=:client)",
             "DELETE FROM register_links WHERE client_id=:client",
+            "DELETE FROM payments WHERE client_id=:client",
             "DELETE FROM sales WHERE client_id=:client AND finished_product_id=:product",
             "DELETE FROM stock_movements WHERE item_kind='finished' AND item_id=:product",
             "DELETE FROM client_history WHERE client_id=:client",
@@ -165,15 +166,16 @@ def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_
             page.locator("#client").select_option(str(client_id))
             page.locator("form:has(#client) input[type=checkbox]").check()
             page.locator("button[value=attach]").click()
-            expect(page.locator(".ledger-entry")).to_contain_text("Insérer à partir de la ligne 3")
             expect(page.locator(".register-grid tbody tr")).to_have_count(2)
-            page.locator('a[href^="/bons/registre?book="]').first.click()
             expect(page.locator("form.register-inline")).to_be_visible()
+            if width >= 1200:
+                assert page.locator(".register-grid").evaluate("grid => grid.scrollWidth <= grid.clientWidth + 1")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
-            page.locator("[data-field=name]").fill(name)
-            page.locator("[data-field=qty]").fill("3")
-            page.locator("[data-field=amount]").fill("12000")
-            expect(page.locator("[data-weight]")).to_contain_text("150 kg")
+            expect(page.locator("#grid-entry th")).to_have_text("3")
+            page.locator("[name=line_0_name]").fill(name)
+            page.locator("[name=line_0_qty]").fill("3")
+            page.locator("[name=line_0_amount]").fill("12000")
+            expect(page.locator("#grid-balance")).to_have_text("13 500,00")
             page.locator("button[value=review]").click()
             check = page.locator("#confirmation")
             expect(check).to_contain_text("reste 350 kg")
@@ -181,12 +183,38 @@ def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_
             assert erp_client.portal.call(_read_order, client_id, product_id) == (500, 1500)
             assert path.read_bytes() == original
             page.locator("button[value=confirm]").click()
-            expect(page.locator("main")).to_contain_text("Solde ERP : 13500.00 DA")
             expect(page.locator(".register-grid tbody tr")).to_have_count(3)
-            expect(page.locator(".ledger-entry")).to_contain_text("Insérer à partir de la ligne 4")
+            expect(page.locator("#grid-entry th")).to_have_text("4")
             assert erp_client.portal.call(_read_order, client_id, product_id) == (350, 13500)
             sheet = load_workbook(path, data_only=True).active
             assert sheet["C3"].value == 12000 and sheet["E3"].value == 13500
+            page.locator("[name=payment]").fill("500")
+            expect(page.locator("#grid-balance")).to_have_text("13 000,00")
+            page.locator("button[value=review]").click()
+            expect(page.locator("#confirmation")).to_contain_text("13000.00 DA")
+            page.locator("button[value=confirm]").click()
+            expect(page.locator("#grid-entry th")).to_have_text("5")
+            assert erp_client.portal.call(_read_order, client_id, product_id) == (350, 13000)
+            sheet = load_workbook(path, data_only=True).active
+            assert sheet["D4"].value == 500 and sheet["E4"].value == 13000
+            if width in (768, 1440):
+                if width == 1440:
+                    page.locator("[name=line_0_name]").fill("Saisie en cours")
+                excel = load_workbook(path, data_only=True)
+                excel.active.append(["01/01/2026", name, 80, 0, 13080])
+                excel.active.append(["01/01/2026", "Versement", 0, 250, 12830])
+                excel.save(path)
+                saved = path.read_bytes()
+                if width == 1440:
+                    page.locator("#excel-check").click()
+                    expect(page.locator("#excel-watch")).to_contain_text("Ferme.xlsx (2)", timeout=15000)
+                    expect(page.locator("[name=line_0_name]")).to_have_value("Saisie en cours")
+                else:
+                    page.evaluate("window.dispatchEvent(new Event('focus'))")
+                    expect(page.locator("#grid-entry th")).to_have_text("7", timeout=15000)
+                assert erp_client.portal.call(_read_order, client_id, product_id) == (349, 12830)
+                assert path.read_bytes() == saved
+                assert page.request.get(local_server + "/bons/registre/modifications").json()["changes"] == []
             assert archive.read_bytes() == original
             page.goto(local_server + "/bons/registre")
             page.locator('[name=folder]').select_option('default')

@@ -4,12 +4,34 @@ from types import SimpleNamespace
 import pytest
 
 from app.modules.workbooks.preview import preview_form
+from app.modules.workbooks.watch import automatic_form
 from app.modules.workbooks.web import _review, proposed_balance
 
 PRODUCTS = [
     SimpleNamespace(id=1, name="Aliment Bovin", sale_price=Decimal("60")),
     SimpleNamespace(id=2, name="Aliment Croissance", sale_price=Decimal("80")),
 ]
+
+
+def test_external_sale_requires_a_unique_product_and_current_price():
+    row = ["2025-01-02", "3 croissance", "12000", "0", "12000"]
+    form = automatic_form(row, PRODUCTS)
+    assert form["line_0_stock"] == "2" and form["kind"] == "credit"
+    assert preview_form(form, PRODUCTS).lines[0].kg == 150
+    with pytest.raises(ValueError):
+        automatic_form(row, PRODUCTS + [SimpleNamespace(id=3, name="Aliment Croissance", sale_price=Decimal(80))])
+
+
+@pytest.mark.parametrize(("label", "debit", "credit"), [
+    ("2 sacs de 40 kg BV", "4900", "0"),
+    ("non identifié", "2400", "0"),
+    ("1 bv", "2400", "300"),
+    ("régularisation", "0", "150"),
+    ("avance", "0", "100"),
+])
+def test_uncertain_external_rows_require_review(label, debit, credit):
+    with pytest.raises(ValueError):
+        automatic_form(["2025-01-02", label, debit, credit, "0"], PRODUCTS)
 
 
 @pytest.mark.parametrize(("name", "total", "weight", "count"), [

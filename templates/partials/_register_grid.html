@@ -22,9 +22,24 @@
   .register-grid th { color:#344358; padding:.45rem .7rem }
   .register-grid tbody th { position:sticky; left:0 }
   .register-grid tr:hover td { box-shadow:inset 0 0 0 100vmax #3185ee12 }
+  @media screen {
+    .register-grid .ledger-table { width:100%; min-width:780px }
+    .register-grid .ledger-table col:first-child { width:4rem }
+    .register-grid .ledger-table col:nth-child(2) { width:19% }
+    .register-grid .ledger-table col:nth-child(3) { width:27% }
+    .register-grid .ledger-table col:nth-child(n+4) { width:auto }
+    .register-grid .ledger-table td { white-space:normal; overflow-wrap:anywhere }
+    .register-grid .ledger-table th { min-width:0; font-size:.82rem }
+  }
+  .register-grid tfoot :is(th,td) { background:#e9f8ee; color:#15462d; border-top:2px solid #228354; padding:.4rem }
+  .register-grid tfoot input { width:100%; min-width:0; font:inherit; border:1px solid #95bca5; border-radius:5px; background:white; color:#14271c; padding:.45rem .3rem; min-height:40px }
+  .register-grid tfoot input:focus { outline:2px solid #188353 }
+  .grid-product { display:grid; grid-template-columns:3rem minmax(0,1fr); gap:.3rem }
+  #grid-balance { display:block; font-weight:700; font-variant-numeric:tabular-nums; text-align:right }
+  @media print { .register-grid tfoot { display:none } }
 </style>
       <div class="register-grid" role="region" aria-label="Valeurs du classeur" tabindex="0">
-        <table>
+        <table{% if content.columns|length == 5 %} class="ledger-table"{% endif %}>
           <colgroup><col>{% for column in content.columns %}<col>{% endfor %}</colgroup>
           <thead class="table-light"><tr><th scope="col">Ligne</th>
             {% for column in content.columns %}<th scope="col">{{ column }}</th>{% endfor %}
@@ -38,5 +53,21 @@
             {% else %}<tr><td colspan="{{ content.columns|length + 1 }}">Aucune ligne sur cette page.</td></tr>
             {% endfor %}
           </tbody>
+          {% if inline_sale %}
+          <tfoot>
+            <tr id="grid-entry">
+              <th scope="row">{{ history.last_row + 1 }}</th>
+              <td><input form="operation" name="day" type="date" aria-label="Date" value="{{ sale_day }}" required></td>
+              <td><div class="grid-product">
+                <input form="operation" name="line_0_qty" aria-label="Quantité" inputmode="decimal" value="1" maxlength="14">
+                <input form="operation" name="line_0_name" aria-label="Désignation" placeholder="Produit ou code" list="grid-products" maxlength="150" autocomplete="off">
+              </div></td>
+              <td><input form="operation" name="line_0_amount" aria-label="Montant de la vente en DA" placeholder="Vente" inputmode="decimal" maxlength="20"></td>
+              <td><input form="operation" name="payment" aria-label="Versement en DA" placeholder="Versement" inputmode="decimal" maxlength="20"></td>
+              <td><output id="grid-balance" aria-label="Solde prévu en DA" data-balance="{{ history.balance }}">{{ history.balance }}</output></td>
+              {% if content.columns|length > 5 %}<td colspan="{{ content.columns|length - 5 }}"></td>{% endif %}
+            </tr>
+          </tfoot>
+          {% endif %}
         </table>
       </div>

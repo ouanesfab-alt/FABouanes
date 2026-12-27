@@ -104,6 +104,7 @@
   <form method="post" class="ledger-block ledger-entry">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="token" value="{{ values.token }}">
+    {% if values.grid %}<input type="hidden" name="grid" value="1">{% endif %}
     {% if appended %}<input type="hidden" name="external" value="{{ history.digest }}">{% endif %}
     {% if latest %}<input type="hidden" name="event" value="{{ latest.id }}">{% endif %}
     <h3 class="h5 mb-4">{% if appended %}Rapprocher l’ajout Excel{% elif queue or not content %}Nouvelle opération · synchronisation différée{% else %}Insérer à partir de la ligne {{ history.last_row + 1 }} · {{ title }}{% endif %}</h3>

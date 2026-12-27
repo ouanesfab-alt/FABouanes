@@ -79,6 +79,10 @@
       {% endif %}
       {% endwith %}
     </div>
+    {% if g.user and g.user.role == 'admin' and not is_print_view and raw_request is defined and raw_request.scope.get('session', {}).get('register_folder') %}
+    <aside id="excel-watch" class="alert alert-info d-print-none" role="status" hidden></aside>
+    <script defer nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/register-watch.js') }}"></script>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 
