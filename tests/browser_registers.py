@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from app.core.models import Client, FinishedProduct
 from app.core.uow import unit_of_work
+from app.modules.workbooks.desktop import launch_excel
 from app.modules.workbooks.folders import remember_folder
 from app.modules.workbooks.sync import debt
 
@@ -172,7 +173,17 @@ def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_
             page.locator("#register-folder-open").click()
             page.locator("#register-choose").click()
             expect(page.locator(".register-folders strong")).to_contain_text("Récent")
-            page.locator("#register-list a").first.click()
+            expect(page.locator(".register-state")).to_have_text("À associer")
+            page.locator("#register-state-filter").select_option("linked")
+            expect(page.locator("#register-count")).to_have_text("0")
+            page.locator("#register-state-filter").select_option("unlinked")
+            expect(page.locator("#register-count")).to_have_text("1")
+            page.locator("#register-state-filter").select_option("")
+            if width == 1440:
+                _open_excel(page, path, monkeypatch)
+                page.get_by_role("link", name="Associer le client").click()
+            else:
+                page.locator("#register-list a").first.click()
             page.get_by_text("Ajouter à la fin de cette feuille").click()
             recent_url = page.url
             page.locator("#client").select_option(str(client_id))
@@ -237,6 +248,16 @@ def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_
                 sheet = load_workbook(path, data_only=True).active
                 assert [sheet[cell].value for cell in ("D4", "D5", "D6", "E6")] == [500, -500, 750, 12750]
             if width in (768, 1440):
+                if width == 768:
+                    page.locator("#register-close").click()
+                    expect(page.locator(".register-state")).to_have_text("Associé")
+                    _open_excel(page, path, monkeypatch)
+                    expect(page.locator("#excel-launch-status")).to_contain_text("fermez Excel")
+                    lock = path.with_name("~$" + path.name)
+                    lock.touch()
+                    page.locator("#directory-check").click()
+                    expect(page.locator(".register-state")).to_have_text("Excel ouvert")
+                    lock.unlink()
                 if width == 1440:
                     page.locator("[name=line_0_name]").fill("Saisie en cours")
                 excel = load_workbook(path, data_only=True)
@@ -250,6 +271,10 @@ def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_
                     expect(page.locator("[name=line_0_name]")).to_have_value("Saisie en cours")
                 else:
                     page.evaluate("window.dispatchEvent(new Event('focus'))")
+                    expect(page.locator("#excel-watch")).to_contain_text("Ferme.xlsx (2)", timeout=15000)
+                    expect(page.locator("#excel-launch-status")).to_contain_text("Synchronisation terminée")
+                    expect(page.locator(".register-state")).to_have_text("Associé")
+                    page.get_by_role("link", name="Fiche FABouanes").click()
                     expect(page.locator("#grid-entry th")).to_have_text("7", timeout=15000)
                 assert erp_client.portal.call(_read_order, client_id, product_id) == (349, 12830)
                 assert path.read_bytes() == saved
@@ -266,3 +291,26 @@ def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_
             browser.close()
     finally:
         erp_client.portal.call(_clear_order, client_id, product_id)
+
+
+def _open_excel(page, path, monkeypatch):
+    page.evaluate("""() => {
+        window.pywebview = {api: {open_register_excel: async ticket => {
+            window.excelTicket = ticket;
+            return true;
+        }}};
+        window.dispatchEvent(new Event('pywebviewready'));
+    }""")
+    with page.expect_response(lambda response: response.url.endswith("/registre/excel")) as opened:
+        page.locator("#register-list a").first.click()
+    assert opened.value.status == 200 and str(path) not in opened.value.text()
+    page.wait_for_function("() => !!window.excelTicket")
+    ticket = page.evaluate("window.excelTicket")
+    calls = []
+    with monkeypatch.context() as patch:
+        patch.setattr("app.modules.workbooks.desktop.excel_executable", lambda: "EXCEL.EXE")
+        patch.setattr("app.modules.workbooks.desktop.subprocess.Popen", lambda args, **kwargs: calls.append(args))
+        assert launch_excel(ticket)
+        assert not launch_excel(ticket)
+    assert calls == [["EXCEL.EXE", str(path)]]
+    expect(page.locator("dialog#classeur")).not_to_be_visible()

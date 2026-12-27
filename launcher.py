@@ -1224,16 +1224,24 @@ class DesktopApi:
         self._window = window_ref
         self._app_url = app_url
 
-    def choose_register_folder(self):
+    def _on_register_page(self):
         from urllib.parse import urlsplit
 
+        current = urlsplit(self._window.get_current_url())
+        origin = urlsplit(self._app_url)
+        return (current.scheme, current.netloc) == (origin.scheme, origin.netloc) and current.path == "/bons/registre"
+
+    def open_register_excel(self, token):
+        from app.modules.workbooks.desktop import launch_excel
+
+        return self._on_register_page() and launch_excel(token)
+
+    def choose_register_folder(self):
         import webview
 
         from app.modules.workbooks.folders import remember_folder
 
-        current = urlsplit(self._window.get_current_url())
-        origin = urlsplit(self._app_url)
-        if (current.scheme, current.netloc) != (origin.scheme, origin.netloc) or current.path != "/bons/registre":
+        if not self._on_register_page():
             return None
         dialog = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
         selection = self._window.create_file_dialog(dialog, allow_multiple=False)

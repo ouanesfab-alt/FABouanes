@@ -4,7 +4,11 @@
 
 Dans **Outils → Bons et registres → Clients**, cliquer sur le bouton du dossier. Dans la fenêtre, choisir un dossier autorisé ou, sur le poste Windows, **Choisir un dossier**. Sélectionner le répertoire contenant directement les fichiers .xlsx. Le dossier est mémorisé sur le poste sans copier les classeurs. Le choix actif est propre à la session.
 
-Cliquer sur un client pour ouvrir sa feuille dans l’application. La croix ou Échap ramène à la liste filtrée. Le mode **Lecture seule** ne permet pas de modifier le fichier.
+Sur le poste Windows avec l’écriture activée, **Microsoft Excel** est sélectionné par défaut. Cliquer sur un client ouvre son fichier .xlsx original dans Excel, sans export ni copie. Si le classeur n’est pas encore associé, utiliser **Associer le client** avant la première saisie. Enregistrer et fermer le classeur puis revenir dans FABouanes pour synchroniser. La liste présente le résultat ou les différences à vérifier.
+
+Pour rester dans la grille intégrée, sélectionner **FABouanes** au-dessus de la liste. La croix ou Échap ramène à la liste filtrée. Le navigateur et le mode **Lecture seule** n’ouvrent pas Excel sur le poste serveur.
+
+Le filtre **Tous les états** permet d’isoler les fichiers à associer, associés, ouverts dans Excel, en attente ou à vérifier. **Vérifier** relance le contrôle sans quitter la liste. En cas d’écriture ERP en attente, ouvrir la fiche FABouanes et relancer la synchronisation plutôt que ressaisir l’opération dans Excel.
 
 Après vérification de la sauvegarde et des soldes, associer la feuille au client ERP une seule fois via **Ajouter à la fin de cette feuille**. La grille s’ouvre sur la dernière page du registre. La ligne verte suit la dernière opération réelle, même si des lignes vides sont déjà formatées. Ne pas combler les trous au milieu de l’historique.
 

@@ -23,6 +23,7 @@ from app.core.models import Client, FinishedProduct
 from app.core.permissions import ROLE_ADMIN, normalize_role
 from app.core.uow import register_post_commit_hook, rollback_request
 from app.modules.workbooks.designation import PRODUCTS
+from app.modules.workbooks.desktop import issue_ticket
 from app.modules.workbooks.folders import active_folder, folders, link_key, scoped_books
 from app.modules.workbooks.preview import form_rows, preview_form, product_aliases
 from app.modules.workbooks.reader import MissingPage, UnreadableWorkbook, read_page
@@ -127,6 +128,34 @@ def _review(form, catalog, latest, products):
     return rows
 
 
+@router.post("/bons/registre/excel")
+async def open_original(request: Request, db: AsyncSession = Depends(get_async_session)):
+    user = get_current_user(request)
+    if not user or normalize_role(user.get("role")) != ROLE_ADMIN or os.getenv("FAB_REGISTER_WRITE") != "1":
+        raise HTTPException(403)
+    await csrf_protect(request)
+    form = await request.form()
+    folder = active_folder(request)
+    book = str(form.get("book", ""))
+    if folder is None or form.get("folder") != request.session.get("register_folder", "default"):
+        raise HTTPException(409, "Dossier modifié.")
+    try:
+        key = link_key(folder, book)
+        selected = next((item for item in await asyncio.to_thread(scoped_books, folder) if item.key == book), None)
+        if not selected:
+            raise HTTPException(404, "Classeur introuvable.")
+        if (folder / ("~$" + selected.name)).exists():
+            raise HTTPException(409, "Classeur déjà ouvert dans Excel.")
+        link = await link_for(db, key)
+        if link and await pending(db, key):
+            raise HTTPException(409, "Synchronisation ERP en attente. Ouvrez la fiche avant de modifier Excel.")
+        token = issue_ticket(folder, book)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(409, "Classeur indisponible.") from exc
+    request.session.setdefault("register_folder", "default")
+    return JSONResponse({"ticket": token, "linked": bool(link)}, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/bons/registre/modifications")
 async def register_changes(request: Request, db: AsyncSession = Depends(get_async_session)):
     user = get_current_user(request)
@@ -134,10 +163,10 @@ async def register_changes(request: Request, db: AsyncSession = Depends(get_asyn
         raise HTTPException(403)
     folder = active_folder(request)
     try:
-        items = await changes_in_folder(db, folder) if folder else []
+        items, states = await changes_in_folder(db, folder) if folder else ([], {})
     except OSError as exc:
         raise HTTPException(503, "Dossier Excel indisponible.") from exc
-    return JSONResponse({"changes": items, "writable": os.getenv("FAB_REGISTER_WRITE") == "1",
+    return JSONResponse({"changes": items, "states": states, "writable": os.getenv("FAB_REGISTER_WRITE") == "1",
                          "folder": request.session.get("register_folder")},
                         headers={"Cache-Control": "no-store"})
 

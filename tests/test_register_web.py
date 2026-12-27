@@ -56,6 +56,24 @@ def test_folder_selection_requires_registered_directory(register_client, tmp_pat
     assert client.post(url, data=form).status_code == 403
 
 
+def test_native_excel_rejects_untrusted_requests(register_client, tmp_path, monkeypatch):
+    client, user = register_client
+    monkeypatch.setenv("FAB_REGISTER_DIR", str(tmp_path))
+    monkeypatch.setenv("FAB_REGISTER_WRITE", "1")
+    path = "/bons/registre/excel"
+    form = {"folder": "default", "book": "../Other.xlsx"}
+    assert client.post(path, data=form).status_code == 403
+    form["csrf_token"] = "test-token"
+    assert client.post(path, data=form).status_code == 409
+    form["book"] = "a" * 64
+    assert client.post(path, data=form).status_code == 404
+    monkeypatch.setenv("FAB_REGISTER_WRITE", "0")
+    assert client.post(path, data=form).status_code == 403
+    monkeypatch.setenv("FAB_REGISTER_WRITE", "1")
+    user["role"] = "readonly"
+    assert client.post(path, data=form).status_code == 403
+
+
 def test_preview_form_without_database(register_client):
     client, user = register_client
     path = "/bons/saisie"

@@ -30,10 +30,18 @@ def _sheets(path, digest):
 
 def _changes(folder, books, links):
     changes = []
+    states = {}
     for link in links:
         book = books[link["book_key"]]
         path = folder / book.name
         item = {"book": book.key, "name": book.name, "sheet": None}
+        states[book.key] = "linked"
+        if link["queued"]:
+            states[book.key] = "pending"
+            continue
+        if path.with_name("~$" + book.name).exists():
+            states[book.key] = "locked"
+            continue
         try:
             info = path.stat()
             version = (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
@@ -46,18 +54,22 @@ def _changes(folder, books, links):
                 item["sheet"] = sheets.index(link["sheet"])
         except (OSError, Conflict, UnreadableWorkbook, MissingPage):
             pass
+        states[book.key] = "review"
         changes.append(item)
-    return sorted(changes, key=lambda item: item["name"].casefold())
+    return sorted(changes, key=lambda item: item["name"].casefold()), states
 
 
 async def changes_in_folder(db, folder):
     files = await asyncio.to_thread(scoped_books, folder)
     books = {storage_key(folder, book.key.split(".")[-1]): book for book in files}
     if not books:
-        return []
+        return [], {}
     query = text("""
-        SELECT book_key, sheet, digest FROM register_links
-        WHERE book_key IN :keys
+        SELECT link.book_key, link.sheet, link.digest, EXISTS (
+            SELECT 1 FROM register_events event
+            WHERE event.book_key = link.book_key AND event.synced_at IS NULL
+        ) AS queued
+        FROM register_links link WHERE link.book_key IN :keys
     """).bindparams(bindparam("keys", expanding=True))
     links = (await db.execute(query, {"keys": list(books)})).mappings().all()
     return await asyncio.to_thread(_changes, folder, books, links)

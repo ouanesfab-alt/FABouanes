@@ -137,7 +137,13 @@ def test_approved_import_payment_retry(erp_client, tmp_path, monkeypatch, unavai
         waiting = erp_client.get(url)
         assert "Solde ERP : <strong>75.00 DA" in waiting.text
         assert "1 opération(s) ERP en attente" in waiting.text
+        book = sha256(path.name.encode()).hexdigest()
         if unavailable == "locked":
+            state = erp_client.get("/bons/registre/modifications").json()
+            assert state["states"] == {book: "pending"}
+            assert state["changes"] == []
+            attempt = {"csrf_token": csrf, "folder": "default", "book": book}
+            assert erp_client.post("/bons/registre/excel", data=attempt).status_code == 409
             assert path.read_bytes() == original
             lock.unlink()
         else:
@@ -146,6 +152,7 @@ def test_approved_import_payment_retry(erp_client, tmp_path, monkeypatch, unavai
         for _ in range(2):
             assert erp_client.post(url, data={"csrf_token": csrf, "action": "retry"}).status_code == 303
         complete = erp_client.get(url)
+        assert erp_client.get("/bons/registre/modifications").json()["states"] == {book: "linked"}
         assert "ERP en attente" not in complete.text and "classeur a changé" not in complete.text
         assert "Solde ERP : <strong>75.00 DA" in complete.text
         assert load_workbook(path, data_only=True).active["E3"].value == 75
@@ -156,6 +163,7 @@ def test_approved_import_payment_retry(erp_client, tmp_path, monkeypatch, unavai
         edited.active["E4"] = 65
         edited.save(path)
         external = path.read_bytes()
+        assert erp_client.get("/bons/registre/modifications").json()["states"] == {book: "review"}
         changes = erp_client.get(url)
         assert "Versement Excel" in changes.text and "Solde ERP : <strong>75.00 DA" in changes.text
         form.update(external=sha256(external).hexdigest(), day="2026-01-03", amount="10",
