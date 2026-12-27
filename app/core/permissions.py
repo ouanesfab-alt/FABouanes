@@ -191,7 +191,7 @@ def _get_dynamic_permissions(role: str) -> set[str]:
         if _dynamic_permissions_cache is not None:
             return _dynamic_permissions_cache.get(role, set())
 
-        cache = {}
+        cache: dict[str, set[str]] = {}
         try:
             from app.core.registry import get_enabled_modules
 
@@ -215,7 +215,7 @@ def has_permission(user, permission: str | None) -> bool:
         return False
 
     # Extract fine-grained custom permissions assigned directly to user
-    custom_perms = []
+    custom_perms: list[str] = []
     if isinstance(user, dict):
         custom_perms = user.get("custom_permissions") or []
         if not custom_perms and "custom_permissions_json" in user:

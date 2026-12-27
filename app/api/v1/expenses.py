@@ -154,10 +154,7 @@ async def api_update_expense(
     request: Request, expense_id: int, payload: ExpenseUpdateSchema, db: AsyncSession = Depends(get_async_session)
 ):
     require_api_user(request, "expenses.write")
-    expense = await get_expense(db, expense_id)
-    if not expense:
-        api_error("not_found", "Dépense introuvable.", 404)
-    await modify_expense(
+    modified = await modify_expense(
         db=db,
         expense_id=expense_id,
         date=payload.date.isoformat(),
@@ -166,7 +163,9 @@ async def api_update_expense(
         amount=payload.amount,
         method=payload.payment_method,
     )
-    updated = await get_expense(db, expense_id)
+    updated = await get_expense(db, expense_id) if modified else None
+    if updated is None:
+        api_error("not_found", "Dépense introuvable.", 404)
     out = ExpenseOutSchema(
         id=updated.id,
         date=updated.date,

@@ -333,7 +333,9 @@ async def _apply_local_retention(backup_type: str, db: AsyncSession) -> None:
     await _apply_retention_to_directory(local_dir, backup_type, db)
 
 
-async def _mirror_backup_to_sync_folder(local_path: Path, db: AsyncSession) -> tuple[str, str]:
+async def _mirror_backup_to_sync_folder(
+    local_path: Path, db: AsyncSession, *, expected_checksum: str | None = None
+) -> tuple[str, str]:
     """
     Copie la sauvegarde dans le dossier Google Drive local (synchronisé).
     Note : ceci est une copie vers un dossier local synchronisé par le client
@@ -359,14 +361,16 @@ async def _mirror_backup_to_sync_folder(local_path: Path, db: AsyncSession) -> t
         import shutil
         import tempfile
 
+        checksum = expected_checksum or await asyncio.to_thread(_calculate_sha256, local_path)
         with tempfile.NamedTemporaryFile(dir=target_dir, delete=False, suffix=".tmp") as tmp:
             tmp_path = Path(tmp.name)
         try:
             await asyncio.to_thread(shutil.copy2, local_path, tmp_path)
+            if await asyncio.to_thread(_calculate_sha256, tmp_path) != checksum:
+                raise OSError("Backup copy checksum mismatch")
             await asyncio.to_thread(tmp_path.replace, target)
-        except Exception:
+        finally:
             tmp_path.unlink(missing_ok=True)
-            raise
     return local_path.name, "google-drive-folder"
 
 
@@ -417,7 +421,9 @@ async def run_pending_backup_jobs(limit: int = 3) -> int:
                 if not local_path.exists():
                     raise FileNotFoundError(f"Sauvegarde locale introuvable: {local_path}")
                 checksum = await asyncio.to_thread(_calculate_sha256, local_path)
-                sync_file_name, details = await _mirror_backup_to_sync_folder(local_path, session)
+                sync_file_name, details = await _mirror_backup_to_sync_folder(
+                    local_path, session, expected_checksum=checksum
+                )
 
                 job_details = {
                     "sync_details": details,
@@ -603,12 +609,10 @@ async def trigger_nightly_snapshot_if_due() -> bool:
 async def _purge_old_logs() -> None:
     """Purge performance/error/system logs older than 7 days to prevent table bloat."""
     try:
-        ALLOWED_LOG_TABLES = {"performance_logs", "error_logs", "system_logs"}
         async with get_async_sessionmaker()() as session:
-            for table in ("performance_logs", "error_logs", "system_logs"):
-                if table not in ALLOWED_LOG_TABLES:
-                    raise ValueError(f"Table {table} is not allowed for log purge")
-                await session.execute(text(f"DELETE FROM {table} WHERE created_at < NOW() - INTERVAL '7 days'"))
+            await session.execute(text("DELETE FROM performance_logs WHERE created_at < NOW() - INTERVAL '7 days'"))
+            await session.execute(text("DELETE FROM error_logs WHERE created_at < NOW() - INTERVAL '7 days'"))
+            await session.execute(text("DELETE FROM system_logs WHERE created_at < NOW() - INTERVAL '7 days'"))
             # Purge pubsub_events and processed outbox_events older than 7 days
             await session.execute(text("DELETE FROM pubsub_events WHERE created_at < NOW() - INTERVAL '7 days'"))
             await session.execute(
@@ -658,9 +662,11 @@ async def _weekly_vacuum() -> None:
 
         def run_vacuum():
             engine = create_engine(url, isolation_level="AUTOCOMMIT")
-            with engine.connect() as conn:
-                conn.execute(text("VACUUM ANALYZE"))
-            engine.dispose()
+            try:
+                with engine.connect() as conn:
+                    conn.execute(text("VACUUM ANALYZE"))
+            finally:
+                engine.dispose()
 
         await asyncio.to_thread(run_vacuum)
         async with get_async_sessionmaker()() as session:

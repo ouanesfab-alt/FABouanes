@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from sqlmodel import col
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -81,6 +82,8 @@ async def _create_user_impl(
     )
     db.add(new_user)
     await db.flush()
+    if new_user.id is None:
+        raise RuntimeError("Identifiant utilisateur absent après enregistrement")
     return new_user.id
 
 
@@ -173,7 +176,7 @@ async def _list_users_impl(db: AsyncSession):
         User.created_at,
         User.last_login_at,
         User.last_password_change_at,
-    ).order_by(User.id.desc())
+    ).order_by(col(User.id).desc())
     res = await db.execute(stmt)
     return [dict(row._mapping) for row in res.all()]
 

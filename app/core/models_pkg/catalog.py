@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 from app.core.model_utils import _now
 
 
-class RawMaterial(SQLModel, table=True):
+class RawMaterial(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "raw_materials"
 
     id: int | None = Field(default=None, primary_key=True)
@@ -35,7 +36,8 @@ class RawMaterial(SQLModel, table=True):
     purchases: list[Purchase] = Relationship(sa_relationship=relationship("Purchase", back_populates="raw_material"))
 
 
-class FinishedProduct(SQLModel, table=True):
+class FinishedProduct(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "finished_products"
 
     id: int | None = Field(default=None, primary_key=True)
@@ -54,7 +56,8 @@ class FinishedProduct(SQLModel, table=True):
     )
 
 
-class StockMovement(SQLModel, table=True):
+class StockMovement(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "stock_movements"
     __table_args__ = (
         Index("idx_stock_movements_item", "item_kind", "item_id"),
@@ -75,7 +78,8 @@ class StockMovement(SQLModel, table=True):
     created_at: datetime = Field(default_factory=_now)
 
 
-class StockAlert(SQLModel, table=True):
+class StockAlert(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "stock_alerts"
     __table_args__ = (
         Index("idx_stock_alerts_product", "product_type", "product_id"),

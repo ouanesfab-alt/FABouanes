@@ -41,6 +41,22 @@ async def test_invalid_job_never_invokes_handler(queues, payload):
     assert row.status == "failed" and row.error_message and row.completed_at is not None
 
 
+async def test_worker_waits_for_result_returned_by_sync_wrapper(queues, monkeypatch):
+    job = await queues.scalar(text("""
+        INSERT INTO background_jobs(task_name, status, payload)
+        VALUES ('wrapped', 'running', '{}') RETURNING id
+    """))
+    result = asyncio.get_running_loop().create_future()
+    result.set_exception(RuntimeError("export interrupted"))
+    monkeypatch.setitem(worker.TASK_MAPPING, "wrapped", lambda context: result)
+    try:
+        await worker.execute_job(job, "wrapped", "{}")
+        row = (await queues.execute(text("SELECT status, error_message FROM background_jobs"))).one()
+        assert tuple(row) == ("failed", "export interrupted")
+    finally:
+        result.exception()
+
+
 async def test_cancelled_worker_marks_interruption_and_propagates_cancellation(queues):
     job = await queues.scalar(text("""
         INSERT INTO background_jobs(task_name, status, payload, started_at)

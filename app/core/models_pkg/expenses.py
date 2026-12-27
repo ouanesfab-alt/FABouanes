@@ -13,7 +13,8 @@ from sqlmodel import Field, SQLModel
 from app.core.model_utils import _now
 
 
-class Expense(SQLModel, table=True):
+class Expense(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "expenses"
     __table_args__ = (
         Index("idx_expenses_date", "date"),

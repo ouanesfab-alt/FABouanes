@@ -70,6 +70,7 @@ async def api_create_client(
     require_api_user(request, PERMISSION_CONTACTS_WRITE)
     service = ClientService(db)
     client = await service.create_client(payload)
+    assert client.id is not None
     return json_response(api_success(await client_payload(client.id, db=db), status_code=201))
 
 
@@ -386,6 +387,7 @@ async def api_create_supplier(
     await db.commit()
     await db.refresh(supplier)
     supplier_id = supplier.id
+    assert supplier_id is not None
     invalidate_cache_domains("contacts_context", "supplier_detail_context", "supplier", "clients")
     supplier_dict = await supplier_payload(supplier_id, db=db)
     audit_event("create_supplier", "supplier", supplier_id, source="api", after=supplier_dict)
@@ -481,6 +483,7 @@ async def api_create_raw_material(
     require_api_user(request, PERMISSION_CATALOG_WRITE)
     service = CatalogService(db)
     material = await service.create_raw_material(payload)
+    assert material.id is not None
     return json_response(api_success(await raw_material_payload(material.id, db=db), status_code=201))
 
 
@@ -545,6 +548,7 @@ async def api_create_finished_product(
     require_api_user(request, PERMISSION_CATALOG_WRITE)
     service = CatalogService(db)
     product = await service.create_finished_product(payload)
+    assert product.id is not None
     return json_response(api_success(await finished_product_payload(product.id, db=db), status_code=201))
 
 
@@ -657,6 +661,7 @@ async def bulk_import_client_history(
                         rapport = await service.import_client_history_from_excel(str(extracted), None, True)
                         results.append(rapport)
                     except Exception as e:
+                        await db.rollback()
                         errors.append({"fichier": zinfo.filename, "erreur": str(e)})
         except zipfile.BadZipFile as exc:
             raise HTTPException(400, "Fichier ZIP invalide ou corrompu") from exc

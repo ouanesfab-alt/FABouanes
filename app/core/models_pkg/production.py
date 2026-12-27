@@ -18,7 +18,8 @@ if TYPE_CHECKING:
 from app.core.model_utils import _now
 
 
-class ProductionBatch(SQLModel, table=True):
+class ProductionBatch(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "production_batches"
     __table_args__ = (
         Index("idx_production_batches_date", "production_date"),
@@ -75,7 +76,8 @@ class ProductionBatch(SQLModel, table=True):
         return v
 
 
-class ProductionBatchItem(SQLModel, table=True):
+class ProductionBatchItem(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "production_batch_items"
     __table_args__ = (
         Index("idx_prod_items_material_id", "raw_material_id"),
@@ -105,7 +107,8 @@ class ProductionBatchItem(SQLModel, table=True):
         return v
 
 
-class SavedRecipe(SQLModel, table=True):
+class SavedRecipe(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "saved_recipes"
 
     id: int | None = Field(default=None, primary_key=True)
@@ -123,7 +126,8 @@ class SavedRecipe(SQLModel, table=True):
     )
 
 
-class SavedRecipeItem(SQLModel, table=True):
+class SavedRecipeItem(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "saved_recipe_items"
     __table_args__ = (
         Index("idx_saved_recipe_items_material_id", "raw_material_id"),

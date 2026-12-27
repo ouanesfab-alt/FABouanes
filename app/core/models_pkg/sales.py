@@ -26,7 +26,8 @@ class SaleType(str, Enum):
     CREDIT = "credit"
 
 
-class Sale(SQLModel, table=True):
+class Sale(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "sales"
     __table_args__ = (
         Index("idx_sales_credit_client", "client_id", "total", postgresql_where=text("sale_type = 'credit'")),
@@ -69,7 +70,8 @@ class Sale(SQLModel, table=True):
         return v
 
 
-class RawSale(SQLModel, table=True):
+class RawSale(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "raw_sales"
     __table_args__ = (
         Index("idx_raw_sales_credit_client", "client_id", "total", postgresql_where=text("sale_type = 'credit'")),
@@ -110,7 +112,8 @@ class RawSale(SQLModel, table=True):
         return v
 
 
-class SaleDocument(SQLModel, table=True):
+class SaleDocument(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "sale_documents"
     __table_args__ = (
         Index("idx_sale_documents_client_date", "client_id", "sale_date"),

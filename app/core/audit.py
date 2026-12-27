@@ -285,12 +285,14 @@ def _resolve_actor(actor: Mapping[str, Any] | None = None, user_id: int | None =
 
                 user_row = query_db("SELECT username, role FROM users WHERE id = %s", (uid_key,), one=True)
                 if user_row:
-                    resolved_username = resolved_username or user_row.get("username")
-                    resolved_role = resolved_role or user_row.get("role")
-                    if resolved_username and resolved_role:
+                    db_username = user_row.get("username")
+                    db_role = user_row.get("role")
+                    resolved_username = resolved_username or db_username
+                    resolved_role = resolved_role or db_role
+                    if db_username and db_role:
                         if len(_ACTOR_CACHE) >= 512:
                             _ACTOR_CACHE.pop(next(iter(_ACTOR_CACHE)))
-                        _ACTOR_CACHE[uid_key] = (resolved_username, resolved_role)
+                        _ACTOR_CACHE[uid_key] = (db_username, db_role)
             except Exception as e:
                 import logging
 
@@ -431,7 +433,7 @@ async def list_audit_logs(
     *,
     limit: int = 200,
     db: AsyncSession | None = None,
-):
+) -> list[dict[str, Any]]:
     if db is None:
         async with get_async_sessionmaker()() as session:
             return await _list_audit_logs_impl(filters, limit, session)
@@ -439,10 +441,10 @@ async def list_audit_logs(
 
 
 def safe_parse_date(val: Any) -> date | None:
-    if isinstance(val, date):
-        return val
     if isinstance(val, datetime):
         return val.date()
+    if isinstance(val, date):
+        return val
     val_str = str(val).strip()
     if not val_str:
         return None
@@ -462,11 +464,7 @@ def safe_parse_date(val: Any) -> date | None:
     return None
 
 
-async def _list_audit_logs_impl(
-    filters: Mapping[str, Any] | None,
-    limit: int,
-    db: AsyncSession,
-):
+def _audit_conditions(filters: Mapping[str, Any] | None) -> tuple[str, dict[str, Any]]:
     filters = filters or {}
     where: list[str] = []
     params: dict[str, Any] = {}
@@ -507,13 +505,40 @@ async def _list_audit_logs_impl(
     if filters.get("status"):
         where.append("status = :status")
         params["status"] = str(filters["status"])
-    query = """
-        SELECT *
-        FROM audit_logs
-    """
-    if where:
-        query += " WHERE " + " AND ".join(where)
-    query += " ORDER BY id DESC LIMIT :limit"
+    return (" WHERE " + " AND ".join(where) if where else ""), params
+
+
+async def audit_log_page(
+    filters: Mapping[str, Any], *, page: int, page_size: int
+) -> tuple[list[dict[str, Any]], int]:
+    conditions, params = _audit_conditions(filters)
+    params["limit"] = page_size
+    params["offset"] = (page - 1) * page_size
+    query = text(f"""
+        SELECT totals.filtered_count, entries.*
+        FROM (SELECT COUNT(*) AS filtered_count FROM audit_logs {conditions}) AS totals
+        LEFT JOIN (
+            SELECT * FROM audit_logs {conditions}
+            ORDER BY id DESC LIMIT :limit OFFSET :offset
+        ) AS entries ON TRUE
+        ORDER BY entries.id DESC
+    """)
+    async with get_async_sessionmaker()() as session:
+        rows = (await session.execute(query, params)).mappings().all()
+    total = int(rows[0]["filtered_count"])
+    entries = [dict(row) for row in rows if row["id"] is not None]
+    for entry in entries:
+        del entry["filtered_count"]
+    return entries, total
+
+
+async def _list_audit_logs_impl(
+    filters: Mapping[str, Any] | None,
+    limit: int,
+    db: AsyncSession,
+) -> list[dict[str, Any]]:
+    conditions, params = _audit_conditions(filters)
+    query = "SELECT * FROM audit_logs" + conditions + " ORDER BY id DESC LIMIT :limit"
     params["limit"] = min(max(1, int(limit)), 1000)
     res = await db.execute(text(query), params)
     return [dict(row._mapping) for row in res.all()]

@@ -41,28 +41,21 @@ async def handle_contacts(
         return {"success": True, "client_id": client.id}
 
     elif func_name == "modify_client":
-        client_id = int(func_args.get("client_id"))
-        name = func_args.get("name")
-        if name:
-            name = str(name).strip().title()
-        phone = func_args.get("phone")
-        if phone:
-            phone = "".join(c for c in str(phone) if c.isdigit())
-        address = func_args.get("address")
-        if address:
-            address = str(address).strip()
-        notes = func_args.get("notes")
-        if notes:
-            notes = str(notes).strip()
+        client_id = int(func_args["client_id"])
+        changes = {key: func_args[key] for key in ("phone", "address", "notes") if key in func_args}
+        if changes.get("phone"):
+            changes["phone"] = "".join(char for char in str(changes["phone"]) if char.isdigit())
 
         success = False
         async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = client_service_pkg.ClientService(session)
+            name = str(func_args.get("name") or "").strip().title()
             if not name:
                 existing = await service.get_client(client_id)
-                if existing:
-                    name = existing.name
-            schema = ClientUpdateSchema(name=name, phone=phone, address=address, notes=notes)
+                if not existing:
+                    return {"error": f"Client {client_id} introuvable."}
+                name = existing.name
+            schema = ClientUpdateSchema(name=name, **changes)
             updated = await service.update_client(client_id, schema)
             if updated:
                 success = True
@@ -71,7 +64,7 @@ async def handle_contacts(
         return {"success": True, "message": f"Client {client_id} modifié."}
 
     elif func_name == "delete_client":
-        client_id = int(func_args.get("client_id"))
+        client_id = int(func_args["client_id"])
         success = False
         try:
             async with unit_of_work(session_factory=lambda: session_maker) as session:
@@ -95,7 +88,7 @@ async def handle_contacts(
         return {"success": True, "supplier_id": supplier_id}
 
     elif func_name == "modify_supplier":
-        supplier_id = int(func_args.get("supplier_id"))
+        supplier_id = int(func_args["supplier_id"])
         async with unit_of_work(session_factory=lambda: session_maker) as session:
             existing = await contact_service.get_supplier(supplier_id, db=session)
             if not existing:
@@ -111,7 +104,7 @@ async def handle_contacts(
         return {"success": True, "message": f"Fournisseur {supplier_id} modifie."}
 
     elif func_name == "delete_supplier":
-        supplier_id = int(func_args.get("supplier_id"))
+        supplier_id = int(func_args["supplier_id"])
         async with unit_of_work(session_factory=lambda: session_maker) as session:
             existing = await contact_service.get_supplier(supplier_id, db=session)
             if not existing:
@@ -185,7 +178,7 @@ async def handle_contacts(
     elif func_name == "import_client_history_excel":
         filepath = func_args.get("filepath", "")
         client_id_val = func_args.get("client_id")
-        client_id = int(client_id_val) if client_id_val is not None else None
+        history_client_id = int(client_id_val) if client_id_val is not None else None
 
         abs_path = os.path.abspath(filepath)
         workspace_dir = os.path.abspath(str(BASE_DIR))
@@ -197,7 +190,7 @@ async def handle_contacts(
         try:
             async with unit_of_work(session_factory=lambda: session_maker) as session:
                 service = client_service_pkg.ClientService(session)
-                res = await service.import_client_history_from_excel(abs_path, client_id=client_id, force_reimport=True)
+                res = await service.import_client_history_from_excel(abs_path, client_id=history_client_id, force_reimport=True)
             return {
                 "success": True,
                 "message": f"Historique Excel importé avec succès pour le client '{res.get('client_name')}' (Nombre de lignes : {res.get('nb_lignes')}, solde final : {res.get('solde_final')} DA).",

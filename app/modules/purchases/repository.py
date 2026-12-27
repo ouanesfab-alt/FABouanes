@@ -3,8 +3,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Dict, List, Tuple
 
+from sqlalchemy import ColumnElement, case, func, inspect, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import case, func, or_, select
+from sqlmodel import col
 
 from app.core.base_repository import AsyncRepository
 from app.core.models import FinishedProduct, Purchase, PurchaseDocument, RawMaterial, Supplier
@@ -35,36 +36,36 @@ class PurchaseRepository(AsyncRepository[Purchase]):
 
     async def get_by_id(self, purchase_id: int) -> Dict[str, Any] | None:
         material_name_expr = case(
-            (Purchase.finished_product_id.is_not(None), FinishedProduct.name),
+            (col(Purchase.finished_product_id).is_not(None), FinishedProduct.name),
             else_=func.coalesce(func.nullif(Purchase.custom_item_name, ""), RawMaterial.name),
         )
 
         display_unit_expr = case(
             (
-                Purchase.finished_product_id.is_not(None),
+                col(Purchase.finished_product_id).is_not(None),
                 func.coalesce(Purchase.unit, FinishedProduct.default_unit, "kg"),
             ),
             else_=func.coalesce(Purchase.unit, RawMaterial.unit, "kg"),
         )
 
         # Purchase.quantity and Purchase.unit_price are already stored in the purchase unit.
-        display_quantity_expr = Purchase.quantity
-        display_unit_price_expr = Purchase.unit_price
+        display_quantity_expr = col(Purchase.quantity)
+        display_unit_price_expr = col(Purchase.unit_price)
 
         stmt = (
             select(
-                *Purchase.__table__.columns,
-                Supplier.name.label("supplier_name"),
+                *inspect(Purchase).columns,
+                col(Supplier.name).label("supplier_name"),
                 material_name_expr.label("material_name"),
                 display_unit_expr.label("display_unit"),
                 display_quantity_expr.label("display_quantity"),
                 display_unit_price_expr.label("display_unit_price"),
             )
             .select_from(Purchase)
-            .join(Supplier, Supplier.id == Purchase.supplier_id, isouter=True)
-            .join(RawMaterial, RawMaterial.id == Purchase.raw_material_id, isouter=True)
-            .join(FinishedProduct, FinishedProduct.id == Purchase.finished_product_id, isouter=True)
-            .where(Purchase.id == purchase_id)
+            .join(Supplier, col(Supplier.id) == Purchase.supplier_id, isouter=True)
+            .join(RawMaterial, col(RawMaterial.id) == Purchase.raw_material_id, isouter=True)
+            .join(FinishedProduct, col(FinishedProduct.id) == Purchase.finished_product_id, isouter=True)
+            .where(col(Purchase.id) == purchase_id)
         )
         result = await self.session.execute(stmt)
         row = result.first()
@@ -82,38 +83,38 @@ class PurchaseRepository(AsyncRepository[Purchase]):
         page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
 
         material_name_expr = case(
-            (Purchase.finished_product_id.is_not(None), FinishedProduct.name),
+            (col(Purchase.finished_product_id).is_not(None), FinishedProduct.name),
             else_=func.coalesce(func.nullif(Purchase.custom_item_name, ""), RawMaterial.name),
         )
 
         material_unit_expr = case(
             (
-                Purchase.finished_product_id.is_not(None),
+                col(Purchase.finished_product_id).is_not(None),
                 func.coalesce(Purchase.unit, FinishedProduct.default_unit, "kg"),
             ),
             else_=func.coalesce(Purchase.unit, RawMaterial.unit, "kg"),
         )
 
         # Purchase.quantity and Purchase.unit_price are already stored in the purchase unit.
-        display_quantity_expr = Purchase.quantity
-        display_unit_price_expr = Purchase.unit_price
+        display_quantity_expr = col(Purchase.quantity)
+        display_unit_price_expr = col(Purchase.unit_price)
 
         subquery_cols = [
-            Purchase.id,
-            Purchase.purchase_date,
-            Purchase.supplier_id,
-            Purchase.document_id,
-            Purchase.raw_material_id,
-            Purchase.finished_product_id,
-            Purchase.quantity,
-            Purchase.unit,
-            Purchase.unit_price,
-            Purchase.total,
-            Purchase.notes,
-            Purchase.custom_item_name,
-            Purchase.created_at,
-            Purchase.updated_at,
-            Supplier.name.label("supplier_name"),
+            col(Purchase.id),
+            col(Purchase.purchase_date),
+            col(Purchase.supplier_id),
+            col(Purchase.document_id),
+            col(Purchase.raw_material_id),
+            col(Purchase.finished_product_id),
+            col(Purchase.quantity),
+            col(Purchase.unit),
+            col(Purchase.unit_price),
+            col(Purchase.total),
+            col(Purchase.notes),
+            col(Purchase.custom_item_name),
+            col(Purchase.created_at),
+            col(Purchase.updated_at),
+            col(Supplier.name).label("supplier_name"),
             material_name_expr.label("material_name"),
             material_unit_expr.label("material_unit"),
             display_quantity_expr.label("display_quantity"),
@@ -123,9 +124,9 @@ class PurchaseRepository(AsyncRepository[Purchase]):
         subq = (
             select(*subquery_cols)
             .select_from(Purchase)
-            .join(Supplier, Supplier.id == Purchase.supplier_id, isouter=True)
-            .join(RawMaterial, RawMaterial.id == Purchase.raw_material_id, isouter=True)
-            .join(FinishedProduct, FinishedProduct.id == Purchase.finished_product_id, isouter=True)
+            .join(Supplier, col(Supplier.id) == Purchase.supplier_id, isouter=True)
+            .join(RawMaterial, col(RawMaterial.id) == Purchase.raw_material_id, isouter=True)
+            .join(FinishedProduct, col(FinishedProduct.id) == Purchase.finished_product_id, isouter=True)
         ).subquery("x")
 
         stmt = select(subq)
@@ -172,25 +173,26 @@ class PurchaseRepository(AsyncRepository[Purchase]):
         # Fetch raw materials
         res_raw = await self.session.execute(
             select(
-                RawMaterial.id,
-                RawMaterial.name,
-                RawMaterial.unit,
-                RawMaterial.stock_qty,
-                RawMaterial.avg_cost,
-                RawMaterial.sale_price,
+                col(RawMaterial.id),
+                col(RawMaterial.name),
+                col(RawMaterial.unit),
+                col(RawMaterial.stock_qty),
+                col(RawMaterial.avg_cost),
+                col(RawMaterial.sale_price),
             )
         )
         raws = res_raw.fetchall()
 
         # Fetch finished products
+        finished_unit: ColumnElement[str] = col(FinishedProduct.default_unit).label("unit")
         res_finished = await self.session.execute(
             select(
-                FinishedProduct.id,
-                FinishedProduct.name,
-                FinishedProduct.default_unit.label("unit"),
-                FinishedProduct.stock_qty,
-                FinishedProduct.avg_cost,
-                FinishedProduct.sale_price,
+                col(FinishedProduct.id),
+                col(FinishedProduct.name),
+                finished_unit,
+                col(FinishedProduct.stock_qty),
+                col(FinishedProduct.avg_cost),
+                col(FinishedProduct.sale_price),
             )
         )
         finished = res_finished.fetchall()
@@ -243,12 +245,12 @@ class PurchaseDocumentRepository(AsyncRepository[PurchaseDocument]):
     async def get_by_id(self, doc_id: int) -> Dict[str, Any] | None:
         stmt = (
             select(
-                *PurchaseDocument.__table__.columns,
+                *inspect(PurchaseDocument).columns,
                 func.coalesce(Supplier.name, "Sans fournisseur").label("supplier_name"),
             )
             .select_from(PurchaseDocument)
-            .join(Supplier, Supplier.id == PurchaseDocument.supplier_id, isouter=True)
-            .where(PurchaseDocument.id == doc_id)
+            .join(Supplier, col(Supplier.id) == PurchaseDocument.supplier_id, isouter=True)
+            .where(col(PurchaseDocument.id) == doc_id)
         )
         result = await self.session.execute(stmt)
         row = result.first()
@@ -256,46 +258,46 @@ class PurchaseDocumentRepository(AsyncRepository[PurchaseDocument]):
 
     async def list_lines(self, doc_id: int) -> List[Dict[str, Any]]:
         material_name_expr = case(
-            (Purchase.finished_product_id.is_not(None), FinishedProduct.name),
+            (col(Purchase.finished_product_id).is_not(None), FinishedProduct.name),
             else_=func.coalesce(func.nullif(Purchase.custom_item_name, ""), RawMaterial.name),
         )
 
         display_unit_expr = case(
             (
-                Purchase.finished_product_id.is_not(None),
+                col(Purchase.finished_product_id).is_not(None),
                 func.coalesce(Purchase.unit, FinishedProduct.default_unit, "kg"),
             ),
             else_=func.coalesce(Purchase.unit, RawMaterial.unit, "kg"),
         )
 
         # Purchase.quantity and Purchase.unit_price are already stored in the purchase unit.
-        display_quantity_expr = Purchase.quantity
-        display_unit_price_expr = Purchase.unit_price
+        display_quantity_expr = col(Purchase.quantity)
+        display_unit_price_expr = col(Purchase.unit_price)
 
         stmt = (
             select(
-                Purchase.id.label("row_id"),
-                Purchase.document_id,
-                Purchase.supplier_id,
-                Purchase.purchase_date,
-                Purchase.notes,
-                Purchase.raw_material_id,
-                Purchase.finished_product_id,
-                Purchase.quantity,
-                Purchase.unit,
-                Purchase.unit_price,
+                col(Purchase.id).label("row_id"),
+                col(Purchase.document_id),
+                col(Purchase.supplier_id),
+                col(Purchase.purchase_date),
+                col(Purchase.notes),
+                col(Purchase.raw_material_id),
+                col(Purchase.finished_product_id),
+                col(Purchase.quantity),
+                col(Purchase.unit),
+                col(Purchase.unit_price),
                 material_name_expr.label("material_name"),
-                Purchase.custom_item_name,
+                col(Purchase.custom_item_name),
                 display_unit_expr.label("display_unit"),
                 display_quantity_expr.label("display_quantity"),
                 display_unit_price_expr.label("display_unit_price"),
-                Purchase.total,
+                col(Purchase.total),
             )
             .select_from(Purchase)
-            .join(RawMaterial, RawMaterial.id == Purchase.raw_material_id, isouter=True)
-            .join(FinishedProduct, FinishedProduct.id == Purchase.finished_product_id, isouter=True)
-            .where(Purchase.document_id == doc_id)
-            .order_by(Purchase.id.asc())
+            .join(RawMaterial, col(RawMaterial.id) == Purchase.raw_material_id, isouter=True)
+            .join(FinishedProduct, col(FinishedProduct.id) == Purchase.finished_product_id, isouter=True)
+            .where(col(Purchase.document_id) == doc_id)
+            .order_by(col(Purchase.id).asc())
         )
         result = await self.session.execute(stmt)
         return [dict(row._mapping) for row in result.fetchall()]

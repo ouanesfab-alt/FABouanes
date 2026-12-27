@@ -7,7 +7,7 @@ Supporte l'accès par ORM Asynchrone (SQLAlchemy 2.0 / SQLModel) et fallback SQL
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Any, Dict, List
+from typing import Any, Dict, List, NotRequired, TypedDict
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +23,15 @@ from app.core.models import (
     Sale,
 )
 
+
+
+class _BalanceRow(TypedDict):
+    code: str
+    label: str
+    debit: Decimal
+    credit: Decimal
+    solde_debiteur: NotRequired[Decimal]
+    solde_crediteur: NotRequired[Decimal]
 
 
 _ZERO = Decimal("0.00")
@@ -171,7 +180,7 @@ class SCFService:
         d_dep = _to_dec(total_depenses)
         d_vp = _to_dec(total_ventes_prod)
         d_vr = _to_dec(total_ventes_raw)
-        accounts = [
+        accounts: list[_BalanceRow] = [
             {"code": "300", "label": "Stocks de matières premières", "debit": d_raw, "credit": _ZERO},
             {"code": "355", "label": "Stocks de produits finis", "debit": d_fin, "credit": _ZERO},
             {
@@ -222,7 +231,7 @@ class SCFService:
             acc["solde_debiteur"] = net if net > _ZERO else _ZERO
             acc["solde_crediteur"] = abs(net) if net < _ZERO else _ZERO
 
-        return accounts
+        return [dict(account) for account in accounts]
 
     @staticmethod
     async def _get_balance_generale_orm(

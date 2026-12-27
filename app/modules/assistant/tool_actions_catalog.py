@@ -55,24 +55,15 @@ async def handle_catalog(
         return {"success": True, "message": f"Produit {name} ajouté.", "product_id": prod_id}
 
     elif func_name == "modify_product":
-        product_id = int(func_args.get("product_id"))
+        product_id = int(func_args["product_id"])
         category = str(func_args.get("category", "finished")).strip().lower()
-        name = func_args.get("name")
-        if name:
-            name = str(name).strip().title()
-        price = func_args.get("price")
-        if price is not None:
-            price = sanitize_numeric(price)
-        cost = func_args.get("cost")
-        if cost is not None:
-            cost = sanitize_numeric(cost)
+        name = str(func_args.get("name") or "").strip().title()
         unit = str(func_args.get("unit", "")).strip().lower()
-        stock_qty = func_args.get("stock_qty")
-        if stock_qty is not None:
-            stock_qty = sanitize_numeric(stock_qty)
-        alert_threshold = func_args.get("alert_threshold")
-        if alert_threshold is not None:
-            alert_threshold = sanitize_numeric(alert_threshold)
+        changes = {
+            field: sanitize_numeric(func_args[field])
+            for field in ("price", "cost", "stock_qty", "alert_threshold")
+            if func_args.get(field) is not None
+        }
         is_finished = category in ("finished", "produit final", "produit")
         from app.modules.catalog.schemas import FinishedProductUpdateSchema, RawMaterialUpdateSchema
         from app.modules.catalog.service import CatalogService
@@ -88,9 +79,9 @@ async def handle_catalog(
                     FinishedProductUpdateSchema(
                         name=name or existing.name,
                         default_unit=unit if "unit" in func_args else existing.default_unit,
-                        stock_qty=stock_qty if stock_qty is not None else existing.stock_qty,
-                        sale_price=price if price is not None else existing.sale_price,
-                        avg_cost=cost if cost is not None else existing.avg_cost,
+                        stock_qty=changes.get("stock_qty", existing.stock_qty),
+                        sale_price=changes.get("price", existing.sale_price),
+                        avg_cost=changes.get("cost", existing.avg_cost),
                     ),
                 )
             else:
@@ -102,10 +93,10 @@ async def handle_catalog(
                     RawMaterialUpdateSchema(
                         name=name or existing.name,
                         unit=unit if "unit" in func_args else existing.unit,
-                        stock_qty=stock_qty if stock_qty is not None else existing.stock_qty,
-                        avg_cost=cost if cost is not None else existing.avg_cost,
-                        sale_price=price if price is not None else existing.sale_price,
-                        alert_threshold=alert_threshold if alert_threshold is not None else existing.alert_threshold,
+                        stock_qty=changes.get("stock_qty", existing.stock_qty),
+                        avg_cost=changes.get("cost", existing.avg_cost),
+                        sale_price=changes.get("price", existing.sale_price),
+                        alert_threshold=changes.get("alert_threshold", existing.alert_threshold),
                     ),
                 )
         if not updated:
@@ -113,7 +104,7 @@ async def handle_catalog(
         return {"success": True, "message": f"Produit {product_id} modifié."}
 
     elif func_name == "delete_product":
-        product_id = int(func_args.get("product_id"))
+        product_id = int(func_args["product_id"])
         category = func_args.get("category", "finished")
         is_finished = category.lower() in ("finished", "produit final", "produit")
         from app.modules.catalog.service import CatalogService

@@ -105,6 +105,21 @@ def erp_client(erp_credentials):
             client.portal.call(delete_user, user_id)
 
 @pytest.fixture
+def app_caplog(caplog):
+    import logging
+
+    logger = logging.getLogger("fabouanes")
+    if logger.propagate:
+        yield caplog
+        return
+    logger.addHandler(caplog.handler)
+    try:
+        yield caplog
+    finally:
+        logger.removeHandler(caplog.handler)
+
+
+@pytest.fixture
 def db_session():
     """Provides a database session for tests."""
     from app.core.database import SessionLocal

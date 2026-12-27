@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from sqlmodel import col
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,7 +54,7 @@ class ProductionBatchItemRepository(AsyncRepository[ProductionBatchItem]):
                 RawMaterial.unit,
             )
             .join(RawMaterial, RawMaterial.id == ProductionBatchItem.raw_material_id)
-            .where(ProductionBatchItem.batch_id.in_(batch_ids))
+            .where(col(ProductionBatchItem.batch_id).in_(batch_ids))
             .order_by(ProductionBatchItem.batch_id, ProductionBatchItem.id)
         )
         items_res = await self.session.execute(items_stmt)
@@ -77,7 +78,7 @@ async def _list_production_page_context_impl(args, db: AsyncSession):
         except ValueError:
             production_date_obj = None
 
-    stmt = select(ProductionBatch, FinishedProduct.name.label("finished_name")).join(
+    stmt = select(ProductionBatch, col(FinishedProduct.name).label("finished_name")).join(
         FinishedProduct, FinishedProduct.id == ProductionBatch.finished_product_id
     )
 
@@ -90,7 +91,7 @@ async def _list_production_page_context_impl(args, db: AsyncSession):
     if production_date_obj:
         stmt = stmt.where(ProductionBatch.production_date == production_date_obj)
 
-    stmt = stmt.order_by(ProductionBatch.id.desc())
+    stmt = stmt.order_by(col(ProductionBatch.id).desc())
 
     count_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
     total_res = await db.execute(count_stmt)

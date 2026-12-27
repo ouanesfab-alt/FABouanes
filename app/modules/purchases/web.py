@@ -10,7 +10,7 @@ from starlette.datastructures import FormData
 
 from app.core.async_db import get_async_session
 from app.core.uow import rollback_request
-from app.core.exceptions import get_friendly_error_message
+from app.core.exceptions import ConflictError, get_friendly_error_message
 from app.core.exceptions import ValidationError as PurchaseValidationError
 from app.core.permissions import PERMISSION_OPERATIONS_DELETE, PERMISSION_OPERATIONS_READ, PERMISSION_OPERATIONS_WRITE
 from app.core.request_state import set_state_value
@@ -246,7 +246,13 @@ async def delete_purchase(request: Request, purchase_id: int, db: AsyncSession =
     await csrf_protect(request)
 
     service = PurchaseService(db)
-    if await service.delete_purchase_by_id(purchase_id):
+    try:
+        deleted = await service.delete_purchase_by_id(purchase_id)
+    except ConflictError as exc:
+        await rollback_request(db)
+        flash(request, get_friendly_error_message(exc), "danger")
+        return RedirectResponse(PURCHASES_FILTER_URL, status_code=303)
+    if deleted:
         flash(request, "Achat supprimé et stock corrigé.", "success")
     else:
         flash(request, "Impossible de supprimer cet achat.", "danger")

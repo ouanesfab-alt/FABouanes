@@ -12,7 +12,8 @@ from sqlmodel import Field, SQLModel
 from app.core.model_utils import _now
 
 
-class User(SQLModel, table=True):
+class User(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "users"
     __table_args__ = (
         Index("idx_users_username_lower", text("lower(username)")),
@@ -52,7 +53,8 @@ class User(SQLModel, table=True):
         return v
 
 
-class UserBadge(SQLModel, table=True):
+class UserBadge(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "user_badges"
 
     id: int | None = Field(default=None, primary_key=True)

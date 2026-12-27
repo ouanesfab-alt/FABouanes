@@ -7,6 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+from sqlmodel import col
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -74,10 +75,10 @@ async def get_all_expenses(db: AsyncSession, filters: dict[str, Any] | None = No
             conditions.append(Expense.date <= d_to)
         if filters.get("q") and str(filters["q"]).strip():
             needle = f"%{filters['q']}%"
-            conditions.append(or_(Expense.description.ilike(needle), Expense.category.ilike(needle)))
+            conditions.append(or_(col(Expense.description).ilike(needle), col(Expense.category).ilike(needle)))
     if conditions:
         stmt = stmt.where(and_(*conditions))
-    stmt = stmt.order_by(Expense.date.desc(), Expense.id.desc())
+    stmt = stmt.order_by(col(Expense.date).desc(), col(Expense.id).desc())
     results = await db.execute(stmt)
     return list(results.scalars().all())
 
@@ -88,7 +89,7 @@ async def get_expense_by_id(db: AsyncSession, expense_id: int) -> Expense | None
 
 
 async def create_expense(
-    db: AsyncSession, date: Any, category: str, description: str, amount: Decimal | float, method: str = "cash"
+    db: AsyncSession, date: Any, category: str, description: str | None, amount: Decimal | float, method: str = "cash"
 ) -> int:
     if isinstance(date, str):
         parsed_date = d_cls.fromisoformat(date.strip()) if date.strip() else d_cls.today()
@@ -104,11 +105,19 @@ async def create_expense(
     )
     repo = ExpenseRepository(db)
     created = await repo.create(entity)
+    if created.id is None:
+        raise RuntimeError("La dépense enregistrée est sans identifiant.")
     return created.id
 
 
 async def update_expense(
-    db: AsyncSession, expense_id: int, date: Any, category: str, description: str, amount: Decimal | float, method: str = "cash"
+    db: AsyncSession,
+    expense_id: int,
+    date: Any,
+    category: str,
+    description: str | None,
+    amount: Decimal | float,
+    method: str = "cash",
 ) -> None:
     repo = ExpenseRepository(db)
     entity = await repo.get(expense_id)

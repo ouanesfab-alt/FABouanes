@@ -71,6 +71,22 @@ async def test_stock_events_run_after_commit_only(monkeypatch, entity):
     assert perf_cache.get_cached(key) is None
 
 
+def test_remote_event_continues_after_callable_listener_failure(monkeypatch):
+    received = []
+
+    class BrokenListener:
+        def __call__(self, event):
+            raise RuntimeError("offline listener")
+
+    event = events.DomainEvent("update", "stock", 42)
+    monkeypatch.setattr(events, "_listeners", {"update.stock": [BrokenListener(), received.append]})
+    events._trigger_local_handlers(event, skip_default=True)
+    assert received == [event]
+    with pytest.raises(RuntimeError, match="offline listener"):
+        events._trigger_local_handlers(event, raise_on_error=True)
+    assert received == [event]
+
+
 def test_direct_cache_can_be_repopulated_after_domain_change(monkeypatch):
     backend = perf_cache.InMemoryCache()
     monkeypatch.setattr(perf_cache, "_BACKEND", backend)

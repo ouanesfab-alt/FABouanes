@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
@@ -62,6 +63,17 @@ def enforce_permission(request: Request, permission: str) -> dict[str, Any]:
     return user
 
 
+async def _json_object(request: Request) -> dict[str, Any]:
+    try:
+        data = await request.json()
+    except Exception as exc:
+        logger.warning("Invalid admin JSON: %s", exc)
+        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.")
+    return data
+
+
 # ==========================================
 # GESTION DES UTILISATEURS
 # ==========================================
@@ -77,11 +89,7 @@ async def api_get_users(request: Request, db: AsyncSession = Depends(get_async_s
 @router.post("/users")
 async def api_create_user(request: Request, db: AsyncSession = Depends(get_async_session)):
     enforce_permission(request, PERMISSION_USERS_MANAGE)
-    try:
-        data = await request.json()
-    except Exception as exc:
-        logger.warning("api_create_user invalid JSON: %s", exc)
-        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
+    data = await _json_object(request)
 
     username = str(data.get("username") or "").strip()
     password = str(data.get("password") or "").strip()
@@ -99,11 +107,7 @@ async def api_create_user(request: Request, db: AsyncSession = Depends(get_async
 @router.put("/users/{user_id}")
 async def api_update_user(request: Request, user_id: int, db: AsyncSession = Depends(get_async_session)):
     enforce_permission(request, PERMISSION_USERS_MANAGE)
-    try:
-        data = await request.json()
-    except Exception as exc:
-        logger.warning("api_update_user invalid JSON: %s", exc)
-        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
+    data = await _json_object(request)
 
     role = str(data.get("role") or "operator").strip()
     is_active = bool(data.get("is_active", True))
@@ -196,10 +200,7 @@ async def api_download_backup(filename: str, request: Request):
 @router.post("/backups/verify")
 async def api_verify_backup(request: Request):
     enforce_permission(request, PERMISSION_SETTINGS_MANAGE)
-    try:
-        data = await request.json()
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
+    data = await _json_object(request)
     backup_name = str(data.get("backup_name") or "").strip()
     if not backup_name:
         return {"ok": False, "message": "Nom du fichier de sauvegarde requis."}
@@ -231,7 +232,7 @@ async def api_upload_and_restore_backup(request: Request, file: UploadFile = Fil
     if not (filename.endswith(".sql") or filename.endswith(".sql.gz") or filename.endswith(".sql.gz.enc")):
         return {"ok": False, "message": "Format de fichier invalide. Extensions acceptées: .sql, .sql.gz, .sql.gz.enc"}
 
-    dest_path = LOCAL_BACKUP_DIR / f"upload_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{filename}"
+    dest_path = LOCAL_BACKUP_DIR / f"upload_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid4().hex}_{filename}"
     max_upload_bytes = 50 * 1024 * 1024  # 50 MB hard cap
     buf = bytearray()
     try:
@@ -274,11 +275,7 @@ async def api_trigger_backup(request: Request, db: AsyncSession = Depends(get_as
 @router.put("/backups/restore")
 async def api_restore_backup(request: Request):
     enforce_permission(request, PERMISSION_BACKUP_RESTORE)
-    try:
-        data = await request.json()
-    except Exception as exc:
-        logger.warning("api_restore_backup invalid JSON: %s", exc)
-        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
+    data = await _json_object(request)
 
     backup_name = str(data.get("backup_name") or "").strip()
     if not backup_name:
@@ -291,14 +288,7 @@ async def api_restore_backup(request: Request):
 @router.patch("/backups/settings")
 async def api_save_backup_settings(request: Request, db: AsyncSession = Depends(get_async_session)):
     enforce_permission(request, PERMISSION_SETTINGS_MANAGE)
-    try:
-        data = await request.json()
-    except Exception as exc:
-        logger.warning("api_save_backup_settings invalid JSON: %s", exc)
-        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
-
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.")
+    data = await _json_object(request)
 
     validated: dict[str, str | int] = {}
 
@@ -385,25 +375,21 @@ async def _get_filtered_audit_data(filters: dict[str, str], db) -> dict[str, Any
 @router.patch("/sabrina/settings")
 async def api_save_sabrina_settings(request: Request):
     enforce_permission(request, PERMISSION_SETTINGS_MANAGE)
-    try:
-        data = await request.json()
-    except Exception as exc:
-        logger.warning("api_save_sabrina_settings invalid JSON: %s", exc)
-        raise HTTPException(status_code=400, detail="Corps de requête JSON invalide.") from exc
+    data = await _json_object(request)
 
     api_key = str(data.get("gemini_api_key") or "").strip()
     selected_model = str(data.get("gemini_model") or "").strip()
     chat_mode = str(data.get("chat_mode") or "").strip()
 
+    if api_key and not api_key.startswith("••••"):
+        encrypted_key = encrypt_val(api_key, get_encryption_key())
+        if not encrypted_key:
+            raise HTTPException(status_code=500, detail="Échec du chiffrement de la clé API.")
+        db_manager.set_setting("gemini_api_key", encrypted_key)
     if chat_mode == "local":
         db_manager.set_setting("gemini_model", "local")
-    else:
-        if selected_model:
-            db_manager.set_setting("gemini_model", selected_model)
-    if api_key:
-        if not api_key.startswith("••••"):
-            encrypted_key = encrypt_val(api_key, get_encryption_key())
-            db_manager.set_setting("gemini_api_key", encrypted_key)
+    elif selected_model:
+        db_manager.set_setting("gemini_model", selected_model)
 
     return {"ok": True, "message": "Paramètres de l'assistant IA enregistrés avec succès."}
 

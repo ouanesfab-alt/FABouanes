@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from sqlmodel import col
 from typing import Any, Dict
 
 logger = logging.getLogger("fabouanes.assistant")
@@ -229,16 +230,16 @@ async def handle_insights(
     elif func_name == "predict_business_trends":
         async with session_maker() as session:
             stmt_fp = select(
-                FinishedProduct.name.label("name"),
-                FinishedProduct.stock_qty.label("stock_qty"),
-                FinishedProduct.alert_threshold.label("alert_threshold"),
+                col(FinishedProduct.name).label("name"),
+                col(FinishedProduct.stock_qty).label("stock_qty"),
+                col(FinishedProduct.alert_threshold).label("alert_threshold"),
                 literal("Produit fini").label("item_type"),
             ).where(FinishedProduct.stock_qty <= FinishedProduct.alert_threshold, FinishedProduct.alert_threshold > 0)
 
             stmt_rm = select(
-                RawMaterial.name.label("name"),
-                RawMaterial.stock_qty.label("stock_qty"),
-                RawMaterial.alert_threshold.label("alert_threshold"),
+                col(RawMaterial.name).label("name"),
+                col(RawMaterial.stock_qty).label("stock_qty"),
+                col(RawMaterial.alert_threshold).label("alert_threshold"),
                 literal("Matière première").label("item_type"),
             ).where(RawMaterial.stock_qty <= RawMaterial.alert_threshold, RawMaterial.alert_threshold > 0)
 
@@ -281,8 +282,8 @@ async def handle_insights(
         async with session_maker() as session:
             d_30 = date.today() - timedelta(days=30)
             sales_union = union_all(
-                select(Sale.client_id.label("client_id"), Sale.total.label("total")).where(Sale.sale_date >= d_30),
-                select(RawSale.client_id.label("client_id"), RawSale.total.label("total")).where(RawSale.sale_date >= d_30),
+                select(col(Sale.client_id).label("client_id"), col(Sale.total).label("total")).where(Sale.sale_date >= d_30),
+                select(col(RawSale.client_id).label("client_id"), col(RawSale.total).label("total")).where(RawSale.sale_date >= d_30),
             ).subquery()
             stmt_dups = (
                 select(

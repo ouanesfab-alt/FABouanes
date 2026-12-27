@@ -19,17 +19,7 @@ from app.modules.reports.dtos import (
     TopClientDTO,
     TopProductDTO,
 )
-from app.modules.reports.repository import ReportsRepository
-
-
-def _to_date(val) -> date | None:
-    if not val:
-        return None
-    if isinstance(val, date):
-        return val
-    if isinstance(val, str):
-        return date.fromisoformat(val)
-    return val
+from app.modules.reports.repository import ReportsRepository, _parse_iso_date as _to_date
 
 
 class ReportsService:
@@ -105,20 +95,23 @@ class ReportsService:
                 brackets = {"under_30": Decimal("0.0"), "days_30_to_90": Decimal("0.0"), "over_90": Decimal("0.0")}
                 rem = current_debt
                 today = algiers_today()
-                c_sales_desc = sorted(c_sales, key=lambda x: x["date"], reverse=True)
-                for s in c_sales_desc:
+                remaining_sales = [
+                    (_to_date(sale["date"]), Decimal(str(sale["total"]))) for sale in c_sales
+                ]
+                remaining_sales.sort(key=lambda sale: sale[0] or date.min)
+                for sale_day, amount in reversed(remaining_sales):
                     if rem <= 0:
                         break
-                    unpaid = min(rem, Decimal(str(s["total"])))
-                    sale_day = _to_date(s["date"])
-                    if sale_day:
-                        age = (today - sale_day).days
-                        if age < 30:
-                            brackets["under_30"] += unpaid
-                        elif age < 90:
-                            brackets["days_30_to_90"] += unpaid
-                        else:
-                            brackets["over_90"] += unpaid
+                    if not sale_day or amount <= 0:
+                        continue
+                    unpaid = min(rem, amount)
+                    age = (today - sale_day).days
+                    if age < 30:
+                        brackets["under_30"] += unpaid
+                    elif age < 90:
+                        brackets["days_30_to_90"] += unpaid
+                    else:
+                        brackets["over_90"] += unpaid
                     rem -= unpaid
                 # Include any remaining opening_credit debt in >90j so totals reconcile exactly
                 if rem > Decimal("0"):
@@ -126,15 +119,9 @@ class ReportsService:
 
                 # Avg delay (FIFO matching payments against credit sales sorted ascending by date)
                 delays = []
-                c_sales_asc = sorted(c_sales, key=lambda x: x["date"])
-                remaining_sales = [
-                    [_to_date(s["date"]), Decimal(str(s["total"]))]
-                    for s in c_sales_asc
-                    if Decimal(str(s["total"])) > Decimal("0")
-                ]
                 sale_idx = 0
-                for p in sorted(c_payments, key=lambda x: x["date"]):
-                    p_date = _to_date(p["date"])
+                dated_payments = [(_to_date(payment["date"]), payment) for payment in c_payments]
+                for p_date, p in sorted(dated_payments, key=lambda item: item[0] or date.min):
                     if not p_date:
                         continue
                     if p["payment_type"] not in ("versement", "avance"):
@@ -146,13 +133,11 @@ class ReportsService:
                             sale_idx += 1
                             continue
                         if s_date and p_date >= s_date:
-                            delay_days = (p_date - s_date).days
-                            if delay_days >= 0:
-                                delays.append(delay_days)
+                            delays.append((p_date - s_date).days)
                         allocated = min(p_rem, s_rem)
-                        remaining_sales[sale_idx][1] = s_rem - allocated
+                        remaining_sales[sale_idx] = (s_date, s_rem - allocated)
                         p_rem -= allocated
-                        if remaining_sales[sale_idx][1] <= Decimal("0"):
+                        if allocated == s_rem:
                             sale_idx += 1
                 avg_delay = int(round(sum(delays) / len(delays))) if delays else None
 
@@ -224,7 +209,10 @@ class ReportsService:
         chart_purchases = [float(purchases_map.get(m, {}).get("total", 0)) for m in chart_months]
         chart_expenses = [float(expenses_map.get(m, {}).get("total", 0)) for m in chart_months]
         chart_profit = [
-            float(sales_map.get(m, {}).get("profit", 0)) - float(expenses_map.get(m, {}).get("total", 0))
+            float(
+                Decimal(str(sales_map.get(m, {}).get("profit", 0)))
+                - Decimal(str(expenses_map.get(m, {}).get("total", 0)))
+            )
             for m in chart_months
         ]
 

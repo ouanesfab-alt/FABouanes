@@ -75,6 +75,34 @@ async def test_generic_sale_reference_distinguishes_missing_and_ambiguous(isolat
         assert await session.scalar(text("SELECT id FROM pg_temp.raw_sales")) == 41
 
 
+async def test_admin_unlock_commits_and_audits_only_existing_account(isolated_sessions, monkeypatch):
+    from fastapi import HTTPException, Request
+    from app.api.v1 import admin
+    from app.core import uow
+    from app.modules.users import repository
+
+    monkeypatch.setattr(uow, "get_async_sessionmaker", lambda: isolated_sessions)
+    monkeypatch.setattr(admin, "require_api_user", lambda request, permission: {"username": "admin"})
+    history = []
+    monkeypatch.setattr(admin, "audit_event", lambda *args, after: history.append((args, after)))
+    name = "unlock-" + uuid4().hex
+    identifier = await repository.create_user(name, "unused")
+    async with isolated_sessions() as session:
+        await session.execute(text(
+            "UPDATE users SET failed_login_count=5, locked_until=NOW() WHERE id=:identifier"
+        ), {"identifier": identifier})
+        await session.commit()
+    request = Request({"type": "http"})
+    with pytest.raises(HTTPException) as missing:
+        await admin.api_unlock_user(-1, request)
+    assert missing.value.status_code == 404
+    response = await admin.api_unlock_user(identifier, request)
+    assert json.loads(response.body)["data"] == {"unlocked": True, "user_id": identifier}
+    account = await repository.get_user_by_id(identifier)
+    assert account["failed_login_count"] == 0 and account["locked_until"] is None
+    assert history == [(("account_unlock", "user", identifier), {"username": name})]
+
+
 async def test_admin_user_lifecycle_and_audit_csv(isolated_sessions, monkeypatch):
     from app.core import audit
     from app.modules.admin import service
@@ -128,8 +156,25 @@ async def test_admin_user_lifecycle_and_audit_csv(isolated_sessions, monkeypatch
     assert all(row["entity_id"] == str(identifier) for row in parsed)
     assert not await audit.list_audit_logs({**filters, "date_from": "2026-12-28"})
 
+    from fastapi import Request
+    from app.api.v1 import admin
 
-async def test_retention_separates_backup_families_and_preserves_unrelated_sql(isolated_sessions, tmp_path):
+    monkeypatch.setattr(admin, "require_api_user", lambda request, permission: {"username": actor})
+    for page, action, expected, total in (
+        (2, "user", ["update_user"], 2),
+        (1, "user", ["delete_user"], 2),
+        (3, "user", [], 2),
+        (1, "delete", ["delete_user"], 1),
+        (1, "unknown", [], 0),
+    ):
+        query = f"actor={actor}&action={action}&page={page}&page_size=1"
+        request = Request({"type": "http", "headers": [], "query_string": query.encode()})
+        payload = json.loads((await admin.api_audit_logs(request)).body)
+        assert [row["action"] for row in payload["data"]] == expected
+        assert payload["meta"] == {"page": page, "page_size": 1, "returned": len(expected), "total": total}
+
+
+async def test_retention_separates_backup_families_and_preserves_unrelated_sql(isolated_sessions, tmp_path, monkeypatch):
     files = ["report.sql", "database_20261222_120000_nightly_snapshot.sql.gz.enc",
              "database_20261223_120000_manual.sql.gz", "database_20261224_120000_nightly_snapshot.sql.gz.enc",
              "database_20261225_120000_event.sql.gz"]
@@ -140,6 +185,13 @@ async def test_retention_separates_backup_families_and_preserves_unrelated_sql(i
     async with isolated_sessions() as session:
         await session.execute(text("CREATE TEMP TABLE app_settings (LIKE public.app_settings INCLUDING ALL) ON COMMIT DROP"))
         await backup_service.save_backup_configuration({"backup_local_retention": 1, "backup_event_retention": 1}, db=session)
+        with monkeypatch.context() as locked:
+            def deny_unlink(path):
+                raise PermissionError("busy")
+
+            locked.setattr(type(tmp_path), "unlink", deny_unlink)
+            await backup_service._apply_retention_to_directory(tmp_path, "nightly", session)
+            assert {path.name for path in tmp_path.iterdir()} == set(files)
         await backup_service._apply_retention_to_directory(tmp_path, "nightly", session)
         assert {path.name for path in tmp_path.iterdir()} == set(files) - {files[1]}
         await backup_service._apply_retention_to_directory(tmp_path, "event", session)
@@ -216,8 +268,103 @@ async def test_admin_backup_patch_preserves_unrelated_settings(isolated_sessions
             assert not audits
 
 
+async def test_snapshot_queue_retains_success_when_cleanup_fails(isolated_sessions, monkeypatch, tmp_path):
+    from app.infra import storage
+
+    snapshot = tmp_path / "snapshot.sql"
+    snapshot.write_bytes(b"SELECT 1;")
+    monkeypatch.setattr(backup_service, "get_async_sessionmaker", lambda: isolated_sessions)
+    monkeypatch.setattr(backup_service, "BACKGROUND_STATE", dict(backup_service.BACKGROUND_STATE))
+    monkeypatch.setattr(storage, "get_google_drive_sync_dir", lambda: None)
+    monkeypatch.setattr(storage, "capture_local_backup_snapshot", lambda reason: snapshot)
+    async with isolated_sessions() as session:
+        for table in ("backup_jobs", "backup_runs", "app_settings"):
+            await session.execute(text(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL) ON COMMIT DROP"))
+        await backup_service._set_setting_db("gdrive_backup_dir", str(tmp_path / "offline"), session)
+        await backup_service._apply_sync_folder_retention("nightly", session)
+        missing = await backup_service.enqueue_backup_upload("gone", "manual", tmp_path / "gone.sql", db=session)
+        pending = await backup_service.enqueue_backup_snapshot("export", db=session)
+        await session.commit()
+
+    async def unavailable(*args):
+        raise OSError("directory busy")
+
+    monkeypatch.setattr(backup_service, "_apply_local_retention", unavailable)
+    assert await backup_service.run_pending_backup_jobs() == 2
+    jobs = {row["id"]: row for row in await backup_service.list_backup_jobs()}
+    assert jobs[missing]["status"] == "failed"
+    assert "gone.sql" in jobs[missing]["error_message"]
+    assert jobs[pending]["status"] == "success"
+    assert jobs[pending]["local_path"] == str(snapshot)
+    assert json.loads(jobs[pending]["context_json"])["sync_details"] == "local-only"
+
+
+async def test_purge_only_expired_records_and_keep_pending_outbox(isolated_sessions, monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.core import idempotency
+
+    monkeypatch.setattr(backup_service, "get_async_sessionmaker", lambda: isolated_sessions)
+    cleanup = AsyncMock(side_effect=OSError("cleanup unavailable"))
+    monkeypatch.setattr(idempotency, "cleanup_expired_idempotency_keys", cleanup)
+    tables = {"performance_logs": "created_at", "error_logs": "created_at", "system_logs": "created_at",
+              "pubsub_events": "created_at", "outbox_events": "processed_at", "rate_limit_events": "hit_at"}
+    async with isolated_sessions() as session:
+        for table, field in tables.items():
+            await session.execute(text(f"CREATE TEMP TABLE {table} ({field} timestamp) ON COMMIT DROP"))
+            await session.execute(text(
+                f"INSERT INTO {table} VALUES (now()), (now()-interval '2 days'), (now()-interval '8 days'), (NULL)"
+            ))
+        await session.commit()
+    await backup_service._purge_old_logs()
+    async with isolated_sessions() as session:
+        for table in tables:
+            remaining = await session.scalar(text(f"SELECT count(*) FROM pg_temp.{table}"))
+            assert remaining == (2 if table == "rate_limit_events" else 3)
+        assert await session.scalar(text("SELECT count(*) FROM pg_temp.outbox_events WHERE processed_at IS NULL")) == 1
+        await session.execute(text("ALTER TABLE pg_temp.system_logs DROP COLUMN created_at"))
+        await session.execute(text("INSERT INTO performance_logs VALUES (now()-interval '1 year')"))
+        await session.commit()
+    await backup_service._purge_old_logs()
+    async with isolated_sessions() as session:
+        assert await session.scalar(text("SELECT count(*) FROM pg_temp.performance_logs")) == 4
+    assert cleanup.await_count == 2
+
+
+async def test_nightly_invalid_time_defaults_and_runs_once(isolated_sessions, monkeypatch, tmp_path):
+    from datetime import datetime
+    from app.infra import storage
+
+    class Clock(datetime):
+        hour_now = 1
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 27, cls.hour_now)
+
+    monkeypatch.setattr(backup_service, "datetime", Clock)
+    monkeypatch.setattr(backup_service, "get_async_sessionmaker", lambda: isolated_sessions)
+    monkeypatch.setattr(backup_service, "audit_event", lambda **kwargs: None)
+    monkeypatch.setattr(storage, "capture_local_backup_snapshot", lambda reason: tmp_path / (reason + ".sql"))
+    monkeypatch.setattr(storage, "clear_backup_needed", lambda marker: None)
+    monkeypatch.setattr(storage, "read_backup_marker_value", lambda: '{"marked_at":"invalid"}')
+    async with isolated_sessions() as session:
+        for table in ("backup_jobs", "app_settings"):
+            await session.execute(text(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL) ON COMMIT DROP"))
+        await backup_service._set_setting_db("backup_snapshot_time", "bad", session)
+        await session.commit()
+    assert not await backup_service.trigger_nightly_snapshot_if_due()
+    Clock.hour_now = 2
+    assert await backup_service.trigger_nightly_snapshot_if_due()
+    assert not await backup_service.trigger_nightly_snapshot_if_due()
+    assert await backup_service.run_deferred_event_backup() == tmp_path / "deferred_event.sql"
+    monkeypatch.setenv("FAB_EVENT_BACKUP_INTERVAL_SECONDS", "invalid")
+    monkeypatch.setattr(storage, "read_backup_marker_value", lambda: '{"marked_at":"2026-12-27T01:51:00"}')
+    assert await backup_service.run_deferred_event_backup() is None
+    assert [row["backup_type"] for row in await backup_service.list_backup_jobs()] == ["event", "nightly"]
+
+
 async def test_interrupted_backup_batch_can_resume(isolated_sessions, monkeypatch, tmp_path):
-    async def interrupt(path, session):
+    async def interrupt(path, session, *, expected_checksum):
         raise asyncio.CancelledError
 
     async def settings(session):
@@ -246,7 +393,8 @@ async def test_interrupted_backup_batch_can_resume(isolated_sessions, monkeypatc
         assert await session.scalar(text("SELECT count(*) FROM backup_runs WHERE status='success'")) == 2
 
 
-async def test_backup_queue_recovers_after_failed_run_insert(isolated_sessions, monkeypatch, tmp_path):
+@pytest.mark.parametrize("failure", ["history", "truncated_copy"])
+async def test_backup_queue_recovers_after_failure(isolated_sessions, monkeypatch, tmp_path, failure):
     mirror = tmp_path / "mirror"
     mirror.mkdir()
 
@@ -267,16 +415,33 @@ async def test_backup_queue_recovers_after_failed_run_insert(isolated_sessions, 
         path.write_bytes(name.encode())
         identifiers.append(await backup_service.enqueue_backup_upload("test", "manual", path))
     first, second = identifiers
-    async with isolated_sessions() as session:
-        await session.execute(text(
-            f"ALTER TABLE pg_temp.backup_runs ADD CHECK (job_id <> {int(first)} OR status <> 'success')"
-        ))
-        await session.commit()
+    if failure == "history":
+        async with isolated_sessions() as session:
+            await session.execute(text(
+                f"ALTER TABLE pg_temp.backup_runs ADD CHECK (job_id <> {int(first)} OR status <> 'success')"
+            ))
+            await session.commit()
+    else:
+        import shutil
+
+        original_copy = shutil.copy2
+        (mirror / "first.sql").write_bytes(b"previous backup")
+
+        def faulty_copy(source, destination):
+            original_copy(source, destination)
+            if source.name == "first.sql":
+                destination.write_bytes(b"partial")
+
+        monkeypatch.setattr(shutil, "copy2", faulty_copy)
     assert await backup_service.run_pending_backup_jobs(limit=2) == 2
     assert await backup_service.run_pending_backup_jobs() == 0
     jobs = {row["id"]: row for row in await backup_service.list_backup_jobs()}
     assert jobs[first]["status"] == "failed"
     assert jobs[first]["error_message"]
+    if failure == "truncated_copy":
+        assert "checksum mismatch" in jobs[first]["error_message"]
+        assert (mirror / "first.sql").read_bytes() == b"previous backup"
+        assert not list(mirror.glob("*.tmp"))
     assert jobs[second]["status"] == "success"
     assert (mirror / "second.sql").read_bytes() == b"second.sql"
     assert json.loads(jobs[second]["context_json"])["sha256"] == hashlib.sha256(b"second.sql").hexdigest()

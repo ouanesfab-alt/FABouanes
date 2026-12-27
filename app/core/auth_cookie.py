@@ -27,7 +27,7 @@ def build_auth_cookie_value(
 ) -> str:
     now = int(time.time())
     ttl = int(max_age) if max_age is not None else int(settings.session_max_age)
-    payload = {
+    payload: dict[str, int | str] = {
         "user_id": int(user_id),
         "auth_time": auth_time or now,
         "exp": now + ttl,

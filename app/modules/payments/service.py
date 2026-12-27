@@ -4,9 +4,10 @@ import logging
 from decimal import Decimal, InvalidOperation
 import json
 from datetime import date, timedelta
-from typing import Any, Tuple
+from typing import Any, Tuple, cast
 
-from sqlalchemy import delete
+from sqlmodel import col
+from sqlalchemy import Numeric, Select, delete, or_, select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import func, literal, literal_column, select, text, union_all
 
@@ -48,7 +49,7 @@ class PaymentsService:
 
     async def get_client_balance(self, client_id: int) -> float:
         stmt = (
-            select(literal_column("current_debt"))
+            select(literal_column("current_debt", Numeric()))
             .select_from(text("clients_with_stats"))
             .where(literal_column("id") == client_id)
         )
@@ -56,57 +57,70 @@ class PaymentsService:
         row = res.first()
         return float(row._mapping["current_debt"]) if row else 0.0
 
-    async def get_open_credit_entries(self, client_id: int | None = None) -> list[dict]:
-        stmt_finished = (
-            select(
+    async def get_open_credit_entries(self, client_id: int | None = None, *, editing: dict[str, Any] | None = None) -> list[dict]:
+        finished_due = col(Sale.balance_due) > 0
+        raw_due = col(RawSale.balance_due) > 0
+        if editing and editing.get("sale_kind") == "finished" and editing.get("sale_id"):
+            finished_due = or_(finished_due, col(Sale.id) == editing["sale_id"])
+        elif editing and editing.get("sale_kind") == "raw" and editing.get("raw_sale_id"):
+            raw_due = or_(raw_due, col(RawSale.id) == editing["raw_sale_id"])
+
+        stmt_finished: Select[Any] = (
+            sa_select(
                 literal("finished").label("item_kind"),
-                Sale.id,
-                Sale.client_id,
-                Client.name.label("client_name"),
-                FinishedProduct.name.label("item_name"),
-                Sale.balance_due,
-                Sale.sale_date,
-                Sale.total,
+                col(Sale.id),
+                col(Sale.client_id),
+                col(Client.name).label("client_name"),
+                col(FinishedProduct.name).label("item_name"),
+                col(Sale.balance_due),
+                col(Sale.sale_date),
+                col(Sale.total),
             )
             .select_from(Sale)
-            .join(Client, Client.id == Sale.client_id)
-            .join(FinishedProduct, FinishedProduct.id == Sale.finished_product_id)
-            .where(Sale.balance_due > 0)
+            .join(Client, col(Client.id) == Sale.client_id)
+            .join(FinishedProduct, col(FinishedProduct.id) == Sale.finished_product_id)
+            .where(finished_due)
         )
         if client_id is not None:
-            stmt_finished = stmt_finished.where(Sale.client_id == client_id)
+            stmt_finished = stmt_finished.where(col(Sale.client_id) == client_id)
 
-        stmt_raw = (
-            select(
+        stmt_raw: Select[Any] = (
+            sa_select(
                 literal("raw").label("item_kind"),
-                RawSale.id,
-                RawSale.client_id,
-                Client.name.label("client_name"),
+                col(RawSale.id),
+                col(RawSale.client_id),
+                col(Client.name).label("client_name"),
                 func.coalesce(func.nullif(RawSale.custom_item_name, ""), RawMaterial.name).label("item_name"),
-                RawSale.balance_due,
-                RawSale.sale_date,
-                RawSale.total,
+                col(RawSale.balance_due),
+                col(RawSale.sale_date),
+                col(RawSale.total),
             )
             .select_from(RawSale)
-            .join(Client, Client.id == RawSale.client_id)
-            .join(RawMaterial, RawMaterial.id == RawSale.raw_material_id)
-            .where(RawSale.balance_due > 0)
+            .join(Client, col(Client.id) == RawSale.client_id)
+            .join(RawMaterial, col(RawMaterial.id) == RawSale.raw_material_id)
+            .where(raw_due)
         )
         if client_id is not None:
-            stmt_raw = stmt_raw.where(RawSale.client_id == client_id)
+            stmt_raw = stmt_raw.where(col(RawSale.client_id) == client_id)
 
         union_stmt = union_all(stmt_finished, stmt_raw).subquery("x")
-        stmt = select(union_stmt).order_by(union_stmt.c.sale_date.asc(), union_stmt.c.id.asc())
+        stmt = sa_select(union_stmt).order_by(union_stmt.c.sale_date.asc(), union_stmt.c.id.asc())
         res = await self.session.execute(stmt)
         return [dict(row._mapping) for row in res.fetchall()]
+
+    async def _lock_sale(self, kind: str, row_id: int) -> Sale | RawSale | None:
+        if kind == "finished":
+            return await load_for_update(self.session, Sale, row_id)
+        if kind == "raw":
+            return await load_for_update(self.session, RawSale, row_id)
+        raise ValidationError("Type de créance invalide.")
 
     async def apply_payment_to_entry(self, kind: str, row_id: int, amount: float | Decimal) -> Decimal:
         dec_amount = Decimal(str(amount or 0))
         if dec_amount <= Decimal("0"):
             return Decimal("0.00")
 
-        model = Sale if kind == "finished" else RawSale
-        sale = await load_for_update(self.session, model, row_id)
+        sale = await self._lock_sale(kind, row_id)
         if sale is None:
             return Decimal("0.00")
         balance = _to_decimal(sale.balance_due)
@@ -133,7 +147,7 @@ class PaymentsService:
                     return {}
                 entries = [{"kind": kind, "id": row_id, "amount": payment_row["amount"]}]
 
-            amounts = {}
+            amounts: dict[tuple[str, int], Decimal] = {}
             for entry in entries:
                 kind = entry["kind"]
                 row_id = int(str(entry["id"]))
@@ -155,8 +169,7 @@ class PaymentsService:
         changes = []
         documents = set()
         for (kind, row_id), amount in sorted(allocations.items()):
-            model = Sale if kind == "finished" else RawSale
-            sale = await load_for_update(self.session, model, row_id)
+            sale = await self._lock_sale(kind, row_id)
             if sale is None or amount > _to_decimal(sale.amount_paid):
                 raise ConflictError("Répartition incompatible avec le montant payé sur la vente.")
             if payment_row.get("client_id") is not None and sale.client_id != payment_row["client_id"]:
@@ -202,7 +215,7 @@ class PaymentsService:
             if not id_str.isascii() or not id_str.isdecimal() or len(id_str) > 19:
                 raise ValidationError("Identifiant de créance invalide.")
             row_id = int(id_str)
-            if not 0 < row_id <= 9223372036854775807:
+            if not 0 < row_id <= 2_147_483_647:
                 raise ValidationError("Identifiant de créance invalide.")
             if sale_kind == "finished":
                 sale_id = row_id
@@ -256,22 +269,22 @@ class PaymentsService:
             )
             self.session.add(p_row)
             await self.session.flush()
-            return p_row.id
+            return cast(int, p_row.id)
 
         allocations: list[dict[str, Any]] = []
         applied = Decimal("0.00")
 
         if sale_kind is not None:
             if sale_kind == "finished":
-                stmt = select(Sale.client_id, Sale.balance_due).where(Sale.id == row_id).with_for_update()
+                stmt = select(col(Sale.client_id), col(Sale.balance_due)).where(Sale.id == row_id).with_for_update()
             else:
-                stmt = select(RawSale.client_id, RawSale.balance_due).where(RawSale.id == row_id).with_for_update()
+                stmt = select(col(RawSale.client_id), col(RawSale.balance_due)).where(RawSale.id == row_id).with_for_update()
             res_entry = await self.session.execute(stmt)
-            entry = res_entry.first()
-            if entry and int(entry.client_id or 0) != client_id:
+            target = res_entry.first()
+            if target and int(target.client_id or 0) != client_id:
                 raise ValidationError("Cette créance ne correspond pas au client choisi.")
-            if entry and hasattr(entry, "balance_due") and entry.balance_due is not None:
-                sale_bal = _to_decimal(entry.balance_due)
+            if target and hasattr(target, "balance_due") and target.balance_due is not None:
+                sale_bal = _to_decimal(target.balance_due)
                 if dec_amount > sale_bal:
                     raise ValidationError(
                         f"Le montant ({dec_amount:,.2f} DA) dépasse le reste dû sur cette créance ({sale_bal:,.2f} DA)."
@@ -310,15 +323,15 @@ class PaymentsService:
         )
         self.session.add(p_row)
         await self.session.flush()
-        return p_row.id
+        return cast(int, p_row.id)
 
     async def create_payment_from_form(self, schema: PaymentFormSchema, *, commit: bool = True) -> Tuple[int, str]:
         client_id = schema.client_id
-        sale_link = schema.sale_link
+        sale_link = schema.sale_link or ""
         amount = schema.amount
         payment_date = schema.payment_date
         payment_type = schema.payment_type
-        notes = schema.notes
+        notes = schema.notes or ""
 
         payment_id = await self.create_payment_record(client_id, amount, payment_date, notes, sale_link, payment_type)
         if commit:
@@ -344,62 +357,24 @@ class PaymentsService:
         payment = await self.payment_repo.get_by_id(payment_id)
         if not payment:
             return None
+        return await self._edit_context(payment)
+
+    async def _edit_context(self, payment: dict[str, Any]) -> dict[str, Any]:
         current_link = ""
         if payment.get("sale_kind") == "finished" and payment.get("sale_id"):
             current_link = f"finished:{payment['sale_id']}"
         elif payment.get("sale_kind") == "raw" and payment.get("raw_sale_id"):
             current_link = f"raw:{payment['raw_sale_id']}"
 
-        open_sales = await self.get_open_credit_entries()
-        existing_keys = [f"{sale['item_kind']}:{sale['id']}" for sale in open_sales]
-        if current_link and current_link not in existing_keys:
-            if payment["sale_kind"] == "finished" and payment["sale_id"]:
-                stmt = (
-                    select(
-                        literal("finished").label("item_kind"),
-                        Sale.id,
-                        Sale.client_id,
-                        Client.name.label("client_name"),
-                        FinishedProduct.name.label("item_name"),
-                        (Sale.balance_due + payment["amount"]).label("balance_due"),
-                        Sale.sale_date,
-                        Sale.total,
-                    )
-                    .select_from(Sale)
-                    .join(Client, Client.id == Sale.client_id)
-                    .join(FinishedProduct, FinishedProduct.id == Sale.finished_product_id)
-                    .where(Sale.id == payment["sale_id"])
-                )
-                res_sale = await self.session.execute(stmt)
-                sale = res_sale.first()
-                if sale:
-                    open_sales.append(dict(sale._mapping))
-            elif payment["sale_kind"] == "raw" and payment["raw_sale_id"]:
-                stmt = (
-                    select(
-                        literal("raw").label("item_kind"),
-                        RawSale.id,
-                        RawSale.client_id,
-                        Client.name.label("client_name"),
-                        func.coalesce(func.nullif(RawSale.custom_item_name, ""), RawMaterial.name).label("item_name"),
-                        (RawSale.balance_due + payment["amount"]).label("balance_due"),
-                        RawSale.sale_date,
-                        RawSale.total,
-                    )
-                    .select_from(RawSale)
-                    .join(Client, Client.id == RawSale.client_id)
-                    .join(RawMaterial, RawMaterial.id == RawSale.raw_material_id)
-                    .where(RawSale.id == payment["raw_sale_id"])
-                )
-                res_sale = await self.session.execute(stmt)
-                sale = res_sale.first()
-                if sale:
-                    open_sales.append(dict(sale._mapping))
+        open_sales = await self.get_open_credit_entries(editing=payment)
+        for sale in open_sales:
+            if current_link == f"{sale['item_kind']}:{sale['id']}":
+                sale["balance_due"] += payment["amount"]
+                break
 
-        # Fetch clients
-        res_clients = await self.session.execute(select(*Client.__table__.columns).order_by(Client.name))
-        clients = [dict(c._mapping) for c in res_clients.fetchall()]
-
+        result = await self.session.execute(select(Client).order_by(Client.name))
+        clients = [client.model_dump() for client in result.scalars()]
+        await attach_client_balances(self.session, clients)
         return {"payment": payment, "current_link": current_link, "clients": clients, "open_sales": open_sales}
 
     async def edit_payment_from_form(self, payment_id: int, schema: PaymentFormSchema) -> int:
@@ -408,13 +383,13 @@ class PaymentsService:
             raise ValidationError("Versement introuvable.")
 
         # For before meta / event log
-        before_dict = await self.payment_repo.get_by_id(payment_id)
+        before_dict = await self.payment_repo.get_by_id(payment_id) or payment.model_dump()
 
         client_id = schema.client_id
-        sale_link = schema.sale_link
+        sale_link = schema.sale_link or ""
         amount = schema.amount
         payment_date = schema.payment_date
-        notes = schema.notes
+        notes = schema.notes or ""
         payment_type = schema.payment_type
 
         was_initial = bool(getattr(payment, "is_initial_payment", False))
@@ -455,7 +430,7 @@ class PaymentsService:
         if not payment:
             return False
 
-        before_dict = await self.payment_repo.get_by_id(payment_id)
+        before_dict = await self.payment_repo.get_by_id(payment_id) or payment.model_dump()
 
         # Reverse allocations
         await self.reverse_payment_allocations(before_dict)
@@ -570,83 +545,7 @@ async def _get_edit_payment_context_impl(payment_id: int, db: AsyncSession):
     payment_obj = payment_res.scalar_one_or_none()
     if not payment_obj:
         return None
-    payment = payment_obj.model_dump()
-
-    current_link = ""
-    if payment.get("sale_kind") == "finished" and payment.get("sale_id"):
-        current_link = f"finished:{payment['sale_id']}"
-    elif payment.get("sale_kind") == "raw" and payment.get("raw_sale_id"):
-        current_link = f"raw:{payment['raw_sale_id']}"
-
-    open_sales = list(await PaymentsService(db).get_open_credit_entries())
-    existing_keys = [f"{sale['item_kind']}:{sale['id']}" for sale in open_sales]
-
-    if current_link and current_link not in existing_keys:
-        if payment.get("sale_kind") == "finished" and payment.get("sale_id"):
-            stmt = (
-                select(
-                    Sale.id,
-                    Sale.client_id,
-                    Client.name.label("client_name"),
-                    FinishedProduct.name.label("item_name"),
-                    (Sale.balance_due + payment["amount"]).label("balance_due"),
-                    Sale.sale_date,
-                    Sale.total,
-                )
-                .join(Client, Client.id == Sale.client_id)
-                .join(FinishedProduct, FinishedProduct.id == Sale.finished_product_id)
-                .where(Sale.id == payment["sale_id"])
-            )
-            res = await db.execute(stmt)
-            sale = res.first()
-            if sale:
-                open_sales.append(
-                    dict(
-                        item_kind="finished",
-                        id=sale.id,
-                        client_id=sale.client_id,
-                        client_name=sale.client_name,
-                        item_name=sale.item_name,
-                        balance_due=sale.balance_due,
-                        sale_date=sale.sale_date,
-                        total=sale.total,
-                    )
-                )
-        elif payment.get("sale_kind") == "raw" and payment.get("raw_sale_id"):
-            stmt = (
-                select(
-                    RawSale.id,
-                    RawSale.client_id,
-                    Client.name.label("client_name"),
-                    func.coalesce(func.nullif(RawSale.custom_item_name, ""), RawMaterial.name).label("item_name"),
-                    (RawSale.balance_due + payment["amount"]).label("balance_due"),
-                    RawSale.sale_date,
-                    RawSale.total,
-                )
-                .join(Client, Client.id == RawSale.client_id)
-                .join(RawMaterial, RawMaterial.id == RawSale.raw_material_id)
-                .where(RawSale.id == payment["raw_sale_id"])
-            )
-            res = await db.execute(stmt)
-            sale = res.first()
-            if sale:
-                open_sales.append(
-                    dict(
-                        item_kind="raw",
-                        id=sale.id,
-                        client_id=sale.client_id,
-                        client_name=sale.client_name,
-                        item_name=sale.item_name,
-                        balance_due=sale.balance_due,
-                        sale_date=sale.sale_date,
-                        total=sale.total,
-                    )
-                )
-
-    clients_res = await db.execute(select(Client).order_by(Client.name))
-    clients = [c.model_dump() for c in clients_res.scalars().all()]
-    await attach_client_balances(db, clients)
-    return {"payment": payment, "current_link": current_link, "clients": clients, "open_sales": open_sales}
+    return await PaymentsService(db)._edit_context(payment_obj.model_dump())
 
 
 async def edit_payment_from_form(payment_id: int, form, db: AsyncSession | None = None):
@@ -672,7 +571,7 @@ async def _edit_payment_from_form_impl(payment_id: int, form, db: AsyncSession):
 
     service = PaymentsService(db)
     await service.reverse_payment_allocations(payment_dict)
-    await db.execute(delete(Payment).where(Payment.id == payment_id))
+    await db.execute(delete(Payment).where(col(Payment.id) == payment_id))
     await db.flush()
 
     new_payment_id = await service.create_payment_record(
@@ -713,7 +612,7 @@ async def _delete_payment_by_id_impl(payment_id: int, db: AsyncSession) -> bool:
     payment_dict = payment.model_dump()
 
     await PaymentsService(db).reverse_payment_allocations(payment_dict)
-    await db.execute(delete(Payment).where(Payment.id == payment_id))
+    await db.execute(delete(Payment).where(col(Payment.id) == payment_id))
 
     def publish_deletion() -> None:
         audit_delete_event("payment", payment_id, payment_dict)
@@ -831,18 +730,16 @@ async def create_payment_record(
 ) -> int:
     try:
         async with unit_of_work(db) as session:
-            schema = PaymentFormSchema(
-                client_id=client_id,
-                sale_link=sale_link or "",
-                amount=Decimal(str(amount)),
-                payment_date=str(payment_date) if payment_date else date.today().isoformat(),
-                payment_type=payment_type,
-                notes=notes,
-            )
-            res = await PaymentsService(session).create_payment_from_form(schema)
-            if isinstance(res, tuple):
-                return res[0]
-            return res
+            schema = PaymentFormSchema.model_validate({
+                "client_id": client_id,
+                "sale_link": sale_link or "",
+                "amount": amount,
+                "payment_date": payment_date or date.today(),
+                "payment_type": payment_type,
+                "notes": notes,
+            })
+            payment_id, _ = await PaymentsService(session).create_payment_from_form(schema)
+            return payment_id
     except ValidationError as ve:
         raise ValueError(str(ve.message)) from ve
 

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from app.api.deps import api_success, require_api_user
 from app.api.v1._common import add_cache_headers, json_response
-from app.core.audit import audit_event, list_audit_logs
+from app.core.audit import audit_event, audit_log_page
 from app.core.permissions import PERMISSION_AUDIT_READ, PERMISSION_USERS_MANAGE
 from app.modules.users.repository import get_user_by_id, unlock_user_account
 
@@ -35,12 +35,12 @@ class UnlockUserResponse(BaseModel):
 async def api_audit_logs(request: Request):
     require_api_user(request, PERMISSION_AUDIT_READ)
     page, page_size = api_pagination(request.query_params)
-    rows = await list_audit_logs(dict(request.query_params), limit=page_size)
+    rows, total = await audit_log_page(request.query_params, page=page, page_size=page_size)
     meta = {
         "page": page,
         "page_size": page_size,
         "returned": len(rows),
-        "total": len(rows),
+        "total": total,
     }
     res_data = api_success(rows, meta)
     response = json_response(res_data)

@@ -86,7 +86,7 @@ def configure_logging() -> logging.Logger:
 
     # Check if structured JSON logging is enabled via environment variable or production env
     if os.environ.get("FAB_LOG_JSON", "0").strip() == "1" or settings.env == "production":
-        formatter = JSONFormatter()
+        formatter: logging.Formatter = JSONFormatter()
     else:
         formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s - %(message)s")
 

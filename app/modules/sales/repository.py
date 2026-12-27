@@ -6,9 +6,11 @@ import json
 import logging
 from typing import Any, Dict, List, Set, Tuple
 
+from sqlalchemy import inspect as sa_inspect, select
+from sqlmodel import col
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from sqlmodel import case, func, literal, or_, select, union_all
+from sqlmodel import case, func, literal, or_, union_all
 
 from app.core.base_repository import AsyncRepository
 from app.core.models import Client, FinishedProduct, Payment, RawMaterial, RawSale, Sale, SaleDocument
@@ -47,7 +49,11 @@ def _payment_references_sale(payment_row: Dict[str, Any], sale_refs: Set[Tuple[s
         allocations = json.loads(meta_raw)
     except Exception:
         return False
-    for allocation in allocations or []:
+    if not isinstance(allocations, list):
+        return False
+    for allocation in allocations:
+        if not isinstance(allocation, dict):
+            continue
         try:
             ref = (str(allocation.get("kind") or ""), int(allocation.get("id") or 0))
         except (TypeError, ValueError) as exc:
@@ -67,42 +73,44 @@ class SaleRepository(AsyncRepository[Sale]):
     async def get_by_id(self, sale_id: int) -> Sale | None:
         stmt = (
             select(Sale)
-            .where(Sale.id == sale_id)
-            .options(selectinload(Sale.client), selectinload(Sale.finished_product))
+            .where(col(Sale.id) == sale_id)
+            .options(selectinload(sa_inspect(Sale).relationships["client"].class_attribute), selectinload(sa_inspect(Sale).relationships["finished_product"].class_attribute))
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
     async def get_sale_detail(self, kind: str, row_id: int) -> Dict[str, Any] | None:
+        if kind not in {"finished", "raw"}:
+            return None
         if kind == "finished":
             stmt = (
                 select(
-                    *Sale.__table__.columns,
+                    *sa_inspect(Sale).columns,
                     func.coalesce(Client.name, "Comptoir").label("client_name"),
-                    FinishedProduct.name.label("item_name"),
+                    col(FinishedProduct.name).label("item_name"),
                     literal("").label("custom_item_name"),
                     literal("finished").label("row_kind"),
                     func.concat("finished:", Sale.finished_product_id).label("item_key"),
                 )
                 .select_from(Sale)
-                .join(Client, Client.id == Sale.client_id, isouter=True)
-                .join(FinishedProduct, FinishedProduct.id == Sale.finished_product_id)
-                .where(Sale.id == row_id)
+                .join(Client, col(Client.id) == Sale.client_id, isouter=True)
+                .join(FinishedProduct, col(FinishedProduct.id) == Sale.finished_product_id)
+                .where(col(Sale.id) == row_id)
             )
         else:
             stmt = (
                 select(
-                    *RawSale.__table__.columns,
+                    *sa_inspect(RawSale).columns,
                     func.coalesce(Client.name, "Comptoir").label("client_name"),
                     func.coalesce(func.nullif(RawSale.custom_item_name, ""), RawMaterial.name).label("item_name"),
-                    RawSale.custom_item_name,
+                    col(RawSale.custom_item_name),
                     literal("raw").label("row_kind"),
                     func.concat("raw:", RawSale.raw_material_id).label("item_key"),
                 )
                 .select_from(RawSale)
-                .join(Client, Client.id == RawSale.client_id, isouter=True)
-                .join(RawMaterial, RawMaterial.id == RawSale.raw_material_id)
-                .where(RawSale.id == row_id)
+                .join(Client, col(Client.id) == RawSale.client_id, isouter=True)
+                .join(RawMaterial, col(RawMaterial.id) == RawSale.raw_material_id)
+                .where(col(RawSale.id) == row_id)
             )
         result = await self.session.execute(stmt)
         row = result.first()
@@ -124,52 +132,52 @@ class SaleRepository(AsyncRepository[Sale]):
 
         stmt_finished = (
             select(
-                Sale.id,
-                Sale.sale_date,
+                col(Sale.id),
+                col(Sale.sale_date),
                 func.coalesce(Client.name, "Comptoir").label("client_name"),
-                FinishedProduct.name.label("item_name"),
-                Sale.document_id,
-                Sale.quantity,
-                Sale.unit,
-                Sale.unit_price,
-                Sale.total,
-                Sale.amount_paid,
-                Sale.balance_due,
-                Sale.profit_amount,
-                Sale.sale_type,
-                Sale.notes,
-                Sale.created_at,
+                col(FinishedProduct.name).label("item_name"),
+                col(Sale.document_id),
+                col(Sale.quantity),
+                col(Sale.unit),
+                col(Sale.unit_price),
+                col(Sale.total),
+                col(Sale.amount_paid),
+                col(Sale.balance_due),
+                col(Sale.profit_amount),
+                col(Sale.sale_type),
+                col(Sale.notes),
+                col(Sale.created_at),
                 literal("Produit fini").label("item_kind"),
                 literal("finished").label("row_kind"),
             )
             .select_from(Sale)
-            .join(Client, Client.id == Sale.client_id, isouter=True)
-            .join(FinishedProduct, FinishedProduct.id == Sale.finished_product_id)
+            .join(Client, col(Client.id) == Sale.client_id, isouter=True)
+            .join(FinishedProduct, col(FinishedProduct.id) == Sale.finished_product_id)
         )
 
         stmt_raw = (
             select(
-                RawSale.id,
-                RawSale.sale_date,
+                col(RawSale.id),
+                col(RawSale.sale_date),
                 func.coalesce(Client.name, "Comptoir").label("client_name"),
                 func.coalesce(func.nullif(RawSale.custom_item_name, ""), RawMaterial.name).label("item_name"),
-                RawSale.document_id,
-                RawSale.quantity,
-                RawSale.unit,
-                RawSale.unit_price,
-                RawSale.total,
-                RawSale.amount_paid,
-                RawSale.balance_due,
-                RawSale.profit_amount,
-                RawSale.sale_type,
-                RawSale.notes,
-                RawSale.created_at,
+                col(RawSale.document_id),
+                col(RawSale.quantity),
+                col(RawSale.unit),
+                col(RawSale.unit_price),
+                col(RawSale.total),
+                col(RawSale.amount_paid),
+                col(RawSale.balance_due),
+                col(RawSale.profit_amount),
+                col(RawSale.sale_type),
+                col(RawSale.notes),
+                col(RawSale.created_at),
                 literal("Matiere premiere").label("item_kind"),
                 literal("raw").label("row_kind"),
             )
             .select_from(RawSale)
-            .join(Client, Client.id == RawSale.client_id, isouter=True)
-            .join(RawMaterial, RawMaterial.id == RawSale.raw_material_id)
+            .join(Client, col(Client.id) == RawSale.client_id, isouter=True)
+            .join(RawMaterial, col(RawMaterial.id) == RawSale.raw_material_id)
         )
 
         union_stmt = union_all(stmt_finished, stmt_raw).subquery("x")
@@ -229,26 +237,26 @@ class SaleRepository(AsyncRepository[Sale]):
         # Fetch finished products
         res_prod = await self.session.execute(
             select(
-                FinishedProduct.id,
-                FinishedProduct.name,
-                FinishedProduct.default_unit,
-                FinishedProduct.stock_qty,
-                FinishedProduct.sale_price,
-                FinishedProduct.avg_cost,
-            ).order_by(FinishedProduct.name)
+                col(FinishedProduct.id),
+                col(FinishedProduct.name),
+                col(FinishedProduct.default_unit),
+                col(FinishedProduct.stock_qty),
+                col(FinishedProduct.sale_price),
+                col(FinishedProduct.avg_cost),
+            ).order_by(col(FinishedProduct.name))
         )
         products = res_prod.fetchall()
 
         # Fetch raw materials
         res_raw = await self.session.execute(
             select(
-                RawMaterial.id,
-                RawMaterial.name,
-                RawMaterial.unit,
-                RawMaterial.stock_qty,
-                RawMaterial.sale_price,
-                RawMaterial.avg_cost,
-            ).order_by(case((func.upper(func.trim(RawMaterial.name)) == "AUTRE", 1), else_=0), RawMaterial.name)
+                col(RawMaterial.id),
+                col(RawMaterial.name),
+                col(RawMaterial.unit),
+                col(RawMaterial.stock_qty),
+                col(RawMaterial.sale_price),
+                col(RawMaterial.avg_cost),
+            ).order_by(case((func.upper(func.trim(RawMaterial.name)) == "AUTRE", 1), else_=0), col(RawMaterial.name))
         )
         raw_materials = res_raw.fetchall()
 
@@ -285,10 +293,10 @@ class SaleRepository(AsyncRepository[Sale]):
 
     async def line_has_linked_payments(self, kind: str, row_id: int, client_id: int) -> bool:
         stmt = (
-            select(Payment.id, Payment.sale_id, Payment.raw_sale_id, Payment.allocation_meta)
-            .where(Payment.client_id == client_id)
-            .where(Payment.payment_type == "versement")
-            .where(Payment.is_initial_payment.is_(False))
+            select(col(Payment.id), col(Payment.sale_id), col(Payment.raw_sale_id), col(Payment.allocation_meta))
+            .where(col(Payment.client_id) == client_id)
+            .where(col(Payment.payment_type) == "versement")
+            .where(col(Payment.is_initial_payment).is_(False))
         )
         result = await self.session.execute(stmt)
         payments = [dict(row._mapping) for row in result.fetchall()]
@@ -308,8 +316,8 @@ class RawSaleRepository(AsyncRepository[RawSale]):
     async def get_by_id(self, sale_id: int) -> RawSale | None:
         stmt = (
             select(RawSale)
-            .where(RawSale.id == sale_id)
-            .options(selectinload(RawSale.client), selectinload(RawSale.raw_material))
+            .where(col(RawSale.id) == sale_id)
+            .options(selectinload(sa_inspect(RawSale).relationships["client"].class_attribute), selectinload(sa_inspect(RawSale).relationships["raw_material"].class_attribute))
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
@@ -322,53 +330,53 @@ class SaleDocumentRepository(AsyncRepository[SaleDocument]):
         super().__init__(session, SaleDocument)
 
     async def get_by_id(self, doc_id: int) -> SaleDocument | None:
-        stmt = select(SaleDocument).where(SaleDocument.id == doc_id).options(selectinload(SaleDocument.client))
+        stmt = select(SaleDocument).where(col(SaleDocument.id) == doc_id).options(selectinload(sa_inspect(SaleDocument).relationships["client"].class_attribute))
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
     async def list_lines(self, doc_id: int) -> List[Dict[str, Any]]:
         stmt_finished = (
             select(
-                Sale.id.label("row_id"),
-                Sale.document_id,
-                Sale.sale_date,
-                Sale.quantity,
-                Sale.unit,
-                Sale.unit_price,
-                Sale.total,
-                Sale.amount_paid,
-                Sale.balance_due,
-                FinishedProduct.name.label("item_name"),
+                col(Sale.id).label("row_id"),
+                col(Sale.document_id),
+                col(Sale.sale_date),
+                col(Sale.quantity),
+                col(Sale.unit),
+                col(Sale.unit_price),
+                col(Sale.total),
+                col(Sale.amount_paid),
+                col(Sale.balance_due),
+                col(FinishedProduct.name).label("item_name"),
                 literal("finished").label("row_kind"),
                 func.concat("finished:", Sale.finished_product_id).label("item_key"),
                 literal("Produit fini").label("item_kind"),
                 literal("").label("custom_item_name"),
             )
             .select_from(Sale)
-            .join(FinishedProduct, FinishedProduct.id == Sale.finished_product_id)
-            .where(Sale.document_id == doc_id)
+            .join(FinishedProduct, col(FinishedProduct.id) == Sale.finished_product_id)
+            .where(col(Sale.document_id) == doc_id)
         )
 
         stmt_raw = (
             select(
-                RawSale.id.label("row_id"),
-                RawSale.document_id,
-                RawSale.sale_date,
-                RawSale.quantity,
-                RawSale.unit,
-                RawSale.unit_price,
-                RawSale.total,
-                RawSale.amount_paid,
-                RawSale.balance_due,
-                RawMaterial.name.label("item_name"),
+                col(RawSale.id).label("row_id"),
+                col(RawSale.document_id),
+                col(RawSale.sale_date),
+                col(RawSale.quantity),
+                col(RawSale.unit),
+                col(RawSale.unit_price),
+                col(RawSale.total),
+                col(RawSale.amount_paid),
+                col(RawSale.balance_due),
+                col(RawMaterial.name).label("item_name"),
                 literal("raw").label("row_kind"),
                 func.concat("raw:", RawSale.raw_material_id).label("item_key"),
                 literal("Matiere premiere").label("item_kind"),
-                RawSale.custom_item_name,
+                col(RawSale.custom_item_name),
             )
             .select_from(RawSale)
-            .join(RawMaterial, RawMaterial.id == RawSale.raw_material_id)
-            .where(RawSale.document_id == doc_id)
+            .join(RawMaterial, col(RawMaterial.id) == RawSale.raw_material_id)
+            .where(col(RawSale.document_id) == doc_id)
         )
 
         union_stmt = union_all(stmt_finished, stmt_raw).subquery("x")
@@ -379,10 +387,10 @@ class SaleDocumentRepository(AsyncRepository[SaleDocument]):
 
     async def document_has_linked_payments(self, doc_id: int, client_id: int, refs: Set[Tuple[str, int]]) -> bool:
         stmt = (
-            select(Payment.id, Payment.sale_id, Payment.raw_sale_id, Payment.allocation_meta)
-            .where(Payment.client_id == client_id)
-            .where(Payment.payment_type == "versement")
-            .where(Payment.is_initial_payment.is_(False))
+            select(col(Payment.id), col(Payment.sale_id), col(Payment.raw_sale_id), col(Payment.allocation_meta))
+            .where(col(Payment.client_id) == client_id)
+            .where(col(Payment.payment_type) == "versement")
+            .where(col(Payment.is_initial_payment).is_(False))
         )
         result = await self.session.execute(stmt)
         if inspect.isawaitable(result):

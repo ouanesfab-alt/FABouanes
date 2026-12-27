@@ -13,7 +13,6 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Any, AsyncGenerator, Callable, TypeVar
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.async_db import get_async_sessionmaker
@@ -95,8 +94,7 @@ Model = TypeVar("Model")
 async def load_for_update(session: AsyncSession, model: type[Model], row_id: int) -> Model | None:
     """Flush pending changes before replacing cached values with the locked database row."""
     await session.flush()
-    statement = select(model).where(model.id == row_id).with_for_update().execution_options(populate_existing=True)
-    return (await session.execute(statement)).scalar_one_or_none()
+    return await session.get(model, row_id, with_for_update=True, populate_existing=True)
 
 
 async def rollback_request(session: AsyncSession) -> None:
@@ -130,7 +128,6 @@ async def unit_of_work(
     session_candidate = session_maker() if callable(session_maker) else session_maker
 
     local_hooks: list[Callable[..., Any]] = []
-    token = _post_commit_hooks.set(local_hooks)
 
     async def _run_maybe_async(fn: Any) -> Any:
         if fn and callable(fn):
@@ -141,12 +138,13 @@ async def unit_of_work(
 
     if hasattr(session_candidate, "__aenter__"):
         async with session_candidate as session:
+            token = _post_commit_hooks.set(local_hooks)
             try:
                 yield session
                 if auto_commit:
                     await _run_maybe_async(getattr(session, "commit", None))
                     await execute_post_commit_hooks(local_hooks)
-            except Exception:
+            except BaseException:
                 local_hooks.clear()
                 try:
                     await _run_maybe_async(getattr(session, "rollback", None))
@@ -158,12 +156,13 @@ async def unit_of_work(
         return
 
     session = session_candidate
+    token = _post_commit_hooks.set(local_hooks)
     try:
         yield session
         if auto_commit:
             await _run_maybe_async(getattr(session, "commit", None))
             await execute_post_commit_hooks(local_hooks)
-    except Exception:
+    except BaseException:
         local_hooks.clear()
         try:
             await _run_maybe_async(getattr(session, "rollback", None))

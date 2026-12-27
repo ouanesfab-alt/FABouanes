@@ -72,7 +72,7 @@ class CatalogService:
     async def get_product(self, product_id: int) -> FinishedProduct | None:
         return await self.finished_repo.get_by_id(product_id)
 
-    async def catalog_context(self, args: dict = None, path: str = "/catalog") -> dict:
+    async def catalog_context(self, args: dict | None = None, path: str = "/catalog") -> dict:
         search = str((args or {}).get("q", "") or "").strip()
         kind_filter = str((args or {}).get("kind", "all") or "all").strip().lower()
         if kind_filter not in {"all", "raw", "finished"}:
@@ -102,7 +102,7 @@ class CatalogService:
         }
 
     async def _build_catalog_context(self) -> dict:
-        cutoff_date = date.today() - timedelta(days=30)
+        cutoff_date = (date.today() - timedelta(days=30)).isoformat()
 
         raw_velocities = await self.raw_repo.get_30d_velocities(cutoff_date)
         finished_velocities = await self.finished_repo.get_30d_velocities(cutoff_date)
@@ -114,7 +114,7 @@ class CatalogService:
         all_products = []
 
         for rm in raw_materials:
-            item = {
+            item: dict[str, Any] = {
                 "id": rm.id,
                 "name": rm.name,
                 "unit": rm.unit,
@@ -127,7 +127,7 @@ class CatalogService:
                 "row_kind": "raw",
             }
             # Calculate days left
-            v = raw_velocities.get(rm.id, 0.0)
+            v = raw_velocities.get(rm.id or 0, 0.0)
             item["days_left"] = int(round(float(rm.stock_qty) / v)) if v > 0.001 else None
 
             # Proactive alerts (Decimal comparison for exact stock threshold checks)
@@ -157,7 +157,7 @@ class CatalogService:
                 "row_kind": "finished",
             }
             # Calculate days left
-            v = finished_velocities.get(fp.id, 0.0)
+            v = finished_velocities.get(fp.id or 0, 0.0)
             item["days_left"] = int(round(float(fp.stock_qty) / v)) if v > 0.001 else None
 
             # Proactive alerts
@@ -408,7 +408,8 @@ class CatalogService:
 
         # Look up existing recipe
         existing = await self.recipe_repo.find_by_product_and_name(finished_product_id, clean_name)
-        if existing:
+        recipe_id: int | None
+        if existing and existing.id is not None:
             recipe_id = existing.id
             existing.notes = notes
             existing.created_by_user_id = existing.created_by_user_id or user_id
@@ -470,7 +471,7 @@ def new_catalog_context(kind: str = "raw") -> dict:
     }
 
 
-def resolve_name_from_form(form: dict | Any, kind: str = None) -> str:
+def resolve_name_from_form(form: dict | Any, kind: str | None = None) -> str:
     name = str(form.get("name", "")).strip()
     if not kind:
         kind = str(form.get("kind", "raw")).strip()

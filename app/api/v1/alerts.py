@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
+from sqlmodel import col
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,7 +49,7 @@ class AlertAcknowledgeResponse(BaseModel):
 )
 async def api_get_alerts(request: Request, db: AsyncSession = Depends(get_async_session)):
     require_api_user(request, PERMISSION_CATALOG_READ)
-    stmt = select(StockAlert).where(StockAlert.acknowledged_at.is_(None)).order_by(StockAlert.triggered_at.desc())
+    stmt = select(StockAlert).where(col(StockAlert.acknowledged_at).is_(None)).order_by(col(StockAlert.triggered_at).desc())
     res = await db.execute(stmt)
     alerts = res.scalars().all()
     rows = [a.model_dump() for a in alerts]

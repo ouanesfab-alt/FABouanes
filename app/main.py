@@ -31,7 +31,8 @@ if sys.platform == "win32":
     try:
         from asyncio.proactor_events import _ProactorBasePipeTransport
 
-        _old_call_connection_lost = _ProactorBasePipeTransport._call_connection_lost
+        _connection_lost_hook = "_call_connection_lost"
+        _old_call_connection_lost = getattr(_ProactorBasePipeTransport, _connection_lost_hook)
 
         def _call_connection_lost_patched(self, exc):
             try:
@@ -39,7 +40,7 @@ if sys.platform == "win32":
             except (ConnectionResetError, AttributeError, OSError):
                 pass
 
-        _ProactorBasePipeTransport._call_connection_lost = _call_connection_lost_patched
+        setattr(_ProactorBasePipeTransport, _connection_lost_hook, _call_connection_lost_patched)
     except Exception as exc:
         logging.getLogger("fabouanes").debug("Proactor patch skipped: %s", exc)
 

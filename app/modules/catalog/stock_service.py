@@ -5,7 +5,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import Numeric, case, cast, delete, func, select, text, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -28,6 +28,7 @@ from app.core.models import (
 from app.infra.perf_cache import invalidate_cache_domains, invalidate_client_cache
 from app.core.request_state import get_state_value
 import app.modules.catalog.repository as catalog_repo
+from app.modules.sales.repository import SaleRepository
 
 logger = logging.getLogger("fabouanes")
 
@@ -53,7 +54,7 @@ def qty_to_kg(quantity: Decimal | float | int | str, unit: str | None) -> Decima
         qty_val *= _extract_weight_from_unit(unit)
     elif unit_name in {"qt", "quintal"}:
         qty_val *= Decimal("100")
-    elif unit_name in {"tonne", "tonnes", "t"}:
+    elif unit_name in {"tonne", "tonnes", "ton", "t"}:
         qty_val *= Decimal("1000")
     stock_quantity = round(qty_val, 4)
     if qty_val and not stock_quantity:
@@ -71,7 +72,7 @@ def unit_price_to_kg(unit_price: Decimal | float | int | str, unit: str | None) 
         return price_val / w if w > Decimal("0") else price_val
     if unit_name in {"qt", "quintal"}:
         return price_val / Decimal("100")
-    if unit_name in {"tonne", "tonnes", "t"}:
+    if unit_name in {"tonne", "tonnes", "ton", "t"}:
         return price_val / Decimal("1000")
     return price_val
 
@@ -99,7 +100,7 @@ def reversed_purchase_cost(row: Purchase, item: RawMaterial | FinishedProduct, r
     if row.stock_qty_before == remaining and row.avg_cost_after == cost and row.avg_cost_before is not None:
         return row.avg_cost_before
     value = Decimal(str(item.stock_qty)) * cost - Decimal(str(row.total))
-    return round(value / remaining, 4) if remaining > 0 and value > 0 else cost
+    return round(value / remaining, 4) if remaining > 0 and value >= 0 else cost
 
 
 def unit_choices() -> list[str]:
@@ -173,30 +174,19 @@ async def recalc_raw_material_avg_cost(material_id: int, db: AsyncSession | None
 
 async def _recalc_raw_material_avg_cost_impl(material_id: int, db: AsyncSession) -> None:
     material = (
-        await db.execute(select(RawMaterial).where(RawMaterial.id == material_id).with_for_update())
+        await db.execute(select(RawMaterial).where(col(RawMaterial.id) == material_id).with_for_update())
     ).scalar_one_or_none()
     if not material:
         return
     stock_qty = Decimal(str(material.stock_qty or 0))
 
-    unit_lower = func.lower(func.trim(Purchase.unit))
-    sac_weight = func.coalesce(
-        func.nullif(cast(func.substring(unit_lower, r"([0-9]+(?:\.[0-9]+)?)"), Numeric), 0),
-        Decimal("50"),
-    )
-    factor = case(
-        (unit_lower.like("sac%"), sac_weight),
-        (unit_lower.in_(["qt", "quintal"]), Decimal("100")),
-        (unit_lower.in_(["tonne", "tonnes", "t"]), Decimal("1000")),
-        else_=Decimal("1"),
-    )
-    qty_in_kg = Purchase.quantity * factor
+    qty_in_kg = catalog_repo._qty_in_kg_expr(Purchase.unit, Purchase.quantity)
 
     res = await db.execute(
         select(
             func.coalesce(func.sum(qty_in_kg), 0).label("total_qty_kg"),
             func.coalesce(func.sum(Purchase.total), 0).label("total_value"),
-        ).where(Purchase.raw_material_id == material_id)
+        ).where(col(Purchase.raw_material_id) == material_id)
     )
     row = res.first()
     purchased_qty_kg = Decimal(str(row.total_qty_kg or 0)) if row else Decimal("0.0")
@@ -209,7 +199,7 @@ async def _recalc_raw_material_avg_cost_impl(material_id: int, db: AsyncSession)
 
     await db.execute(
         update(RawMaterial)
-        .where(RawMaterial.id == material_id)
+        .where(col(RawMaterial.id) == material_id)
         .values(avg_cost=new_avg)
     )
 
@@ -221,7 +211,7 @@ async def recalc_finished_product_avg_cost(product_id: int, db: AsyncSession | N
 
 async def _recalc_finished_product_avg_cost_impl(product_id: int, db: AsyncSession) -> None:
     product = (
-        await db.execute(select(FinishedProduct).where(FinishedProduct.id == product_id).with_for_update())
+        await db.execute(select(FinishedProduct).where(col(FinishedProduct.id) == product_id).with_for_update())
     ).scalar_one_or_none()
     if not product:
         return
@@ -231,7 +221,7 @@ async def _recalc_finished_product_avg_cost_impl(product_id: int, db: AsyncSessi
         select(
             func.coalesce(func.sum(ProductionBatch.output_quantity), 0).label("total_qty"),
             func.coalesce(func.sum(ProductionBatch.production_cost), 0).label("total_cost"),
-        ).where(ProductionBatch.finished_product_id == product_id)
+        ).where(col(ProductionBatch.finished_product_id) == product_id)
     )
     row = res.first()
     produced_qty = Decimal(str(row.total_qty or 0)) if row else Decimal("0.0")
@@ -244,7 +234,7 @@ async def _recalc_finished_product_avg_cost_impl(product_id: int, db: AsyncSessi
 
     await db.execute(
         update(FinishedProduct)
-        .where(FinishedProduct.id == product_id)
+        .where(col(FinishedProduct.id) == product_id)
         .values(avg_cost=new_avg)
     )
 
@@ -260,15 +250,15 @@ async def _recalc_purchase_document_totals_impl(document_id: int, db: AsyncSessi
     totals_res = await db.execute(
         select(
             func.count().label("line_count"), func.coalesce(func.sum(Purchase.total), 0).label("total_amount")
-        ).where(Purchase.document_id == document_id)
+        ).where(col(Purchase.document_id) == document_id)
     )
     totals = totals_res.first()
 
     if not totals or int(totals.line_count or 0) <= 0:
-        await db.execute(delete(PurchaseDocument).where(PurchaseDocument.id == document_id))
+        await db.execute(delete(PurchaseDocument).where(col(PurchaseDocument.id) == document_id))
         return
     await db.execute(
-        update(PurchaseDocument).where(PurchaseDocument.id == document_id).values(total=Decimal(str(totals.total_amount or 0)))
+        update(PurchaseDocument).where(col(PurchaseDocument.id) == document_id).values(total=Decimal(str(totals.total_amount or 0)))
     )
 
 
@@ -286,7 +276,7 @@ async def _recalc_sale_document_totals_impl(document_id: int, db: AsyncSession) 
             func.coalesce(func.sum(Sale.total), 0).label("total_amount"),
             func.coalesce(func.sum(Sale.amount_paid), 0).label("paid_amount"),
             func.coalesce(func.sum(Sale.balance_due), 0).label("due_amount"),
-        ).where(Sale.document_id == document_id)
+        ).where(col(Sale.document_id) == document_id)
     )
     finished = finished_res.first()
 
@@ -296,13 +286,13 @@ async def _recalc_sale_document_totals_impl(document_id: int, db: AsyncSession) 
             func.coalesce(func.sum(RawSale.total), 0).label("total_amount"),
             func.coalesce(func.sum(RawSale.amount_paid), 0).label("paid_amount"),
             func.coalesce(func.sum(RawSale.balance_due), 0).label("due_amount"),
-        ).where(RawSale.document_id == document_id)
+        ).where(col(RawSale.document_id) == document_id)
     )
     raw = raw_res.first()
 
     line_count = int((finished.line_count if finished else 0) or 0) + int((raw.line_count if raw else 0) or 0)
     if line_count <= 0:
-        await db.execute(delete(SaleDocument).where(SaleDocument.id == document_id))
+        await db.execute(delete(SaleDocument).where(col(SaleDocument.id) == document_id))
         return
 
     total = Decimal(str((finished.total_amount if finished else 0) or 0)) + Decimal(str((raw.total_amount if raw else 0) or 0))
@@ -311,28 +301,14 @@ async def _recalc_sale_document_totals_impl(document_id: int, db: AsyncSession) 
 
     await db.execute(
         update(SaleDocument)
-        .where(SaleDocument.id == document_id)
+        .where(col(SaleDocument.id) == document_id)
         .values(total=total, amount_paid=paid, balance_due=due)
     )
 
 
 def _unit_kg_factor_expr(unit_col):
     """Expression SQL de conversion d'unité vers kg (Decimal, incluant tonne/t)."""
-    unit_lower = func.lower(func.trim(unit_col))
-    return case(
-        (
-            unit_lower.like("sac%"),
-            case(
-                (unit_lower.like("%50%"), Decimal("50")),
-                (unit_lower.like("%40%"), Decimal("40")),
-                (unit_lower.like("%25%"), Decimal("25")),
-                else_=Decimal("50"),
-            ),
-        ),
-        (unit_lower.in_(["qt", "quintal"]), Decimal("100")),
-        (unit_lower.in_(["t", "tonne", "tonnes", "ton"]), Decimal("1000")),
-        else_=Decimal("1"),
-    )
+    return catalog_repo._qty_in_kg_expr(unit_col, Decimal("1"))
 
 
 async def refresh_sale_profits_for_item(
@@ -362,7 +338,7 @@ async def _refresh_sale_profits_for_item_impl(
 
         await db.execute(
             update(RawSale)
-            .where(RawSale.raw_material_id == item_id)
+            .where(col(RawSale.raw_material_id) == item_id)
             .values(cost_price_snapshot=avg_cost_dec, profit_amount=profit)
         )
         return
@@ -374,7 +350,7 @@ async def _refresh_sale_profits_for_item_impl(
 
     await db.execute(
         update(Sale)
-        .where(Sale.finished_product_id == item_id)
+        .where(col(Sale.finished_product_id) == item_id)
         .values(cost_price_snapshot=avg_cost_dec, profit_amount=profit)
     )
 
@@ -630,8 +606,6 @@ async def _create_sale_record_impl(
         total if requested_sale_type == "cash" else max(Decimal("0.0"), min(paid_input_dec, total)), 2
     )
     balance_due = round(max(Decimal("0.0"), total - amount_paid), 2)
-    if qty_dec <= Decimal("0"):
-        raise ValidationError("La quantité doit être supérieure à zéro.", field="quantity")
     if sale_date:
         sale_date_obj = sale_date if isinstance(sale_date, date) else date.fromisoformat(str(sale_date).strip())
     else:
@@ -642,7 +616,7 @@ async def _create_sale_record_impl(
     if item_kind == "finished":
         qty_kg = qty_to_kg(qty_dec, unit)
         unit_price_kg = unit_price_to_kg(unit_price_dec, unit)
-        item = await load_for_update(db, FinishedProduct, item_id)
+        item: FinishedProduct | RawMaterial | None = await load_for_update(db, FinishedProduct, item_id)
         if not item:
             raise NotFoundError("Produit fini", item_id)
 
@@ -759,7 +733,8 @@ async def _create_sale_record_impl(
     item.stock_qty = Decimal(str(stock_after))
     await db.flush()
     await record_stock_movement(
-        "raw", item_id, "out", qty_kg, "kg", stock_before, stock_after, "create_sale", "raw_sale", row_id, db=db
+        "raw", item_id, "out", qty_kg, OTHER_OPERATION_UNIT if unit == OTHER_OPERATION_UNIT else "kg",
+        stock_before, stock_after, "create_sale", "raw_sale", row_id, db=db
     )
 
     if requested_sale_type == "credit" and amount_paid > 0 and client_id:
@@ -795,11 +770,11 @@ async def reverse_purchase(purchase_id: int, db: AsyncSession | None = None) -> 
 async def load_reversible_purchase(db: AsyncSession, purchase_id: int) -> Purchase | None:
     row = await load_for_update(db, Purchase, purchase_id)
     if row is not None:
-        linked_payment = SupplierPayment.purchase_id == purchase_id
+        linked_payment = col(SupplierPayment.purchase_id) == purchase_id
         if row.document_id is not None:
             await load_for_update(db, PurchaseDocument, row.document_id)
-            linked_payment = linked_payment | (SupplierPayment.purchase_document_id == row.document_id)
-        payment = await db.scalar(select(SupplierPayment.id).where(linked_payment).limit(1))
+            linked_payment = linked_payment | (col(SupplierPayment.purchase_document_id) == row.document_id)
+        payment = await db.scalar(select(col(SupplierPayment.id)).where(linked_payment).limit(1))
         if payment is not None:
             raise ConflictError("Un paiement fournisseur est lié à cet achat. Annulation impossible.")
     return row
@@ -856,26 +831,30 @@ async def reverse_sale(kind: str, row_id: int, db: AsyncSession | None = None) -
         return await _reverse_sale_impl(kind, row_id, session)
 
 
+async def _remove_initial_payment(db: AsyncSession, kind: str, row_id: int, client_id: int | None) -> None:
+    if client_id is not None and await SaleRepository(db).line_has_linked_payments(kind, row_id, client_id):
+        raise ConflictError("Cette vente est liée à des versements. Annulation impossible.")
+    reference = col(Payment.sale_id) if kind == "finished" else col(Payment.raw_sale_id)
+    await db.execute(delete(Payment).where(reference == row_id, col(Payment.is_initial_payment).is_(True)))
+
+
 async def _reverse_sale_impl(kind: str, row_id: int, db: AsyncSession) -> bool:
     if kind == "finished":
-        row = await load_for_update(db, Sale, row_id)
-        if not row:
+        sale = await load_for_update(db, Sale, row_id)
+        if not sale:
             return False
-        product = await load_for_update(db, FinishedProduct, row.finished_product_id)
+        await _remove_initial_payment(db, "finished", row_id, sale.client_id)
+        product = await load_for_update(db, FinishedProduct, sale.finished_product_id)
         stock_before = Decimal(str(product.stock_qty if product else 0))
-        restore_qty = qty_to_kg(Decimal(str(row.quantity or 0)), row.unit)
+        restore_qty = qty_to_kg(Decimal(str(sale.quantity or 0)), sale.unit)
         stock_after = stock_before + restore_qty
         if product:
-            restore_sale_stock(product, restore_qty, row.cost_price_snapshot)
-        await db.execute(
-            text("DELETE FROM payments WHERE sale_kind = 'finished' AND sale_id = :sale_id AND is_initial_payment = TRUE"),
-            {"sale_id": row_id},
-        )
-        await db.delete(row)
+            restore_sale_stock(product, restore_qty, sale.cost_price_snapshot)
+        await db.delete(sale)
         await db.flush()
         await record_stock_movement(
             "finished",
-            int(row.finished_product_id),
+            int(sale.finished_product_id),
             "in",
             restore_qty,
             "kg",
@@ -886,27 +865,24 @@ async def _reverse_sale_impl(kind: str, row_id: int, db: AsyncSession) -> bool:
             row_id,
             db=db,
         )
-        if row.document_id:
-            await _recalc_sale_document_totals_impl(int(row.document_id), db)
+        if sale.document_id:
+            await _recalc_sale_document_totals_impl(int(sale.document_id), db)
         invalidate_cache_domains("sales", "sales_sellable_items", "client", "dashboard")
-        if row.client_id:
-            invalidate_client_cache(row.client_id)
+        if sale.client_id:
+            invalidate_client_cache(sale.client_id)
         emit(DomainEvent("delete", "sale", row_id, "Suppression vente finished", after=None))
         return True
 
     row = await load_for_update(db, RawSale, row_id)
     if not row:
         return False
+    await _remove_initial_payment(db, "raw", row_id, row.client_id)
     material = await load_for_update(db, RawMaterial, row.raw_material_id)
     stock_before = Decimal(str(material.stock_qty if material else 0))
     restore_qty = qty_to_kg(Decimal(str(row.quantity or 0)), row.unit)
     stock_after = stock_before + restore_qty
     if material:
         restore_sale_stock(material, restore_qty, row.cost_price_snapshot)
-    await db.execute(
-        text("DELETE FROM payments WHERE sale_kind = 'raw' AND raw_sale_id = :raw_sale_id AND is_initial_payment = TRUE"),
-        {"raw_sale_id": row_id},
-    )
     await db.delete(row)
     await db.flush()
     await record_stock_movement(
@@ -914,7 +890,7 @@ async def _reverse_sale_impl(kind: str, row_id: int, db: AsyncSession) -> bool:
         int(row.raw_material_id),
         "in",
         restore_qty,
-        "kg",
+        OTHER_OPERATION_UNIT if row.unit == OTHER_OPERATION_UNIT else "kg",
         stock_before,
         stock_after,
         "reverse_sale",
@@ -1060,11 +1036,11 @@ async def _reverse_production_impl(batch_id: int, db: AsyncSession) -> bool:
     if not product or prod_stock_before < prod_output_qty:
         return False
 
-    items_res = await db.execute(select(ProductionBatchItem).where(ProductionBatchItem.batch_id == batch_id))
+    items_res = await db.execute(select(ProductionBatchItem).where(col(ProductionBatchItem.batch_id) == batch_id))
     items = items_res.scalars().all()
     material_ids = {item.raw_material_id for item in items}
     material_res = await db.execute(
-        select(RawMaterial).where(col(RawMaterial.id).in_(material_ids)).order_by(RawMaterial.id).with_for_update()
+        select(RawMaterial).where(col(RawMaterial.id).in_(material_ids)).order_by(col(RawMaterial.id)).with_for_update()
         .execution_options(populate_existing=True)
     )
     materials = {material.id: material for material in material_res.scalars().all()}

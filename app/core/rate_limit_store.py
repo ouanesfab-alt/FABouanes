@@ -367,6 +367,7 @@ class _RedisRateLimitStore:
 
 
 redis_url = os.environ.get("REDIS_URL", "").strip()
+RateLimitStore: _RedisRateLimitStore | _DbRateLimitStore | _InMemoryRateLimitStore
 
 if _BACKEND_MODE == "redis" or (_BACKEND_MODE == "memory" and redis_url):
     try:

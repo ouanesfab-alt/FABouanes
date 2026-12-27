@@ -208,15 +208,15 @@ def update_pdf_index() -> Dict[str, Any]:
 
     # Index new or modified PDFs
     updated = False
-    for f in pdf_files:
+    for pdf_path in pdf_files:
         try:
-            mtime = os.path.getmtime(f)
+            mtime = os.path.getmtime(pdf_path)
         except Exception:
             mtime = 0.0
 
-        if f.name not in index_data or index_data[f.name].get("mtime") != mtime:
-            chunks = get_pdf_text_chunks(f)
-            index_data[f.name] = {"mtime": mtime, "chunks": chunks}
+        if pdf_path.name not in index_data or index_data[pdf_path.name].get("mtime") != mtime:
+            chunks = get_pdf_text_chunks(pdf_path)
+            index_data[pdf_path.name] = {"mtime": mtime, "chunks": chunks}
             updated = True
 
     if updated or keys_to_delete:

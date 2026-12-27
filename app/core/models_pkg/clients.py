@@ -19,7 +19,8 @@ if TYPE_CHECKING:
 from app.core.model_utils import _now
 
 
-class Client(SQLModel, table=True):
+class Client(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "clients"
     __table_args__ = (
         Index("idx_clients_name_lower", text("lower(name)")),
@@ -60,7 +61,8 @@ class Client(SQLModel, table=True):
         return v
 
 
-class ImportedClientHistory(SQLModel, table=True):
+class ImportedClientHistory(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "imported_client_history"
 
     id: int | None = Field(default=None, primary_key=True)
@@ -78,7 +80,8 @@ class ImportedClientHistory(SQLModel, table=True):
     created_at: datetime = Field(default_factory=_now)
 
 
-class ClientHistory(SQLModel, table=True):
+class ClientHistory(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "client_history"
     __table_args__ = (
         Index("idx_ch_client_id", "client_id"),
@@ -103,7 +106,8 @@ class ClientHistory(SQLModel, table=True):
     created_at: datetime = Field(default_factory=_now)
 
 
-class ClientKey(SQLModel, table=True):
+class ClientKey(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "client_keys"
 
     client_id: int = Field(primary_key=True)

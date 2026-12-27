@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect, status
+from fastapi.responses import JSONResponse
 
 from app.core.auth_cookie import AUTH_COOKIE_NAME, read_auth_cookie_payload
 from app.core.database import query_db
@@ -30,17 +31,18 @@ def _is_valid_cookie_origin(websocket: WebSocket) -> bool:
     host = (websocket.headers.get("host") or "").strip().lower()
     if not host:
         return False
-    origin_netloc = (urlparse(origin).netloc or "").strip().lower()
+    try:
+        origin_netloc = urlparse(origin).netloc.strip().lower()
+    except ValueError:
+        return False
     return bool(origin_netloc) and origin_netloc == host
 
 
 def _authenticate_websocket(websocket: WebSocket) -> int | None:
     """Authenticate WebSocket via signed session, auth cookie, or Bearer/query JWT."""
     user_id: int | None = None
-    auth_source: str | None = None
     auth_time: float | int | None = None
     token_tv: int | None = None
-    token_iat: float | int | None = None
 
     # 1. Starlette session cookie
     try:
@@ -55,7 +57,6 @@ def _authenticate_websocket(websocket: WebSocket) -> int | None:
                 logger.warning("WebSocket Rejected: Origin mismatch on session cookie auth")
                 return None
             user_id = int(session["user_id"])
-            auth_source = "cookie"
             auth_time = session.get("auth_time")
     except Exception as exc:
         logger.debug("WebSocket session auth failed: %s", exc)
@@ -72,7 +73,6 @@ def _authenticate_websocket(websocket: WebSocket) -> int | None:
                         logger.warning("WebSocket Rejected: Origin mismatch on auth cookie")
                         return None
                     user_id = int(payload["user_id"])
-                    auth_source = "cookie"
                     auth_time = payload.get("auth_time")
             except Exception as exc:
                 logger.debug("WebSocket auth cookie validation failed: %s", exc)
@@ -90,9 +90,8 @@ def _authenticate_websocket(websocket: WebSocket) -> int | None:
                 payload = decode_token(token)
                 if payload.get("type") == "access" and payload.get("sub") is not None:
                     user_id = int(payload["sub"])
-                    auth_source = "bearer"
                     token_tv = payload.get("tv")
-                    token_iat = payload.get("iat")
+                    auth_time = payload.get("iat")
             except Exception as exc:
                 logger.debug("WebSocket JWT auth failed: %s", exc)
 
@@ -131,10 +130,7 @@ def _authenticate_websocket(websocket: WebSocket) -> int | None:
             if last_change_dt.tzinfo is None:
                 last_change_dt = last_change_dt.replace(tzinfo=timezone.utc)
             last_change_ts = last_change_dt.timestamp()
-            if auth_source == "cookie":
-                if auth_time is None or float(auth_time) < (last_change_ts - 5):
-                    return None
-            elif token_iat is not None and float(token_iat) < (last_change_ts - 5):
+            if auth_time is None or float(auth_time) < (last_change_ts - 5):
                 return None
         except (ValueError, TypeError, OSError) as exc:
             logger.warning("Failed to parse last_password_change_at in WebSocket auth: %s", exc)
@@ -144,7 +140,7 @@ def _authenticate_websocket(websocket: WebSocket) -> int | None:
 
 
 @router.websocket("/ws")
-async def websocket_endpoint(websocket: WebSocket):
+async def websocket_endpoint(websocket: WebSocket) -> None:
     client_ip = get_client_ip(websocket)
 
     with isolated_connection_scope():
@@ -184,7 +180,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
 
 @router.get("/session/ping")
-async def session_ping(request: Request):
+async def session_ping(request: Request) -> JSONResponse:
     """Silent keep-alive endpoint for updating session cookies during user activity."""
     user_id = request.session.get("user_id")
     return APIResponse.success(data={"active": bool(user_id)})

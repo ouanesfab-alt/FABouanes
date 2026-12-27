@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 from app.core.model_utils import _now
 
 
-class Supplier(SQLModel, table=True):
+class Supplier(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "suppliers"
     __table_args__ = (
         Index("idx_suppliers_name_lower", text("lower(name)")),
@@ -41,7 +42,8 @@ class Supplier(SQLModel, table=True):
     )
 
 
-class Purchase(SQLModel, table=True):
+class Purchase(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "purchases"
     __table_args__ = (
         Index("idx_purchases_supplier_date", "supplier_id", "purchase_date"),
@@ -77,7 +79,8 @@ class Purchase(SQLModel, table=True):
     )
 
 
-class PurchaseDocument(SQLModel, table=True):
+class PurchaseDocument(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "purchase_documents"
     __table_args__ = (
         Index("idx_purchase_documents_supplier_date", "supplier_id", "purchase_date"),
@@ -100,7 +103,8 @@ class PurchaseDocument(SQLModel, table=True):
     )
 
 
-class SupplierPayment(SQLModel, table=True):
+class SupplierPayment(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "supplier_payments"
     __table_args__ = (
         Index("idx_supplier_payments_supplier_date", "supplier_id", "payment_date"),

@@ -60,6 +60,82 @@ def scheduler(monkeypatch):
     backups.shutdown_background_services()
 
 
+def test_scheduler_start_failure_releases_leadership(scheduler, monkeypatch):
+    from unittest.mock import Mock
+
+    connection = Mock()
+    scheduler["leader_conn"] = connection
+    backups.start_background_services(type("DebugApp", (), {"debug": True})())
+    assert not scheduler["started"]
+    monkeypatch.setattr(config, "configured_worker_count", Mock(side_effect=ValueError("invalid")))
+    monkeypatch.setattr(threading.Thread, "start", Mock(side_effect=RuntimeError("thread unavailable")))
+    connection.execute.side_effect = OSError("offline")
+    with pytest.raises(RuntimeError, match="thread unavailable"):
+        backups.start_background_services()
+    assert scheduler["thread"] is None and not scheduler["started"]
+    assert scheduler["leader_conn"] is None
+    connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize("broken", [True, False])
+def test_scheduler_without_leadership_closes_connection(scheduler, monkeypatch, broken):
+    from unittest.mock import Mock
+
+    connection = Mock()
+    if broken:
+        connection.execute.side_effect = OSError("offline")
+    else:
+        connection.execute.return_value.fetchone.return_value = {"locked": False}
+    monkeypatch.setattr(backups, "connect_database", lambda url: connection)
+    monkeypatch.setenv("FAB_BACKUP_SCHEDULER", "1")
+    backups.start_background_services()
+    assert not scheduler["started"]
+    connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize("stop", ["backoff", "during_wait", "after_tasks"])
+def test_scheduler_cadence_and_orderly_stop(scheduler, monkeypatch, stop):
+    import secrets
+    from unittest.mock import AsyncMock, Mock
+    from app.core import async_db, database
+
+    scheduler["loop_counter"] = 39
+    calls = []
+    delays = []
+
+    async def dispatch(name, task, **options):
+        calls.append(name)
+        if stop == "after_tasks" and name == "dispatch_outbox_events_task":
+            scheduler["shutdown_requested"] = True
+        return stop != "backoff" or name != "run_pending_backup_jobs"
+
+    async def advance(delay):
+        delays.append(delay)
+        if len(delays) == 1 and stop == "during_wait" or len(delays) >= 68:
+            scheduler["shutdown_requested"] = True
+
+    stats = Mock(return_value={})
+    monkeypatch.setattr(database, "postgres_pool_status", stats)
+    monkeypatch.setattr(backups, "_safe_run_async", dispatch)
+    monkeypatch.setattr(secrets.SystemRandom, "uniform", lambda *args: 0.0)
+    monkeypatch.setattr(asyncio, "sleep", advance)
+    dispose = AsyncMock(side_effect=OSError("cleanup unavailable"))
+    monkeypatch.setattr(async_db, "dispose_current_loop_engine", dispose)
+    try:
+        backups._background_loop(None)
+    finally:
+        asyncio.set_event_loop(None)
+    dispose.assert_awaited_once()
+    assert calls[:3] == ["run_deferred_event_backup", "run_pending_backup_jobs", "trigger_nightly_snapshot_if_due"]
+    if stop == "after_tasks":
+        assert not delays and scheduler["loop_counter"] == 39
+    else:
+        stats.assert_called_once()
+        assert calls[-1] == "check_stock_alerts"
+        assert sum(delays) == (67.5 if stop == "backoff" else 1)
+        assert scheduler["last_run_ts"] > 0
+
+
 def test_scheduler_holds_lock_until_active_task_finishes(scheduler, monkeypatch):
     entered = threading.Event()
     release = threading.Event()

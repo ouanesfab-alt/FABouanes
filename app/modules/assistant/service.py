@@ -93,7 +93,7 @@ async def compress_history_if_needed(
             data = res.json()
             summary_text = data["message"]["content"]
 
-            new_messages = []
+            new_messages: list[dict[str, Any]] = []
             new_messages.append(
                 {"role": "user", "content": f"[CONTEXTE DES DISCUSSIONS PRÉCÉDENTES : {summary_text.strip()}]"}
             )
@@ -575,8 +575,8 @@ async def run_ollama_agent_generator(
     system_prompt = get_sabrina_system_prompt(OLLAMA_MODEL, rag_context=rag_ctx, query=last_query)
     tools = get_ollama_tools(query=last_query)
 
-    ollama_messages = [{"role": "system", "content": system_prompt}]
-    expected_tool_calls = []  # list of (function_name, tool_call_id)
+    ollama_messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
+    expected_tool_calls: list[tuple[str, str]] = []
     _confirmed_tools: set[str] = set()
 
     if confirmed_query:
@@ -665,7 +665,7 @@ async def run_ollama_agent_generator(
 
         elif role in ("model", "assistant"):
             text = ""
-            tool_calls = []
+            tool_calls: list[dict[str, Any]] = []
 
             # Handle native assistant role with tool_calls (from confirmations)
             if "tool_calls" in msg:
@@ -888,12 +888,12 @@ async def run_ollama_agent_generator(
                     normalized_call = json.dumps({"name": func_name, "args": func_args}, sort_keys=True)
                     if normalized_call not in _confirmed_tools:
                         token = create_pending_action(None, func_name, func_args)
-                        msg = get_tool_confirmation_message(func_name, func_args)
+                        confirmation_message = get_tool_confirmation_message(func_name, func_args)
                         yield {
                             "type": "confirmation_required",
                             "query": normalized_call,
                             "confirmation_token": token,
-                            "message": msg,
+                            "message": confirmation_message,
                             "history": messages,
                         }
                         return
@@ -1083,8 +1083,8 @@ async def run_assistant_agent_generator(
             keys = [""]
 
         accumulated_text = ""
-        accumulated_tool_calls = []
-        accumulated_parts = []
+        accumulated_tool_calls: list[dict[str, Any]] = []
+        accumulated_parts: list[dict[str, Any]] = []
         has_tool_call = False
         res_ok = False
 

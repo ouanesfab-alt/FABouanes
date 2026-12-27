@@ -7,7 +7,8 @@ from decimal import Decimal
 import logging
 from typing import Any, Dict
 
-from sqlmodel import select
+from sqlalchemy.orm.util import identity_key
+from sqlmodel import col, select
 
 from app.core.models_pkg.catalog import FinishedProduct, RawMaterial
 from app.core.models_pkg.production import (
@@ -30,7 +31,7 @@ async def handle_production(
 ) -> Dict[str, Any] | None:
 
     if func_name == "add_production_batch":
-        finished_product_id = int(func_args.get("finished_product_id"))
+        finished_product_id = int(func_args["finished_product_id"])
         quantity = sanitize_numeric(func_args.get("quantity"))
         notes = str(func_args.get("notes", "")).strip()
 
@@ -51,7 +52,7 @@ async def handle_production(
             recipe_res = await session.execute(
                 select(SavedRecipe)
                 .where(SavedRecipe.finished_product_id == finished_product_id)
-                .order_by(SavedRecipe.id.desc())
+                .order_by(col(SavedRecipe.id).desc())
             )
             db_recipe = recipe_res.scalars().first()
             if not db_recipe:
@@ -137,7 +138,7 @@ async def handle_production(
             )
             session.add(batch)
             await session.flush()
-            batch_id = batch.id
+            batch_id = identity_key(instance=batch)[1][0]
 
             # 4. Consume ingredients and add batch items
             for line in recipe_lines:
@@ -172,7 +173,7 @@ async def handle_production(
         return {"success": True, "batch_id": batch_id}
 
     elif func_name == "delete_production":
-        batch_id = int(func_args.get("batch_id"))
+        batch_id = int(func_args["batch_id"])
 
         async with unit_of_work(session_factory=lambda: session_maker) as session:
             deleted = await production_service.delete_production_by_id(batch_id, db=session)

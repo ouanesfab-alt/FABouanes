@@ -38,7 +38,7 @@ async def handle_tools(
         title = func_args.get("title", "")
         content = func_args.get("content", "")
         color = (
-            func_args.get("color")
+            func_args["color"]
             if "color" in func_args and func_args.get("color") is not None
             else ((existing or {}).get("color") or "yellow")
         )

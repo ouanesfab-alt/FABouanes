@@ -4,10 +4,10 @@ import asyncio
 from datetime import date
 from decimal import Decimal
 import logging
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Tuple, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select, text
+from sqlmodel import col, select, text
 
 from app.core.events import DomainEvent, emit
 from app.core.uow import load_for_update, register_post_commit_hook
@@ -68,7 +68,7 @@ class PurchaseService:
     async def purchase_form_context(self) -> dict:
         raw_choices = await self.purchase_repo.list_raw_material_choices()
         # Fetch suppliers
-        stmt = select(Supplier).order_by(Supplier.name)
+        stmt = select(Supplier).order_by(col(Supplier.name))
         res = await self.session.execute(stmt)
         suppliers = [s.model_dump() for s in res.scalars().all()]
         return {"suppliers": suppliers, "raw_materials": raw_choices, "units": unit_choices()}
@@ -114,20 +114,23 @@ class PurchaseService:
         purchase_date: date,
         notes: str,
         document_id: int | None = None,
-        custom_item_name: str = "",
+        custom_item_name: str | None = "",
     ) -> int:
         d_qty, d_unit_price = trade_values(qty, unit_price)
-        if d_qty <= Decimal("0"):
-            raise ValidationError("La quantité doit être supérieure à zéro.")
         if d_unit_price <= Decimal("0"):
             raise ValidationError("Le prix unitaire doit être supérieur à zéro.")
 
-        custom_item_name = custom_item_name.strip()
+        custom_item_name = (custom_item_name or "").strip()
         total = d_qty * d_unit_price
 
         raw = item_kind == "raw"
-        model = RawMaterial if raw else FinishedProduct
-        item = await load_for_update(self.session, model, item_id)
+        item: RawMaterial | FinishedProduct | None
+        if raw:
+            item = await load_for_update(self.session, RawMaterial, item_id)
+        elif item_kind == "finished":
+            item = await load_for_update(self.session, FinishedProduct, item_id)
+        else:
+            raise ValidationError("Type d'article invalide.")
         if not item:
             raise NotFoundError("Matière première" if raw else "Produit fini", item_id)
 
@@ -140,6 +143,7 @@ class PurchaseService:
 
         qty_kg = qty_to_kg(d_qty, unit)
         unit_price_kg = unit_price_to_kg(d_unit_price, unit)
+        snapshot = purchase_cost_snapshot(item, qty_kg, unit_price_kg)
         purchase_row = Purchase(
             supplier_id=supplier_id,
             document_id=document_id,
@@ -152,15 +156,15 @@ class PurchaseService:
             purchase_date=purchase_date,
             notes=notes,
             custom_item_name=custom_item_name,
-            **purchase_cost_snapshot(item, qty_kg, unit_price_kg),
+            **snapshot,
         )
         self.session.add(purchase_row)
         await self.session.flush()
-        purchase_id = purchase_row.id
+        purchase_id = cast(int, purchase_row.id)
 
-        stock_before = purchase_row.stock_qty_before
+        stock_before = snapshot["stock_qty_before"]
         item.stock_qty = stock_before + qty_kg
-        item.avg_cost = purchase_row.avg_cost_after
+        item.avg_cost = snapshot["avg_cost_after"]
         item.sale_price = Decimal(str(item.sale_price)) if item.sale_price else unit_price_kg
         self.session.add(item)
         movement_unit = OTHER_OPERATION_UNIT if unit == OTHER_OPERATION_UNIT else "kg"
@@ -282,12 +286,14 @@ class PurchaseService:
         )
         self.session.add(doc)
         await self.session.flush()
+        if doc.id is None:
+            raise RuntimeError("Le bon d'achat n'a pas reçu d'identifiant.")
         return doc.id
 
     async def create_purchase_from_form(self, schema: PurchaseFormSchema) -> dict:
         supplier_id = schema.supplier_id
         purchase_date = schema.purchase_date
-        notes = schema.notes
+        notes = schema.notes or ""
         lines = schema.lines
         if not lines:
             raise ValidationError("Le bon d'achat doit contenir au moins une ligne d'article.")
@@ -377,7 +383,7 @@ class PurchaseService:
 
         supplier_id = schema.supplier_id
         purchase_date = schema.purchase_date
-        notes = schema.notes
+        notes = schema.notes or ""
         lines = schema.lines
         if not lines:
             raise ValidationError("Le bon d'achat doit contenir au moins une ligne d'article.")
@@ -450,7 +456,7 @@ class PurchaseService:
 
         supplier_id = schema.supplier_id
         purchase_date = schema.purchase_date
-        notes = schema.notes
+        notes = schema.notes or ""
         lines = schema.lines
         if not lines:
             raise ValidationError("Le bon d'achat doit contenir au moins une ligne d'article.")

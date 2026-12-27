@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import builtins
 from typing import Any, Generic, TypeVar
 
 from sqlalchemy import func, literal, select
@@ -73,13 +74,13 @@ class BaseRepository(Generic[T]):
         results = await self.session.execute(statement)
         return int(results.scalar() or 0)
 
-    async def find_by(self, **kwargs: Any) -> list[T]:
+    async def find_by(self, **kwargs: Any) -> builtins.list[T]:
         """Fetch records matching keyword criteria (strict column validation)."""
         statement = self._apply_filters(select(self.model_cls), kwargs)
         results = await self.session.execute(statement)
         return list(results.scalars().all())
 
-    async def create_many(self, entities: list[T], *, refresh: bool = False) -> list[T]:
+    async def create_many(self, entities: builtins.list[T], *, refresh: bool = False) -> builtins.list[T]:
         """Persist multiple entities in a single flush (avoids N+1 refresh queries)."""
         if not entities:
             return []

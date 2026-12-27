@@ -97,9 +97,9 @@ async def _get_system_status_impl(db: AsyncSession) -> dict:
     log_dir = Path(LOG_DIR)
     latest_backup_file = None
     if backup_dir.exists():
-        backup_candidates = []
+        backup_candidates: list[Path] = []
         for pattern in ("*.sql.gz.enc", "*.sql.gz", "*.sql"):
-            backup_candidates.extend(backup_dir.glob(pattern))
+            backup_candidates.extend(path for path in backup_dir.glob(pattern) if path.is_file() and not path.is_symlink())
         if backup_candidates:
             latest_backup_file = max(backup_candidates, key=lambda p: p.stat().st_mtime)
     from app.modules.admin.backup_service import BACKGROUND_STATE

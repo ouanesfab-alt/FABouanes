@@ -6,7 +6,7 @@ import os
 from collections import OrderedDict
 from threading import RLock
 from time import monotonic
-from typing import Any, Callable, Hashable
+from typing import Any, Callable, Hashable, Protocol
 
 from app.core.config import settings
 
@@ -35,15 +35,23 @@ def _safe_int(val: Any) -> int:
         return 0
 
 
-class CacheBackend:
-    pass
+class CacheBackend(Protocol):
+    def bump_cache_generation(self) -> int: ...
+    def cache_generation(self) -> int: ...
+    def get(self, key: tuple[Hashable, ...]) -> Any: ...
+    def set(
+        self, key: tuple[Hashable, ...], value: Any, ttl: float, fingerprint: str, tags: tuple[str, ...] = ()
+    ) -> None: ...
+    def invalidate_domains(self, *domains: str) -> int: ...
+    def entry_count(self) -> int: ...
+    def clear(self) -> None: ...
 
 
 # --- InMemoryCache Implementation ---
 
 
 class InMemoryCache(CacheBackend):
-    def __init__(self):
+    def __init__(self) -> None:
         self._cache: OrderedDict[tuple[Hashable, ...], dict[str, Any]] = OrderedDict()
         self._lock = RLock()
         self._global_version = 0
@@ -181,13 +189,14 @@ class RedisCache(CacheBackend):
     def _redis_key(self, key: tuple[Hashable, ...]) -> str:
         return self.prefix + ":".join(str(k) for k in key)
 
+    def _read_domain_version(self, domain: str) -> int:
+        global_version = self.client.get(self.gen_key)
+        domain_version = self.client.hget(self.domain_hash_key, domain)
+        return _safe_int(global_version) + _safe_int(domain_version)
+
     def _get_domain_version(self, domain: str) -> int:
         try:
-            vg_val = self.client.get(self.gen_key)
-            vd_val = self.client.hget(self.domain_hash_key, domain)
-            vg = _safe_int(vg_val)
-            vd = _safe_int(vd_val)
-            return vg + vd
+            return self._read_domain_version(domain)
         except Exception:
             return 0
 
@@ -225,7 +234,7 @@ class RedisCache(CacheBackend):
                 raw = data.decode("utf-8") if isinstance(data, bytes) else data
                 entry = json.loads(raw)
                 domain = str(key[0]) if key else ""
-                gen = self._get_domain_version(domain)
+                gen = self._read_domain_version(domain)
                 tags = tuple(entry.get("tags", ()))
                 if (entry.get("fingerprint") == f"v:{gen}"
                         and entry.get("dependencies", {}) == self._dependency_versions(domain, tags)):
@@ -248,7 +257,7 @@ class RedisCache(CacheBackend):
 
             r_key = self._redis_key(key)
             domain = str(key[0]) if key else ""
-            current_gen = self._get_domain_version(domain)
+            current_gen = self._read_domain_version(domain)
             v_param = None
             if fingerprint and fingerprint.startswith("v:"):
                 try:

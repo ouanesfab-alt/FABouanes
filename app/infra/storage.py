@@ -250,16 +250,8 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
             str(tmp_sql),
             database,
         ]
-        sub_kwargs = {
-            "env": env,
-            "check": True,
-            "stdout": subprocess.PIPE,
-            "stderr": subprocess.PIPE,
-            "timeout": 180,
-        }
-        if os.name == "nt":
-            sub_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-        subprocess.run(cmd, **sub_kwargs)
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
+        subprocess.run(cmd, env=env, check=True, capture_output=True, timeout=180, creationflags=flags)
         # Compression
         gz_tmp = tmp_sql.with_name(tmp_sql.stem + ".sql.gz")
         with open(tmp_sql, "rb") as fi, gzip.open(gz_tmp, "wb", compresslevel=6) as fo:
@@ -318,7 +310,7 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
             deps_raw = cur.fetchall()
             cur.close()
 
-            dependencies = {}
+            dependencies: dict[str, set[str]] = {}
             for dep in deps_raw:
                 child = dep[0] if not hasattr(dep, "keys") else dep["child_table"]
                 parent = dep[1] if not hasattr(dep, "keys") else dep["parent_table"]
@@ -327,7 +319,7 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
                 dependencies[child].add(parent)
 
             # 3. Topological sort
-            visited = {}
+            visited: dict[str, str] = {}
             ordered_tables = []
 
             def visit(node):
@@ -395,7 +387,7 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
                                 vals.append(f"'\\x{raw_b.hex()}'::bytea")
                             elif isinstance(val, float):
                                 if math.isnan(val) or math.isinf(val):
-                                    vals.append("NULL")
+                                    vals.append(f"'{val}'")
                                 else:
                                     vals.append(repr(val))
                             elif isinstance(val, int):
@@ -430,13 +422,13 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
 
     except Exception as fe:
         # Never write a fake error dump as a "successful" backup file
-        for leftover in (
+        for staged_file in (
             locals().get("tmp_sql2"),
             locals().get("gz_tmp2"),
             locals().get("enc_tmp2"),
         ):
-            if isinstance(leftover, Path):
-                leftover.unlink(missing_ok=True)
+            if isinstance(staged_file, Path):
+                staged_file.unlink(missing_ok=True)
         raise RuntimeError(f"Échec de la sauvegarde PostgreSQL (pg_dump et fallback Python) : {fe}") from fe
 
 
@@ -581,8 +573,9 @@ def _query_backup_sha256(filename: str):
 
         # La colonne local_path contient le chemin complet
         rows = query_db(
-            "SELECT context_json FROM backup_jobs WHERE local_path LIKE %s ORDER BY id DESC LIMIT 1",
-            (f"%{filename}",),
+            "SELECT context_json FROM backup_jobs "
+            "WHERE split_part(replace(local_path, chr(92), '/'), '/', -1) = %s ORDER BY id DESC LIMIT 1",
+            (filename,),
         )
         return dict(rows[0]) if rows else None
     except Exception:
@@ -670,38 +663,23 @@ def get_google_drive_sync_dir() -> Path | None:
 
 
 def list_restore_backups() -> list[dict[str, str]]:
-    backups: list[dict[str, str]] = []
+    backups = []
     seen_names: set[str] = set()
-    # Chercher .sql.gz.enc en priorité, puis .sql.gz, puis .sql pour rétrocompatibilité
-    patterns = ["*.sql.gz.enc", "*.sql.gz", "*.sql"]
-    for pattern in patterns:
-        for path in sorted(LOCAL_BACKUP_DIR.glob(pattern), reverse=True):
-            if path.name in seen_names:
-                continue
-            seen_names.add(path.name)
-            backups.append(
-                {
-                    "value": f"local:{path.name}",
-                    "name": path.name,
-                    "source": "local",
-                    "label": f"Local - {path.name}",
-                }
-            )
-    sync_dir = get_google_drive_sync_dir()
-    if sync_dir and sync_dir.exists():
-        for pattern in patterns:
-            for path in sorted(sync_dir.glob(pattern), reverse=True):
-                if path.name in seen_names:
+    sources = (("local", "Local", LOCAL_BACKUP_DIR), ("drive", "Google Drive", get_google_drive_sync_dir()))
+    for source, label, directory in sources:
+        if not directory or not directory.is_dir():
+            continue
+        for pattern in ("*.sql.gz.enc", "*.sql.gz", "*.sql"):
+            for path in sorted(directory.glob(pattern), reverse=True):
+                if path.name in seen_names or not path.is_file() or path.is_symlink():
                     continue
                 seen_names.add(path.name)
-                backups.append(
-                    {
-                        "value": f"drive:{path.name}",
-                        "name": path.name,
-                        "source": "drive",
-                        "label": f"Google Drive - {path.name}",
-                    }
-                )
+                backups.append({
+                    "value": f"{source}:{path.name}",
+                    "name": path.name,
+                    "source": source,
+                    "label": f"{label} - {path.name}",
+                })
     return backups
 
 
@@ -709,28 +687,17 @@ def resolve_backup_path(backup_value: str) -> Path | None:
     raw = (backup_value or "").strip()
     if not raw or "\x00" in raw:
         return None
-    if ":" in raw:
-        source, name = raw.split(":", 1)
-    else:
-        source, name = "local", raw
-    # Reject any path traversal sequence or directory separator
-    if not name or "/" in name or "\\" in name or ".." in name:
-        return None
-    safe_name = Path(name).name
-    if safe_name != name:
+    source, name = raw.split(":", 1) if ":" in raw else ("local", raw)
+    if not name or "/" in name or "\\" in name or ".." in name or Path(name).name != name:
         return None
     if source == "local":
-        base = LOCAL_BACKUP_DIR.resolve()
-        path = (base / safe_name).resolve()
-        if not path.is_relative_to(base):
-            return None
-        return path if path.exists() else None
-    if source in {"drive", "cloud"}:
-        sync_dir = get_google_drive_sync_dir()
-        if sync_dir:
-            base = sync_dir.resolve()
-            path = (base / safe_name).resolve()
-            if not path.is_relative_to(base):
-                return None
-            return path if path.exists() else None
-    return None
+        directory: Path | None = LOCAL_BACKUP_DIR
+    elif source in {"drive", "cloud"}:
+        directory = get_google_drive_sync_dir()
+    else:
+        return None
+    if not directory:
+        return None
+    base = directory.resolve()
+    path = (base / name).resolve()
+    return path if path.is_relative_to(base) and path.is_file() else None

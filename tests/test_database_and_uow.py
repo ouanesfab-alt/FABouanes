@@ -391,14 +391,114 @@ def test_env_int_clamping():
         assert mgr._env_int("FAB_CLM_MAX_TEST_XYZ", 5, 1, 10) == 10
 
 
-def test_record_performance_event():
-    mgr = DatabaseManager()
-    mgr._record_performance_event("sql", "SELECT 1", 150.0, "details")
-    assert mgr.pending_performance_event_count() >= 0
+def test_disabled_performance_logs_never_reach_database_on_shutdown(monkeypatch):
+    monkeypatch.setenv("FAB_DISABLE_PERFORMANCE_DB_LOGS", "1")
+    manager = DatabaseManager()
+    with mock.patch.object(manager, "connect_database") as connect:
+        manager._record_performance_event("sql", "SELECT 1", 150.0, "details")
+        assert manager.pending_performance_event_count() == 0
+        manager.shutdown()
+        assert not connect.called
+        assert manager.pending_performance_event_count() == 0
+
+
+@pytest.mark.integration
+def test_performance_writer_flushes_once_per_lifecycle(monkeypatch):
+    from contextlib import closing
+    from threading import Event
+    from uuid import uuid4
+
+    from app.core.config import DATABASE_URL
+
+    monkeypatch.delenv("FAB_DISABLE_PERFORMANCE_DB_LOGS", raising=False)
+    manager = DatabaseManager()
+    manager._slow_sql_threshold_ms = 100
+    marker = "SELECT " + uuid4().hex
+    delivered = Event()
+    write = manager._write_performance_batch
+
+    def observe(batch):
+        write(batch)
+        delivered.set()
+
+    monkeypatch.setattr(manager, "_write_performance_batch", observe)
+    with closing(manager.connect_database(DATABASE_URL)) as connection:
+        try:
+            for attempt in range(2):
+                if attempt:
+                    manager.startup()
+                delivered.clear()
+                manager._record_sql_timing(marker, (), 99)
+                manager._record_sql_timing("SELECT * FROM performance_logs", (), 200)
+                manager._record_sql_timing(marker, (1, 2), 150 + attempt)
+                assert delivered.wait(5)
+                manager._record_sql_timing(marker, (), 170 + attempt)
+                manager.shutdown()
+                manager._record_sql_timing(marker, (), 190)
+                assert manager.pending_performance_event_count() == 0
+                assert manager._perf_conn is None
+            with connection.execute(
+                "SELECT kind,elapsed_ms,details FROM performance_logs WHERE name=%s ORDER BY id", (marker,)
+            ) as cursor:
+                rows = [(row["kind"], row["elapsed_ms"], row["details"]) for row in cursor.fetchall()]
+            assert rows == [
+                ("sql", 150, "params=2"), ("sql", 170, "params=0"),
+                ("sql", 151, "params=2"), ("sql", 171, "params=0"),
+            ]
+        finally:
+            manager.shutdown()
+            connection.execute("DELETE FROM performance_logs WHERE name=%s", (marker,)).close()
+            connection.commit()
 
 
 def test_is_sqlite():
     assert isinstance(is_sqlite(), bool)
+
+
+@pytest.mark.asyncio
+async def test_failed_flush_never_dispatches_success_hooks():
+    from sqlalchemy.exc import IntegrityError
+
+    from app.core.async_db import get_async_session
+    from app.core.models_pkg.clients import Client
+    from app.core.uow import register_post_commit_hook
+
+    effects = []
+    dependency = get_async_session()
+    session = await anext(dependency)
+    try:
+        register_post_commit_hook(lambda: effects.append("refresh"))
+        session.add_all([Client(id=-101, name="Probe A"), Client(id=-101, name="Probe B")])
+        with pytest.raises(IntegrityError):
+            await session.flush()
+        assert not session.is_active
+        with pytest.raises(StopAsyncIteration):
+            await anext(dependency)
+        assert effects == []
+    finally:
+        await dependency.aclose()
+
+
+@pytest.mark.asyncio
+async def test_failed_session_entry_preserves_outer_commit_hooks():
+    from contextlib import asynccontextmanager
+
+    from app.core.uow import register_post_commit_hook
+
+    @asynccontextmanager
+    async def unavailable():
+        raise ConnectionError("session unavailable")
+        yield
+
+    effects = []
+    async with unit_of_work():
+        register_post_commit_hook(lambda: effects.append("before"))
+        with pytest.raises(ConnectionError, match="session unavailable"):
+            async with unit_of_work(session_factory=lambda: unavailable):
+                pytest.fail("unavailable session yielded")
+        register_post_commit_hook(lambda: effects.append("after"))
+        assert effects == []
+    assert effects == ["before", "after"]
 
 
 @pytest.mark.asyncio

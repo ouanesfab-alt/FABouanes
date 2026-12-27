@@ -5,7 +5,8 @@ import logging
 import os
 import threading
 import weakref
-from typing import AsyncGenerator
+from contextvars import ContextVar
+from typing import Any, AsyncGenerator
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlmodel import SQLModel
@@ -120,15 +121,22 @@ async def close_async_engine() -> None:
             logger.warning("Failed to dispose AsyncEngine: %s", exc)
 
 
+_session_options: ContextVar[dict[str, Any] | None] = ContextVar("session_options", default=None)
+
+
 def get_async_sessionmaker():
     """Returns a sessionmaker bound to the loop-safe AsyncEngine."""
-    return async_sessionmaker(
+    factory = async_sessionmaker(
         bind=get_async_engine(),
         class_=AsyncSession,
         expire_on_commit=False,
         autocommit=False,
         autoflush=False,
     )
+    options = _session_options.get()
+    if options:
+        factory.configure(**options)
+    return factory
 
 
 class LoopBoundSessionLocal:
@@ -137,8 +145,9 @@ class LoopBoundSessionLocal:
     def __call__(self, *args, **kwargs):
         return get_async_sessionmaker()(*args, **kwargs)
 
-    def configure(self, *args, **kwargs):
-        return get_async_sessionmaker().configure(*args, **kwargs)
+    def configure(self, **kwargs: Any) -> None:
+        """Apply defaults to subsequent sessions in this context, never to unrelated requests."""
+        _session_options.set({**(_session_options.get() or {}), **kwargs})
 
 
 AsyncSessionLocal = LoopBoundSessionLocal()
@@ -155,15 +164,20 @@ async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
         token = _post_commit_hooks.set(hooks)
         try:
             yield session
-            if session.is_active:
-                await session.commit()
+            if not session.is_active:
+                hooks.clear()
+                await session.rollback()
+                return
+            await session.commit()
             if hooks:
                 with isolated_connection_scope():
                     await execute_post_commit_hooks(hooks)
-        except Exception:
+        except BaseException:
             hooks.clear()
-            if session.is_active:
+            try:
                 await session.rollback()
+            except Exception as rollback_error:
+                logger.warning("Request rollback failed: %s", rollback_error)
             raise
         finally:
             _post_commit_hooks.reset(token)

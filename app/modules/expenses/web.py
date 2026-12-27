@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
@@ -21,6 +23,7 @@ from app.modules.expenses.service import (
 )
 from app.web.deps import csrf_protect, flash, require_permission, template_context, templates
 
+logger = logging.getLogger("fabouanes.expenses")
 router = APIRouter()
 
 
@@ -111,17 +114,19 @@ async def new_expense_submit(request: Request, db: AsyncSession = Depends(get_as
         )
 
     try:
-        await add_expense(
-            db=db,
-            date=data.date.isoformat(),
-            category=data.category,
-            description=data.description,
-            amount=data.amount,
-            method=data.payment_method,
-        )
+        async with db.begin_nested():
+            await add_expense(
+                db=db,
+                date=data.date.isoformat(),
+                category=data.category,
+                description=data.description,
+                amount=data.amount,
+                method=data.payment_method,
+            )
         flash(request, "Dépense ajoutée avec succès.", "success")
         return RedirectResponse("/expenses", status_code=303)
     except Exception as e:
+        logger.exception("Expense creation failed")
         friendly = get_friendly_error_message(e)
         flash(request, f"Erreur : {friendly}", "danger")
         return templates.TemplateResponse(
@@ -196,18 +201,23 @@ async def edit_expense_submit(request: Request, expense_id: int, db: AsyncSessio
         )
 
     try:
-        await modify_expense(
-            db=db,
-            expense_id=expense_id,
-            date=data.date.isoformat(),
-            category=data.category,
-            description=data.description,
-            amount=data.amount,
-            method=data.payment_method,
-        )
+        async with db.begin_nested():
+            modified = await modify_expense(
+                db=db,
+                expense_id=expense_id,
+                date=data.date.isoformat(),
+                category=data.category,
+                description=data.description,
+                amount=data.amount,
+                method=data.payment_method,
+            )
+        if not modified:
+            flash(request, "Dépense introuvable.", "danger")
+            return RedirectResponse("/expenses", status_code=303)
         flash(request, "Dépense modifiée.", "success")
         return RedirectResponse("/expenses", status_code=303)
     except Exception as e:
+        logger.exception("Expense correction failed: id=%s", expense_id)
         friendly = get_friendly_error_message(e)
         flash(request, f"Erreur : {friendly}", "danger")
         form_dict = dict(form)

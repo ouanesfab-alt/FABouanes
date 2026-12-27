@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container py-3">
+  <a href="/bons/registre?book={{ book }}&amp;sheet={{ sheet }}">← Retour au classeur</a>
+  <h1 class="h4 mt-3 text-break">{{ selected.name if selected else 'Classeur indisponible' }} · {{ title }}</h1>
+  {% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
+  {% if issue %}<p class="alert alert-warning">{{ issue }}</p>{% endif %}
+  {% if history %}
+  <p>{{ history.rows|length }} lignes historiques · Solde Excel : <strong>{{ history.balance }} DA</strong></p>
+  {% endif %}
+  {% if not link %}
+  <section class="card p-3">
+    <h2 class="h5">Associer à un client ERP</h2>
+    <p>Les lignes historiques manquantes seront importées sans rejouer les ventes, les versements ou le stock.
+       Sur un compte vierge, le solde Excel deviendra le solde d’ouverture. Un écart sur un compte existant bloque la reprise.</p>
+    {% if duplicates %}
+    <div class="alert alert-warning">Doublons possibles : vérifiez ces lignes avant de continuer.
+      {% for row in duplicates %}<div>{{ row|join(' · ') }}</div>{% endfor %}
+    </div>
+    {% else %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="digest" value="{{ history.digest }}">
+      <input type="hidden" name="sheet_name" value="{{ title }}">
+      <label for="client" class="form-label">Client correspondant</label>
+      <select class="form-select mb-3" id="client" name="client_id" required>
+        <option value="">Choisir un client</option>
+        {% for item in clients %}<option value="{{ item.id }}">{{ item.name }} · n° {{ item.id }}</option>{% endfor %}
+      </select>
+      <label class="d-block mb-3"><input type="checkbox" required> J’ai vérifié le client, le fichier et le solde.</label>
+      <button class="btn btn-primary" name="action" value="attach">Associer et importer l’historique</button>
+    </form>
+    {% endif %}
+  </section>
+  {% else %}
+  <p>Client ERP : <strong>{{ client.name }}</strong> · Solde ERP : <strong>{{ balance }} DA</strong></p>
+  {% if queue %}
+  <section class="alert alert-warning">
+    <h2 class="h6">{{ queue|length }} opération(s) ERP en attente dans Excel</h2>
+    <p>Ne ressaisissez pas la vente. Fermez Excel et relancez uniquement la synchronisation.</p>
+    {% for event in queue %}
+      <div>Opération n° {{ event.id }} · Solde prévu : {{ event.operation.balance }} DA</div>
+    {% endfor %}
+    <form method="post" class="mt-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="btn btn-outline-dark" name="action" value="retry">Réessayer la synchronisation</button>
+    </form>
+  </section>
+  {% endif %}
+  {% if changed %}
+  <div class="alert alert-warning">Le classeur a changé. Aucune modification externe n’est importée automatiquement.</div>
+  {% if changes %}
+  <p>{{ changes|length }} différence(s). Vérifiez les écritures avant de poursuivre.</p>
+  <div class="table-responsive"><table class="table">
+    <thead><tr><th>Position</th><th>Version précédente</th><th>Excel actuel</th></tr></thead>
+    <tbody>{% for index, old, new in changes %}
+      <tr><td>{{ index }}</td><td>{{ old|join(' · ') if old else '—' }}</td><td>{{ new|join(' · ') if new else '—' }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="digest" value="{{ history.digest }}">
+    <input type="hidden" name="sheet_name" value="{{ title }}">
+    <button class="btn btn-outline-primary" name="action" value="refresh">Accepter la version aux écritures identiques</button>
+  </form>
+  {% endif %}
+  {% endif %}
+  {% if not changed or appended %}
+  {% if appended %}
+  <p class="alert alert-info">Ajout externe : saisissez l’opération correspondant exactement aux lignes ci-dessus.
+    Seul l’ERP sera mis à jour après votre confirmation. Ne validez pas une opération déjà enregistrée.</p>
+  {% endif %}
+  <form method="post" class="card p-3 mb-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="token" value="{{ values.token }}">
+    {% if appended %}<input type="hidden" name="external" value="{{ history.digest }}">{% endif %}
+    {% if latest %}<input type="hidden" name="event" value="{{ latest.id }}">{% endif %}
+    <h2 class="h5">Nouvelle opération</h2>
+    <div class="row g-2">
+      <div class="col-md-6"><label for="day" class="form-label">Date</label>
+        <input type="date" class="form-control" id="day" name="day" required value="{{ values.day }}"></div>
+      <div class="col-md-6"><label for="kind" class="form-label">Opération</label>
+        <select class="form-select" id="kind" name="kind">
+        {% for value, label in [('credit','Vente à crédit'),('cash','Vente au comptant'),('versement','Versement'),('avance','Avance')] %}
+          <option value="{{ value }}" {% if values.kind == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+          {% if latest %}
+          <option value="cancel" {% if values.kind == 'cancel' %}selected{% endif %}>
+            Annuler la dernière opération synchronisée · n° {{ latest.id }}
+          </option>
+          {% endif %}
+        </select>
+      </div>
+    </div>
+    <fieldset id="sale-inputs" class="mt-3">
+      <legend class="h6">Ventes · montant total par ligne en DA</legend>
+      <label for="entries">Désignations</label>
+      <textarea class="form-control mb-2" id="entries" name="entries" maxlength="4000" rows="3"
+        placeholder="1 bv 2400 et 3 croissance 12000">{{ values.get('entries', '') }}</textarea>
+      {% if hints %}
+      <div class="my-2">
+        <p>Derniers tarifs confirmés pour ce client. Cliquez pour reprendre une suggestion.</p>
+        {% for alias, hint in hints.items() if hint.product in catalog %}
+        <button type="button" class="btn btn-sm btn-outline-secondary mb-1 register-hint"
+          data-code="{{ alias if alias in codes else 'custom' }}" data-alias="{{ alias }}"
+          data-day="{{ hint.day }}" data-product="{{ hint.product }}" data-rate="{{ hint.rate }}">
+          {{ alias|upper }} · {{ catalog[hint.product] }} · {{ hint.rate }} DA/kg · {{ hint.day }}
+        </button>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <label for="alias">Autre désignation ou abréviation (facultatif)</label>
+      <input id="alias" name="alias" class="form-control" maxlength="40" value="{{ values.get('alias', '') }}"
+        placeholder="Exemple : fin">
+      {% for code, name in (codes.items()|list) + [('custom','Produit associé à votre désignation')] %}
+      <div class="row g-2 mb-2">
+        <div class="col-md-8">
+          <label for="item-{{ code }}">{{ code|upper }} · {{ name }}</label>
+          <select class="form-select" id="item-{{ code }}" name="item_{{ code }}">
+            <option value="">Choisir le produit du stock</option>
+            {% for item in products %}
+            <option value="{{ item.id }}" {% if values.get('item_' ~ code) == item.id|string %}selected{% endif %}>
+              {{ item.name }} · {{ item.sale_price }} DA/kg
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-4">
+          <label for="rate-{{ code }}">Tarif {{ code|upper }} (DA/kg)</label>
+          <input class="form-control" id="rate-{{ code }}" name="{{ code }}" inputmode="decimal" maxlength="16"
+            value="{{ values.get(code,'') }}">
+        </div>
+      </div>
+      {% endfor %}
+    </fieldset>
+    <div id="payment-inputs" class="mt-3">
+      <label for="amount">Versement ou avance (DA)</label>
+      <input class="form-control" id="amount" name="amount" inputmode="decimal" maxlength="16" value="{{ values.get('amount','') }}">
+    </div>
+    <div class="mt-3">
+      <button class="btn btn-outline-primary" name="action" value="review">Vérifier l’opération</button>
+    </div>
+    {% if review %}
+    <section class="mt-3" id="confirmation">
+      <h2 class="h5">Contrôle avant enregistrement</h2>
+      {% for name, quantity, total in review %}<p>{{ name }} · {{ quantity }} · {{ total }} DA</p>{% endfor %}
+      <p><strong>Total : {{ review|sum(attribute=2) }} DA</strong></p>
+      {% if appended %}
+      <button class="btn btn-success" name="action" value="confirm">Valider l’ajout Excel dans l’ERP</button>
+      {% else %}
+      <p>La validation enregistre l’opération dans l’ERP. Si Excel est indisponible, la synchronisation reste en attente.</p>
+      <button class="btn btn-success" name="action" value="confirm">Confirmer dans l’ERP et synchroniser</button>
+      {% endif %}
+    </section>
+    {% endif %}
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+  const registerKind = document.getElementById('kind');
+  if (registerKind) {
+    const updateInputs = () => {
+      const payment = ['versement', 'avance'].includes(registerKind.value);
+      document.getElementById('sale-inputs').hidden = payment || registerKind.value === 'cancel';
+      document.getElementById('payment-inputs').hidden = !payment;
+    };
+    updateInputs();
+    registerKind.addEventListener('change', updateInputs);
+    const operationDay = document.getElementById('day');
+    for (const hint of document.querySelectorAll('.register-hint')) {
+      operationDay.addEventListener('input', () => { hint.hidden = hint.dataset.day > operationDay.value; });
+      hint.addEventListener('click', () => {
+        const code = hint.dataset.code;
+        if (code === 'custom') document.getElementById('alias').value = hint.dataset.alias;
+        document.getElementById('item-' + code).value = hint.dataset.product;
+        document.getElementById('rate-' + code).value = hint.dataset.rate;
+        document.getElementById('confirmation')?.remove();
+      });
+    }
+    registerKind.form.addEventListener('input', () => document.getElementById('confirmation')?.remove());
+  }
+</script>
+{% endblock %}

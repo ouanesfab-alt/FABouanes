@@ -48,7 +48,7 @@ def _validate_expense_amount(amount: Decimal | float) -> Decimal:
 
 
 async def add_expense(
-    db: AsyncSession, date: Any, category: str, description: str, amount: Decimal | float, method: str = "cash"
+    db: AsyncSession, date: Any, category: str, description: str | None, amount: Decimal | float, method: str = "cash"
 ) -> int:
     valid_amount = _validate_expense_amount(amount)
     expense_id = await _db_create(db, date, category, description, valid_amount, method)
@@ -64,7 +64,13 @@ async def add_expense(
 
 
 async def modify_expense(
-    db: AsyncSession, expense_id: int, date: Any, category: str, description: str, amount: Decimal | float, method: str = "cash"
+    db: AsyncSession,
+    expense_id: int,
+    date: Any,
+    category: str,
+    description: str | None,
+    amount: Decimal | float,
+    method: str = "cash",
 ) -> bool:
     valid_amount = _validate_expense_amount(amount)
     before = await get_expense_by_id(db, expense_id)

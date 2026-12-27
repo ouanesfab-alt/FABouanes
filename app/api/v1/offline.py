@@ -65,21 +65,18 @@ async def sync_operation(request: Request, db: AsyncSession = Depends(get_async_
     try:
         if op_type == "create_sale":
             validated = SaleFormSchema(**payload)
-            service = SalesService(db)
-            result = await service.create_sale_from_form(validated)
+            result = await SalesService(db).create_sale_from_form(validated)
             res_payload = {"ok": True, "mode": result.get("mode"), "mutation_id": mutation_id}
         elif op_type == "create_purchase":
             validated = PurchaseFormSchema(**payload)
-            service = PurchaseService(db)
-            result = await service.create_purchase_from_form(validated)
+            result = await PurchaseService(db).create_purchase_from_form(validated)
             res_payload = {"ok": True, "mode": result.get("mode"), "mutation_id": mutation_id}
         elif op_type == "create_payment":
             payment_id, payment_type = await create_payment_from_form(payload, db=db)
             res_payload = {"ok": True, "id": payment_id, "payment_type": payment_type, "mutation_id": mutation_id}
         elif op_type == "create_production":
             ProductionBatchCreate.model_validate(payload)
-            service = ProductionService(db)
-            result = await service.create_production(payload)
+            result = await ProductionService(db).create_production(payload)
             res_payload = {"ok": True, "batch_id": result.get("batch_id"), "mutation_id": mutation_id}
         elif op_type == "create_expense":
             from app.modules.expenses.schemas import ExpenseCreateSchema
@@ -282,13 +279,11 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                         continue
                 if op_type == "create_sale":
                     validated = SaleFormSchema(**payload)
-                    service = SalesService(op_db)
-                    result = await service.create_sale_from_form(validated)
+                    result = await SalesService(op_db).create_sale_from_form(validated)
                     res_payload = {"ok": True, "mode": result.get("mode"), "mutation_id": mutation_id}
                 elif op_type == "create_purchase":
                     validated = PurchaseFormSchema(**payload)
-                    service = PurchaseService(op_db)
-                    result = await service.create_purchase_from_form(validated)
+                    result = await PurchaseService(op_db).create_purchase_from_form(validated)
                     res_payload = {"ok": True, "mode": result.get("mode"), "mutation_id": mutation_id}
                 elif op_type == "create_payment":
                     payment_id, payment_type = await create_payment_from_form(payload, db=op_db)
@@ -300,8 +295,7 @@ async def sync_operations_bulk(request: Request, db: AsyncSession = Depends(get_
                     }
                 elif op_type == "create_production":
                     ProductionBatchCreate.model_validate(payload)
-                    service = ProductionService(op_db)
-                    result = await service.create_production(payload)
+                    result = await ProductionService(op_db).create_production(payload)
                     res_payload = {"ok": True, "batch_id": result.get("batch_id"), "mutation_id": mutation_id}
                 elif op_type == "create_expense":
                     from app.modules.expenses.schemas import ExpenseCreateSchema

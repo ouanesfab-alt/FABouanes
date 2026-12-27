@@ -13,7 +13,7 @@ class APIResponse:
     @staticmethod
     def success(data: Any = None, message: str = "", status_code: int = 200, **kwargs) -> JSONResponse:
         """Return a standardized JSON success response."""
-        content = {"success": True, "ok": True}
+        content: dict[str, Any] = {"success": True, "ok": True}
         if data is not None:
             content["data"] = data
             content["users"] = data  # test compatibility

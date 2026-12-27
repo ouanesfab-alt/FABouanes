@@ -4,7 +4,7 @@ import json
 import logging
 import traceback
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import text
@@ -266,8 +266,11 @@ async def _list_admin_activity_impl(
         where.append("LOWER(action) = LOWER(:activity_action)")
         params["activity_action"] = normalized["activity_action"]
     if normalized["activity_date"]:
-        where.append("CAST(created_at AS DATE) = CAST(:activity_date AS DATE)")
-        params["activity_date"] = normalized["activity_date"]
+        try:
+            params["activity_date"] = date.fromisoformat(normalized["activity_date"])
+        except ValueError:
+            return []
+        where.append("created_at >= CAST(:activity_date AS DATE) AND created_at < CAST(:activity_date AS DATE) + 1")
     if normalized["activity_type"]:
         where.append("LOWER(COALESCE(entity_type, '')) = LOWER(:activity_type)")
         params["activity_type"] = normalized["activity_type"]

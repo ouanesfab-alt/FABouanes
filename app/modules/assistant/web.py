@@ -51,6 +51,8 @@ def _resolve_api_key(req_api_key: str, allow_persist: bool = False) -> str:
             stored_key_decrypted = decrypt_val(stored_key_encrypted, get_encryption_key()) or ""
             if api_key != stored_key_decrypted:
                 encrypted_key = encrypt_val(api_key, get_encryption_key())
+                if not encrypted_key:
+                    raise ValueError("Chiffrement de la clé impossible")
                 db_manager.set_setting("gemini_api_key", encrypted_key)
         except Exception as exc:
             _logger.warning("Failed persisting encrypted API key: %s", exc)
@@ -202,9 +204,10 @@ async def assistant_chat(request: Request):
 
         message_text_for_llm, audio_inline = _parse_audio_message(message)
 
-        new_message = {"role": "user", "parts": [{"text": message_text_for_llm}]}
+        parts: list[dict[str, object]] = [{"text": message_text_for_llm}]
         if audio_inline:
-            new_message["parts"].append({"inlineData": audio_inline})
+            parts.append({"inlineData": audio_inline})
+        new_message = {"role": "user", "parts": parts}
 
         _handle_file_attachment(file_obj, new_message)
 
@@ -235,6 +238,8 @@ async def save_settings(request: Request):
         # Si la clé saisie n'est pas masquée, on la chiffre avant de l'enregistrer
         if not api_key.startswith("••••"):
             encrypted_key = encrypt_val(api_key, get_encryption_key())
+            if not encrypted_key:
+                return JSONResponse({"success": False, "error": "Chiffrement impossible."}, status_code=500)
             db_manager.set_setting("gemini_api_key", encrypted_key)
 
     if selected_model:
@@ -321,16 +326,21 @@ async def save_assistant_thread(request: Request):
         return JSONResponse({"success": False, "error": "Non autorisé"}, status_code=403)
     try:
         data = await request.json()
-        thread_id = str(data.get("thread_id", "")).strip()
-        title = str(data.get("title", "Discussion")).strip()
-        history = data.get("history", [])
-
-        if not thread_id:
-            return JSONResponse({"success": False, "error": "thread_id manquant"}, status_code=400)
-
+    except ValueError:
+        return JSONResponse({"success": False, "error": "JSON invalide"}, status_code=400)
+    if not isinstance(data, dict):
+        return JSONResponse({"success": False, "error": "Objet attendu"}, status_code=400)
+    thread_id = data.get("thread_id")
+    title = data.get("title", "Discussion")
+    history = data.get("history", [])
+    if not isinstance(thread_id, str) or not thread_id.strip():
+        return JSONResponse({"success": False, "error": "thread_id manquant"}, status_code=400)
+    if not isinstance(title, str) or not isinstance(history, list) or not all(isinstance(item, dict) for item in history):
+        return JSONResponse({"success": False, "error": "Discussion invalide"}, status_code=400)
+    try:
         from app.modules.assistant.history import async_persist_thread
 
-        ok = await async_persist_thread(thread_id, title, history)
+        ok = await async_persist_thread(thread_id.strip(), title.strip(), history)
         return JSONResponse({"success": ok})
     except Exception:
         _logger.exception("Failed to save assistant thread")

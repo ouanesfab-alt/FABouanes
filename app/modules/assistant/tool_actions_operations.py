@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 import logging
+from sqlmodel import col
 from typing import Any, Dict
 
 from app.core.uow import unit_of_work
@@ -43,7 +44,6 @@ async def handle_operations(
             service = SalesService(session)
             res = await service.create_sale_from_form(schema)
             if not is_fully_paid and amount_paid_dec > Decimal("0") and client_id:
-                from app.core.models import RawSale, Sale
                 from app.modules.payments.schemas import PaymentFormSchema
                 from app.modules.payments.service import PaymentsService
 
@@ -59,16 +59,7 @@ async def handle_operations(
                     payment_type="versement",
                     notes=f"Paiement partiel vente {res.get('sale_id') or res.get('document_id') or first_id}",
                 )
-                await pay_service.create_payment_from_form(pay_schema)
-
-                if first_kind in ("finished", "raw") and first_id:
-                    sale_model = Sale if first_kind == "finished" else RawSale
-                    sale_obj = await session.get(sale_model, int(first_id))
-                    if isinstance(sale_obj, (Sale, RawSale)):
-                        paid_clamped = min(amount_paid_dec, Decimal(str(sale_obj.total or 0)))
-                        sale_obj.amount_paid = paid_clamped
-                        sale_obj.balance_due = max(Decimal("0.00"), Decimal(str(sale_obj.total or 0)) - paid_clamped)
-                        session.add(sale_obj)
+                await pay_service.create_payment_from_form(pay_schema, commit=False)
         return {"success": True, "sale_id": res.get("sale_id") or res.get("document_id") or res.get("print_item_id")}
 
     elif func_name == "add_purchase":
@@ -92,12 +83,11 @@ async def handle_operations(
         )
         schema = PurchaseFormSchema(supplier_id=supplier_id, notes=notes, lines=[line])
         async with unit_of_work(session_factory=lambda: session_maker) as session:
-            service = PurchaseService(session)
-            res = await service.create_purchase_from_form(schema)
+            res = await PurchaseService(session).create_purchase_from_form(schema)
         return {"success": True, "purchase_id": res.get("first_purchase_id") or res.get("purchase_id") or res.get("document_id")}
 
     elif func_name == "add_payment":
-        client_id = int(func_args.get("client_id"))
+        client_id = int(func_args["client_id"])
         amount = sanitize_numeric(func_args.get("amount"))
         payment_type = str(func_args.get("payment_type", "versement")).strip().lower()
         # Ensure it is exactly one of the accepted payments enums: versement or avance
@@ -109,13 +99,12 @@ async def handle_operations(
 
         schema = PaymentFormSchema(client_id=client_id, amount=amount, payment_type=payment_type, notes=notes)
         async with unit_of_work(session_factory=lambda: session_maker) as session:
-            service = PaymentsService(session)
-            res = await service.create_payment_from_form(schema)
-        return {"success": True, "payment_id": res[0]}
+            payment = await PaymentsService(session).create_payment_from_form(schema, commit=False)
+        return {"success": True, "payment_id": payment[0]}
 
     elif func_name == "delete_operation":
         tx_kind = func_args.get("tx_kind")
-        tx_id = int(func_args.get("tx_id"))
+        tx_id = int(func_args["tx_id"])
         success = False
         async with unit_of_work(session_factory=lambda: session_maker) as session:
             if tx_kind in ("sale_finished", "sale_raw", "sale"):
@@ -135,13 +124,11 @@ async def handle_operations(
             elif tx_kind == "purchase":
                 from app.modules.purchases.service import PurchaseService
 
-                service = PurchaseService(session)
-                success = await service.delete_purchase_by_id(tx_id)
+                success = await PurchaseService(session).delete_purchase_by_id(tx_id)
             elif tx_kind == "payment":
                 from app.modules.payments.service import PaymentsService
 
-                service = PaymentsService(session)
-                success = await service.delete_payment_by_id(tx_id)
+                success = await PaymentsService(session).delete_payment_by_id(tx_id)
         if not success:
             return {"error": f"Opération {tx_kind} {tx_id} introuvable."}
         return {"success": True, "message": f"Opération {tx_kind} {tx_id} supprimée."}
@@ -174,12 +161,12 @@ async def handle_operations(
         }
         payment_method = method_map.get(payment_method, "cash")
 
-        import datetime
+        from datetime import date
 
         from app.modules.expenses.schemas import ExpenseCreateSchema
 
         schema = ExpenseCreateSchema(
-            date=datetime.date.today(),
+            date=date.today(),
             category=category,
             description=description,
             amount=amount,
@@ -192,23 +179,20 @@ async def handle_operations(
                 db=session,
                 date=schema.date.isoformat(),
                 category=schema.category,
-                description=schema.description,
+                description=schema.description or "",
                 amount=schema.amount,
                 method=schema.payment_method,
             )
         return {"success": True, "message": "Dépense enregistrée.", "expense_id": expense_id}
 
     elif func_name == "modify_expense":
-        expense_id = int(func_args.get("expense_id"))
-        category = func_args.get("category")
-        if category:
-            category = EXPENSE_CATEGORY_MAP.get(str(category).strip().lower(), str(category).strip().lower())
-        amount = func_args.get("amount")
-        if amount is not None:
-            amount = sanitize_numeric(amount)
-        description = func_args.get("description")
-        if description:
-            description = str(description).strip()
+        expense_id = int(func_args["expense_id"])
+        category_update = func_args.get("category")
+        if category_update:
+            category_key = str(category_update).strip().lower()
+            category_update = EXPENSE_CATEGORY_MAP.get(category_key, category_key)
+        amount_update = func_args.get("amount")
+        description_update = func_args.get("description")
         from app.modules.expenses.service import get_expense, modify_expense
 
         async with unit_of_work(session_factory=lambda: session_maker) as session:
@@ -216,9 +200,9 @@ async def handle_operations(
             if not db_exp:
                 return {"error": f"Dépense ID {expense_id} introuvable."}
             new_date = db_exp.date
-            new_category = category if category is not None else db_exp.category
-            new_amount = amount if amount is not None else db_exp.amount
-            new_description = description if description is not None else db_exp.description
+            new_category = category_update if category_update is not None else db_exp.category
+            new_amount = sanitize_numeric(amount_update) if amount_update is not None else db_exp.amount
+            new_description = str(description_update).strip() if description_update is not None else db_exp.description or ""
             new_method = db_exp.payment_method
             await modify_expense(
                 db=session,
@@ -232,7 +216,7 @@ async def handle_operations(
         return {"success": True, "message": f"Dépense {expense_id} modifiée."}
 
     elif func_name == "delete_expense":
-        expense_id = int(func_args.get("expense_id"))
+        expense_id = int(func_args["expense_id"])
         from app.modules.expenses.service import remove_expense
 
         success = False
@@ -245,13 +229,13 @@ async def handle_operations(
     elif func_name == "add_supplier_payment":
         from app.modules.purchases.service import create_supplier_payment
 
-        supplier_id = int(func_args.get("supplier_id"))
+        supplier_id = int(func_args["supplier_id"])
         amount = sanitize_numeric(func_args.get("amount"))
         payment_type = str(func_args.get("payment_type", "versement")).strip().lower()
         if payment_type not in ("versement", "avance"):
             return {"error": "Type de paiement fournisseur invalide."}
         notes = str(func_args.get("notes", "")).strip()
-        purchase_id = int(func_args.get("purchase_id")) if func_args.get("purchase_id") else None
+        purchase_id = int(func_args["purchase_id"]) if func_args.get("purchase_id") else None
 
         if amount <= 0:
             return {"error": "Le montant du versement doit être supérieur à 0."}
@@ -277,7 +261,7 @@ async def handle_operations(
 
     elif func_name == "get_print_link":
         dt = func_args.get("doc_type", "").lower()
-        item_id = int(func_args.get("item_id"))
+        item_id = int(func_args["item_id"])
         allowed = {
             "sale_finished": f"/print/sale_finished/{item_id}",
             "sale_raw": f"/print/sale_raw/{item_id}",
@@ -446,7 +430,7 @@ async def handle_operations(
         product_type = str(func_args.get("product_type", "all")).strip().lower()
         product_name = str(func_args.get("product_name", "")).strip().lower()
 
-        from sqlmodel import col, select
+        from sqlmodel import select
 
         from app.core.models import FinishedProduct, RawMaterial
 
@@ -550,9 +534,9 @@ async def handle_operations(
                 )
                 doc_filters = []
                 if sale_ids:
-                    doc_filters.append(Payment.sale_id.in_(sale_ids))
+                    doc_filters.append(col(Payment.sale_id).in_(sale_ids))
                 if raw_sale_ids:
-                    doc_filters.append(Payment.raw_sale_id.in_(raw_sale_ids))
+                    doc_filters.append(col(Payment.raw_sale_id).in_(raw_sale_ids))
                 stmt = stmt.where(or_(*doc_filters) if doc_filters else false())
 
             res = await session.execute(stmt)

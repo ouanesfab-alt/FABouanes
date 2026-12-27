@@ -7,9 +7,11 @@ import csv
 from contextlib import aclosing
 import io
 import logging
+import os
 import re
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -18,11 +20,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.async_db import get_async_session
 from app.core.audit import _csv_safe
+from app.core.permissions import ROLE_ADMIN, has_permission, normalize_role
 from app.infra.perf_cache import async_cached_result
 from app.core.rate_limit import limiter
 from app.core.runtime_paths import paths
 from app.modules.reports.bon_space_service import find_bon_space_document, list_bon_space_documents
 from app.modules.reports.service import ReportsService
+from app.modules.sales.repository import SaleRepository
+from app.modules.workbooks.designation import PRODUCTS
+from app.modules.workbooks.preview import catalog_rates, preview
+from app.modules.workbooks.reader import PAGE_SIZE, MissingPage, UnreadableWorkbook, list_books, read_page
+from app.modules.workbooks.web import router as register_router
 from app.utils.tool_pages import (
     create_user_note,
     delete_pdf_reader_file,
@@ -38,6 +46,7 @@ from app.web.deps import csrf_protect, flash, get_current_user, require_permissi
 logger = logging.getLogger("fabouanes.web.report_pages")
 
 router = APIRouter()
+router.include_router(register_router)
 
 
 def get_reports_service(db: AsyncSession = Depends(get_async_session)) -> ReportsService:
@@ -365,6 +374,91 @@ async def service_worker():
     return FileResponse(sw_path, media_type="application/javascript", headers=headers)
 
 
+@router.get("/bons/registre", name="register_browser")
+@router.post("/bons/registre", name="register_draft")
+async def register_browser(
+    request: Request, book: str = "", sheet: int = 0, page: int = 1, compose: bool = False,
+    db: AsyncSession = Depends(get_async_session),
+):
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    if normalize_role(user.get("role")) != ROLE_ADMIN:
+        raise HTTPException(status_code=403, detail="Accès réservé aux administrateurs")
+    if request.method == "POST" and not (book and compose):
+        raise HTTPException(status_code=400, detail="Sélectionnez un classeur")
+    location = os.getenv("FAB_REGISTER_DIR", "").strip()
+    files = []
+    selected = None
+    content = None
+    message = None
+    status = 200
+    try:
+        if not location:
+            message = "Indiquez le dossier des classeurs dans FAB_REGISTER_DIR puis redémarrez l’application."
+        elif not Path(location).is_absolute():
+            message = "FAB_REGISTER_DIR doit être un chemin absolu."
+            status = 503
+        else:
+            folder = Path(location)
+            files = await asyncio.to_thread(list_books, folder)
+            if book:
+                selected = next((item for item in files if item.key == book), None)
+                if selected is None:
+                    raise MissingPage
+                content = await asyncio.to_thread(read_page, folder / selected.name, sheet, page)
+    except MissingPage:
+        message, status = "Classeur ou feuille introuvable. Actualisez la liste.", 404
+    except UnreadableWorkbook:
+        message, status = "Classeur illisible, protégé ou trop volumineux pour l’aperçu.", 422
+    except OSError:
+        message, status = "Dossier ou classeur inaccessible. Vérifiez le chemin et les droits de lecture.", 503
+    form_context = await _preview_context(request, db) if compose and content else {}
+    return templates.TemplateResponse(
+        "register_browser.html",
+        template_context(
+            request, files=files, selected=selected, content=content, message=message,
+            sheet=sheet, page=page, first_row=(page - 1) * PAGE_SIZE + 1,
+            compose=compose, **form_context,
+            write_enabled=os.getenv("FAB_REGISTER_WRITE") == "1",
+        ),
+        status_code=status,
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
+
+@router.get("/bons/saisie", name="register_preview")
+@router.post("/bons/saisie", name="register_preview_submit")
+async def register_preview(request: Request, db: AsyncSession = Depends(get_async_session)):
+    for permission in ("operations.write", "catalog.read"):
+        denied = require_permission(request, permission)
+        if denied:
+            return denied
+    return templates.TemplateResponse(
+        "register_preview.html",
+        template_context(request, **await _preview_context(request, db)),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+async def _preview_context(request: Request, db: AsyncSession) -> dict:
+    text = ""
+    draft = None
+    error = None
+    if request.method == "POST":
+        await csrf_protect(request)
+        form = await request.form()
+        text = str(form.get("entries", ""))
+        rates = {code: str(form.get(code, "")) for code in PRODUCTS}
+        try:
+            draft = preview(text, rates)
+        except ValueError as exc:
+            error = str(exc)
+    else:
+        rates = catalog_rates(await SaleRepository(db).list_sellable_items())
+    return {"entries": text, "rates": rates, "products": PRODUCTS, "draft": draft, "error": error}
+
+
 @router.get("/pdf-reader", name="pdf_reader")
 @router.get("/bons", name="bons_space")
 async def pdf_reader(request: Request, db: AsyncSession = Depends(get_async_session)):
@@ -384,6 +478,11 @@ async def pdf_reader(request: Request, db: AsyncSession = Depends(get_async_sess
         template_context(
             request,
             files=list_pdf_reader_files(),
+            can_browse=normalize_role(get_current_user(request).get("role")) == ROLE_ADMIN,
+            can_preview=all(
+                has_permission(get_current_user(request), permission)
+                for permission in ("operations.write", "catalog.read")
+            ),
             documents=documents,
             selected_doc=selected,
             missing_doc_key=missing_doc_key,

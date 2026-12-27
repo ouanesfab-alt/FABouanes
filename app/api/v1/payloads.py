@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
+from sqlmodel import col
 from sqlalchemy import case, column, func, literal_column, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -88,8 +89,8 @@ async def production_payload(batch_id: int, db: AsyncSession):
     stmt = (
         select(
             ProductionBatch,
-            FinishedProduct.name.label("product_name"),
-            FinishedProduct.default_unit.label("product_unit"),
+            col(FinishedProduct.name).label("product_name"),
+            col(FinishedProduct.default_unit).label("product_unit"),
         )
         .join(FinishedProduct, FinishedProduct.id == ProductionBatch.finished_product_id)
         .where(ProductionBatch.id == batch_id)
@@ -109,8 +110,8 @@ async def purchase_payload(purchase_id: int, db: AsyncSession):
         select(
             Purchase,
             func.coalesce(Supplier.name, "Sans fournisseur").label("supplier_name"),
-            RawMaterial.name.label("material_name"),
-            RawMaterial.unit.label("material_unit"),
+            col(RawMaterial.name).label("material_name"),
+            col(RawMaterial.unit).label("material_unit"),
         )
         .join(RawMaterial, RawMaterial.id == Purchase.raw_material_id)
         .outerjoin(Supplier, Supplier.id == Purchase.supplier_id)
@@ -133,7 +134,7 @@ async def sale_payload(kind: str, row_id: int, db: AsyncSession):
             select(
                 Sale,
                 func.coalesce(Client.name, "Comptoir").label("client_name"),
-                FinishedProduct.name.label("item_name"),
+                col(FinishedProduct.name).label("item_name"),
                 literal_column("'Produit fini'").label("item_kind"),
                 literal_column("'finished'").label("row_kind"),
                 func.concat("finished:", Sale.finished_product_id).label("item_key"),
@@ -161,7 +162,7 @@ async def sale_payload(kind: str, row_id: int, db: AsyncSession):
             select(
                 RawSale,
                 func.coalesce(Client.name, "Comptoir").label("client_name"),
-                RawMaterial.name.label("item_name"),
+                col(RawMaterial.name).label("item_name"),
                 literal_column("'Matiere premiere'").label("item_kind"),
                 literal_column("'raw'").label("row_kind"),
                 func.concat("raw:", RawSale.raw_material_id).label("item_key"),
@@ -218,7 +219,7 @@ async def payment_payload(payment_id: int, db: AsyncSession):
     stmt = (
         select(
             Payment,
-            Client.name.label("client_name"),
+            col(Client.name).label("client_name"),
             case(
                 (Payment.sale_kind == "finished", func.concat("finished:", Payment.sale_id)),
                 (Payment.sale_kind == "raw", func.concat("raw:", Payment.raw_sale_id)),

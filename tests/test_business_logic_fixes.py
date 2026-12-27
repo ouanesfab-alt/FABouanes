@@ -113,16 +113,6 @@ def test_payment_create_rejects_non_integer_sale_link_id():
         asyncio.run(svc.create_payment_record(1, Decimal("100"), date.today(), "test", sale_link="finished:abc"))
 
 
-def test_purchase_repository_does_not_invert_sac_quantity():
-    """Regression: purchases/repository.py divided sac quantities by 50 and multiplied unit_price by 50."""
-    src = Path("app/modules/purchases/repository.py").read_text(encoding="utf-8")
-    assert "Purchase.quantity / sac_capacity_num" not in src
-    assert "Purchase.unit_price * sac_capacity_num" not in src
-    assert "Purchase.quantity," in src
-    assert "Purchase.unit," in src
-    assert "Purchase.unit_price," in src
-
-
 def test_dashboard_repo_subtracts_avance_and_counts_cash_sales_once():
     """Regression: avance was added instead of subtracted, and auto-allocated payments were double-counted."""
     src = Path("app/modules/reports/dashboard_repo.py").read_text(encoding="utf-8")

@@ -158,14 +158,15 @@ def _trigger_local_handlers(
         with _listeners_lock:
             handlers_snapshot = list(_listeners.get(pattern, []))
         for handler in handlers_snapshot:
-            if skip_default and handler.__name__ in default_names:
+            handler_name = getattr(handler, "__name__", type(handler).__name__)
+            if skip_default and handler_name in default_names:
                 continue
             try:
                 handler(event)
             except Exception:
                 logger.exception(
                     "Event handler error: %s on pattern '%s' for event %s.%s",
-                    handler.__name__,
+                    handler_name,
                     pattern,
                     event.action,
                     event.entity_type,

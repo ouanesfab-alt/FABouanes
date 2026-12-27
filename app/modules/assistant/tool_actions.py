@@ -125,7 +125,7 @@ async def execute_tool_action(func_name: str, func_args: dict, user_role: str = 
 
         return serialize_for_json(res)
     except Exception as e:
-        logger.error("Error executing agent action %s with args %s: %s", func_name, func_args, e, exc_info=True)
+        logger.error("Error executing agent action %s: %s", func_name, e, exc_info=True)
         log_structured_failure(func_name, str(e), func_args)
         return {"error": str(e)}
 
@@ -206,7 +206,7 @@ async def _execute_tool_action_inner(
 
     if func_name == "batch_execute_actions":
         actions = func_args.get("actions", [])
-        results = []
+        results: list[dict[str, Any]] = []
         for idx, act in enumerate(actions):
             sub_name = act.get("name")
             sub_args = act.get("args", {})

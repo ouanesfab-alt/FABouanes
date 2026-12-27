@@ -15,6 +15,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1._common import add_cache_headers
 from app.api.v1.clients import _fetch_client_history
@@ -47,52 +48,29 @@ async def api_ping():
     return JSONResponse({"ok": True, "service": "FABOuanes"})
 
 
+async def _auth_fields(request: Request) -> dict[str, str]:
+    media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    try:
+        if media_type in {"application/x-www-form-urlencoded", "multipart/form-data"}:
+            async with request.form() as form:
+                return {key: value for key, value in form.items() if isinstance(value, str)}
+        body = await request.json()
+        if isinstance(body, dict):
+            return {key: value for key, value in body.items() if isinstance(value, str)}
+    except (ValueError, StarletteHTTPException):
+        logger.debug("Malformed mobile authentication payload")
+    return {}
+
+
 @router.post("/auth/token")
 @limiter.limit("5/minute")
 async def mobile_login(request: Request):
-    """
-    POST {"username": "...", "password": "..."} or Form/URL-encoded fields
-    → {"access_token": "...", "refresh_token": "...", "token_type": "bearer"}
-    """
-    username = ""
-    password = ""
-    content_type = request.headers.get("content-type", "")
-
-    if "application/json" in content_type:
-        try:
-            body = await request.json()
-            if isinstance(body, dict):
-                username = body.get("username", "")
-                password = body.get("password", "")
-        except Exception as e:
-            logger.warning("Failed to parse JSON body for mobile login: %s", e)
-    elif "application/x-www-form-urlencoded" in content_type or "multipart/form-data" in content_type:
-        try:
-            form = await request.form()
-            username = form.get("username", "")
-            password = form.get("password", "")
-        except Exception as e:
-            logger.warning("Failed to parse Form data for mobile login: %s", e)
-    else:
-        # Fallback: try parsing JSON first, then Form
-        try:
-            body = await request.json()
-            if isinstance(body, dict):
-                username = body.get("username", "")
-                password = body.get("password", "")
-        except Exception as e1:
-            logger.debug("Fallback JSON parse failed for mobile login: %s", e1)
-            try:
-                form = await request.form()
-                username = form.get("username", "")
-                password = form.get("password", "")
-            except Exception as e2:
-                logger.debug("Fallback Form parse failed for mobile login: %s", e2)
-
-    user = await verify_credentials(
-        str(username or "").strip(),
-        str(password or ""),
-    )
+    fields = await _auth_fields(request)
+    username = fields.get("username", "").strip()
+    password = fields.get("password", "")
+    if not username or not password:
+        raise HTTPException(401, "Identifiants invalides")
+    user = await verify_credentials(username, password)
     if not user:
         raise HTTPException(401, "Identifiants invalides")
     return {
@@ -106,40 +84,11 @@ async def mobile_login(request: Request):
 @router.post("/auth/refresh")
 @limiter.limit("10/minute")
 async def mobile_refresh(request: Request):
-    """Renouvelle l'access_token depuis un refresh_token valide (JSON or Form)."""
-    refresh_token = ""
-    content_type = request.headers.get("content-type", "")
-
-    if "application/json" in content_type:
-        try:
-            body = await request.json()
-            if isinstance(body, dict):
-                refresh_token = body.get("refresh_token", "")
-        except Exception as e:
-            logger.warning("Failed to parse JSON body for mobile refresh: %s", e)
-    elif "application/x-www-form-urlencoded" in content_type or "multipart/form-data" in content_type:
-        try:
-            form = await request.form()
-            refresh_token = form.get("refresh_token", "")
-        except Exception as e:
-            logger.warning("Failed to parse Form data for mobile refresh: %s", e)
-    else:
-        try:
-            body = await request.json()
-            if isinstance(body, dict):
-                refresh_token = body.get("refresh_token", "")
-        except Exception as e1:
-            logger.debug("Fallback JSON parse failed for mobile refresh: %s", e1)
-            try:
-                form = await request.form()
-                refresh_token = form.get("refresh_token", "")
-            except Exception as e2:
-                logger.debug("Fallback Form parse failed for mobile refresh: %s", e2)
-
+    fields = await _auth_fields(request)
+    refresh_token = fields.get("refresh_token", "")
     if not refresh_token:
         raise HTTPException(401, "Refresh token requis")
-
-    user, new_refresh_token = rotate_mobile_refresh_token(str(refresh_token))
+    user, new_refresh_token = rotate_mobile_refresh_token(refresh_token)
     return {
         "access_token": create_access_token(user["id"], user["role"]),
         "refresh_token": new_refresh_token,

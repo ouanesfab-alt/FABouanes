@@ -54,18 +54,11 @@ def clean_unconfirmed_tool_calls(messages: List[Dict[str, Any]]) -> List[Dict[st
                 logger.info(
                     "Assistant: Suppression de l'appel de fonction non confirmé dans l'historique pour éviter les doublons et les erreurs API"
                 )
-                new_msg = dict(msg)
-                if "parts" in new_msg and isinstance(new_msg["parts"], list):
-                    new_parts = [p for p in new_msg["parts"] if isinstance(p, dict) and "text" in p]
+                parts = msg.get("parts")
+                if isinstance(parts, list):
+                    new_parts = [part for part in parts if isinstance(part, dict) and "text" in part]
                     if new_parts:
-                        new_msg["parts"] = new_parts
-                    else:
-                        new_msg = None
-                else:
-                    new_msg = None
-
-                if new_msg:
-                    cleaned.append(new_msg)
+                        cleaned.append({**msg, "parts": new_parts})
                 i += 1
                 continue
 

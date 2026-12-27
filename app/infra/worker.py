@@ -45,7 +45,8 @@ async def generate_invoice_pdf_task(ctx: dict[str, Any], payload: dict[str, Any]
 
     await update_task_progress(job_id, 40, "Génération des layouts de facturation...")
 
-    await asyncio.to_thread(generate_invoice_pdf, payload, username)
+    if await asyncio.to_thread(generate_invoice_pdf, payload, username) is None:
+        raise RuntimeError("Invoice PDF generation unavailable")
 
     await update_task_progress(job_id, 90, "Finalisation de l'écriture du flux PDF...")
     await asyncio.sleep(0.2)
@@ -498,10 +499,9 @@ async def execute_job(job_id: int, task_name: str, payload_str: str) -> None:
         if not isinstance(args, list) or not isinstance(kwargs, dict):
             raise ValueError("Invalid job arguments")
 
-        if inspect.iscoroutinefunction(func):
-            await func(ctx, *args, **kwargs)
-        else:
-            func(ctx, *args, **kwargs)
+        result = func(ctx, *args, **kwargs)
+        if inspect.isawaitable(result):
+            await result
 
         updated = await execute_sql_async(
             "UPDATE background_jobs SET status = 'completed', completed_at = CURRENT_TIMESTAMP "

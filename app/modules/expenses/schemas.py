@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import datetime as _dt
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
 
-class ExpenseBaseSchema(BaseModel):
+class ExpenseFields(BaseModel):
     date: _dt.date = Field(..., description="Date de la dépense (format YYYY-MM-DD)")
     category: Literal[
         "general",
@@ -22,7 +22,6 @@ class ExpenseBaseSchema(BaseModel):
         "autre",
     ] = Field(default="general", description="Catégorie de la dépense")
     description: str | None = Field(default=None, description="Description de la charge")
-    amount: Decimal = Field(default=Decimal("0.00"), gt=Decimal("0.00"), description="Montant financier de la dépense")
     payment_method: Literal["cash", "cheque", "virement", "autre"] = Field(
         default="cash", description="Moyen de paiement"
     )
@@ -34,6 +33,10 @@ class ExpenseBaseSchema(BaseModel):
             return None
         cleaned = val.strip()
         return cleaned if cleaned else None
+
+
+class ExpenseBaseSchema(ExpenseFields):
+    amount: Decimal = Field(gt=Decimal("0.00"), description="Montant financier de la dépense")
 
     @field_validator("amount", mode="before")
     @classmethod
@@ -48,7 +51,7 @@ class ExpenseBaseSchema(BaseModel):
             # Handle comma and space formatting from European/French forms
             cleaned = str(val).replace(",", ".").replace(" ", "").strip()
             return Decimal(cleaned)
-        except (ValueError, TypeError) as e:
+        except (InvalidOperation, ValueError, TypeError) as e:
             raise ValueError("Le montant doit être un nombre valide.") from e
 
 
@@ -60,7 +63,7 @@ class ExpenseUpdateSchema(ExpenseBaseSchema):
     pass
 
 
-class ExpenseOutSchema(ExpenseBaseSchema):
+class ExpenseOutSchema(ExpenseFields):
     id: int = Field(..., description="Identifiant unique de la dépense")
     amount: float = Field(default=0.0, description="Montant financier de la dépense")
 

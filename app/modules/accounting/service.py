@@ -8,6 +8,7 @@ from datetime import datetime as dt_class
 import logging
 from typing import Any
 
+from sqlmodel import col
 from sqlalchemy import (
     Integer,
     Numeric,
@@ -174,7 +175,7 @@ async def _transactions_context_impl(
             else_=p_unit_raw,
         )
         p_designation = case(
-            (Purchase.finished_product_id.isnot(None), FinishedProduct.name),
+            (col(Purchase.finished_product_id).isnot(None), FinishedProduct.name),
             else_=func.coalesce(func.nullif(func.trim(Purchase.custom_item_name), ""), RawMaterial.name),
         )
 
@@ -182,18 +183,18 @@ async def _transactions_context_impl(
             select(
                 literal("Achat").label("tx_type"),
                 literal("purchase").label("tx_kind"),
-                Purchase.id.label("id"),
-                Purchase.purchase_date.label("tx_date"),
+                col(Purchase.id).label("id"),
+                col(Purchase.purchase_date).label("tx_date"),
                 func.coalesce(Supplier.name, "-").label("partner_name"),
                 p_designation.label("designation"),
                 p_qty.label("quantity"),
                 p_unit.label("unit"),
                 p_price.label("unit_price"),
-                Purchase.total.label("total"),
+                col(Purchase.total).label("total"),
                 cast(None, Numeric).label("paid"),
                 cast(None, Numeric).label("due"),
-                Purchase.document_id.label("document_id"),
-                Purchase.created_at.label("tx_created_at"),
+                col(Purchase.document_id).label("document_id"),
+                col(Purchase.created_at).label("tx_created_at"),
             )
             .select_from(Purchase)
             .outerjoin(Supplier, Supplier.id == Purchase.supplier_id)
@@ -222,19 +223,19 @@ async def _transactions_context_impl(
     if filter_type in ("all", "sale"):
         sales_finished = (
             select(
-                Sale.id.label("id"),
-                Sale.document_id.label("document_id"),
+                col(Sale.id).label("id"),
+                col(Sale.document_id).label("document_id"),
                 literal("finished").label("row_kind"),
-                Sale.sale_date.label("sale_date"),
-                Client.name.label("client_name"),
-                FinishedProduct.name.label("item_name"),
-                Sale.quantity.label("quantity"),
-                Sale.unit.label("unit"),
-                Sale.unit_price.label("unit_price"),
-                Sale.total.label("total"),
-                Sale.amount_paid.label("amount_paid"),
-                Sale.balance_due.label("balance_due"),
-                Sale.created_at.label("created_at"),
+                col(Sale.sale_date).label("sale_date"),
+                col(Client.name).label("client_name"),
+                col(FinishedProduct.name).label("item_name"),
+                col(Sale.quantity).label("quantity"),
+                col(Sale.unit).label("unit"),
+                col(Sale.unit_price).label("unit_price"),
+                col(Sale.total).label("total"),
+                col(Sale.amount_paid).label("amount_paid"),
+                col(Sale.balance_due).label("balance_due"),
+                col(Sale.created_at).label("created_at"),
             )
             .select_from(Sale)
             .outerjoin(Client, Client.id == Sale.client_id)
@@ -243,19 +244,19 @@ async def _transactions_context_impl(
 
         sales_raw = (
             select(
-                RawSale.id.label("id"),
-                RawSale.document_id.label("document_id"),
+                col(RawSale.id).label("id"),
+                col(RawSale.document_id).label("document_id"),
                 literal("raw").label("row_kind"),
-                RawSale.sale_date.label("sale_date"),
-                Client.name.label("client_name"),
+                col(RawSale.sale_date).label("sale_date"),
+                col(Client.name).label("client_name"),
                 func.coalesce(func.nullif(func.trim(RawSale.custom_item_name), ""), RawMaterial.name).label("item_name"),
-                RawSale.quantity.label("quantity"),
-                RawSale.unit.label("unit"),
-                RawSale.unit_price.label("unit_price"),
-                RawSale.total.label("total"),
-                RawSale.amount_paid.label("amount_paid"),
-                RawSale.balance_due.label("balance_due"),
-                RawSale.created_at.label("created_at"),
+                col(RawSale.quantity).label("quantity"),
+                col(RawSale.unit).label("unit"),
+                col(RawSale.unit_price).label("unit_price"),
+                col(RawSale.total).label("total"),
+                col(RawSale.amount_paid).label("amount_paid"),
+                col(RawSale.balance_due).label("balance_due"),
+                col(RawSale.created_at).label("created_at"),
             )
             .select_from(RawSale)
             .outerjoin(Client, Client.id == RawSale.client_id)
@@ -303,11 +304,11 @@ async def _transactions_context_impl(
     if filter_type in ("all", "payment"):
         pay_designation = case(
             (
-                and_(Payment.sale_kind == "finished", Payment.sale_id.isnot(None)),
+                and_(Payment.sale_kind == "finished", col(Payment.sale_id).isnot(None)),
                 literal("Versement vente #") + cast(Payment.sale_id, String),
             ),
             (
-                and_(Payment.sale_kind == "raw", Payment.raw_sale_id.isnot(None)),
+                and_(Payment.sale_kind == "raw", col(Payment.raw_sale_id).isnot(None)),
                 literal("Versement vente matiere #") + cast(Payment.raw_sale_id, String),
             ),
             (
@@ -326,18 +327,18 @@ async def _transactions_context_impl(
             select(
                 pay_type_label.label("tx_type"),
                 literal("payment").label("tx_kind"),
-                Payment.id.label("id"),
-                Payment.payment_date.label("tx_date"),
-                Client.name.label("partner_name"),
+                col(Payment.id).label("id"),
+                col(Payment.payment_date).label("tx_date"),
+                col(Client.name).label("partner_name"),
                 pay_designation.label("designation"),
                 cast(None, Numeric).label("quantity"),
                 cast(None, String).label("unit"),
                 cast(None, Numeric).label("unit_price"),
-                Payment.amount.label("total"),
-                Payment.amount.label("paid"),
+                col(Payment.amount).label("total"),
+                col(Payment.amount).label("paid"),
                 cast(None, Numeric).label("due"),
                 cast(None, Integer).label("document_id"),
-                Payment.created_at.label("tx_created_at"),
+                col(Payment.created_at).label("tx_created_at"),
             )
             .select_from(Payment)
             .join(Client, Client.id == Payment.client_id)

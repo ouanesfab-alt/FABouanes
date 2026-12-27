@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Iterable
 from decimal import Decimal
 import json
 import math
@@ -11,6 +12,7 @@ from time import time
 from typing import Any, Dict, List, Tuple
 import uuid
 
+from sqlmodel import col
 from sqlalchemy import column, table
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,17 +40,20 @@ class ClientService:
     def __init__(self, session: AsyncSession):
         self.repo = ClientRepository(session)
 
-    async def _decrypt_client(self, client: Client | None) -> Client | None:
-        if not client:
-            return client
+    @staticmethod
+    def _decrypted_copy(client: Client, key: bytes | None) -> Client:
+        result = Client(**client.model_dump())
+        result.phone = decrypt_val(client.phone, key)
+        result.address = decrypt_val(client.address, key)
+        return result
+
+    async def _decrypt_client(self, client: Client) -> Client:
         stmt = select(ClientKey.client_id, ClientKey.encryption_key).where(ClientKey.client_id == client.id)
         res = await self.repo.session.execute(stmt)
         row = res.mappings().first()
         key = base64.b64decode(row["encryption_key"]) if row and row.get("encryption_key") else None
 
-        client.phone = decrypt_val(client.phone, key)
-        client.address = decrypt_val(client.address, key)
-        return client
+        return self._decrypted_copy(client, key)
 
     async def _decrypt_clients(self, clients: List[Client]) -> List[Client]:
         if not clients:
@@ -57,17 +62,13 @@ class ClientService:
         if not client_ids:
             return clients
 
-        stmt = select(ClientKey.client_id, ClientKey.encryption_key).where(ClientKey.client_id.in_(client_ids))
+        stmt = select(ClientKey.client_id, ClientKey.encryption_key).where(col(ClientKey.client_id).in_(client_ids))
         res = await self.repo.session.execute(stmt)
         keys_map = {}
         for row in res.all():
             keys_map[row[0]] = base64.b64decode(row[1])
 
-        for client in clients:
-            key = keys_map.get(client.id)
-            client.phone = decrypt_val(client.phone, key)
-            client.address = decrypt_val(client.address, key)
-        return clients
+        return [self._decrypted_copy(client, keys_map.get(client.id)) for client in clients]
 
     async def shred_client(self, client_id: int) -> bool:
         """Shreds a client's sensitive PII."""
@@ -99,7 +100,7 @@ class ClientService:
     async def get_client(self, client_id: int) -> Client | None:
         """Fetch client by ID."""
         client = await self.repo.get_by_id(client_id)
-        return await self._decrypt_client(client)
+        return await self._decrypt_client(client) if client is not None else None
 
     async def list_clients(
         self, search: str | None = None, page: int = 1, page_size: int = 25
@@ -148,7 +149,7 @@ class ClientService:
                 from app.core.security import decrypt_val
 
                 stmt_keys = select(ClientKey.client_id, ClientKey.encryption_key).where(
-                    ClientKey.client_id.in_(client_ids)
+                    col(ClientKey.client_id).in_(client_ids)
                 )
                 res_keys = await self.repo.session.execute(stmt_keys)
                 keys_map = {}
@@ -188,7 +189,7 @@ class ClientService:
         self.repo.session.add(ck)
         await self.repo.session.flush()
 
-        normalized_phone = normalize_phone_number(schema.phone)
+        normalized_phone = normalize_phone_number(schema.phone or "")
         created.phone = encrypt_val(normalized_phone, key)
         created.address = encrypt_val(schema.address, key)
 
@@ -249,7 +250,7 @@ class ClientService:
         client.name = schema.name
         provided = schema.model_fields_set
         if "phone" in provided:
-            client.phone = encrypt_val(normalize_phone_number(schema.phone), key)
+            client.phone = encrypt_val(normalize_phone_number(schema.phone or ""), key)
         if "address" in provided:
             client.address = encrypt_val(schema.address, key)
         if "notes" in provided:
@@ -510,7 +511,7 @@ class ClientService:
     def _discard_client_import_preview(self, token: str) -> None:
         self._preview_path(token).unlink(missing_ok=True)
 
-    async def _parse_client_import_files(self, files):
+    async def _parse_client_import_files(self, files: Iterable[Any]) -> dict[str, Any]:
         ensure_runtime_dirs()
         parsed_rows = []
         errors = []
@@ -554,7 +555,7 @@ class ClientService:
                         "opening_credit": opening,
                         "history_count": data["history_count"],
                         "status": "update" if existing else "create",
-                        "existing_id": int(existing.id) if existing else None,
+                        "existing_id": existing.id if existing else None,
                         "history_rows": rows,
                         "warnings": data.get("warnings") or [],
                         "nb_ecarts_solde": data.get("nb_ecarts_solde", 0),
@@ -631,8 +632,7 @@ class ClientService:
             all_clients = res.scalars().all()
 
             # Decrypt existing clients to compare phone and address
-            clients_list = list(all_clients)
-            await self._decrypt_clients(clients_list)
+            clients_list = await self._decrypt_clients(list(all_clients))
 
             # Build lookup by normalized name
             clients_by_name: dict[str, Client] = {}
@@ -646,7 +646,8 @@ class ClientService:
                 name_key = str(row["name"]).strip().casefold()
                 existing = clients_by_name.get(name_key)
                 if existing:
-                    existing_id = int(existing.id)
+                    assert existing.id is not None
+                    existing_id = existing.id
                     phone_to_set = existing.phone or row.get("phone") or ""
                     address_to_set = existing.address or row.get("address") or ""
                     safe_opening = max(0.0, float(row.get("opening_credit") or 0.0))
@@ -671,6 +672,7 @@ class ClientService:
                     )
                     created_client = await self.create_client(schema, _pending_events=pending_events)
                     created += 1
+                    assert created_client.id is not None
                     client_id = created_client.id
 
                 # Save history rows if present
@@ -764,6 +766,7 @@ class ClientService:
 
         # 2. Résoudre ou créer le client
         excel_phone = str(data.get("phone") or "").strip()
+        pending_events: list[DomainEvent] = []
         if client_id is not None:
             # Vérifier que le client existe
             client = await self.repo.get_by_id(client_id)
@@ -779,10 +782,11 @@ class ClientService:
                 schema = ClientCreateSchema(
                     name=client_name, phone=excel_phone, address="", notes="", opening_credit=opening_credit
                 )
-                created = await self.create_client(schema)
+                created = await self.create_client(schema, _pending_events=pending_events)
                 client_id = created.id
 
         # 3. Vérifier s'il y a déjà un historique importé
+        assert client_id is not None
         stmt_hist = (
             select(literal(1))
             .where(ClientHistory.client_id == client_id)
@@ -807,7 +811,7 @@ class ClientService:
         # 4. Mettre à jour le solde (opening_credit) et le téléphone manquant du client
         client_to_update = await self.repo.get_by_id(client_id)
         if client_to_update:
-            client_to_update.opening_credit = opening_credit
+            client_to_update.opening_credit = Decimal(str(opening_credit))
             stmt_key = select(ClientKey.client_id, ClientKey.encryption_key).where(
                 ClientKey.client_id == client_to_update.id
             )
@@ -869,6 +873,8 @@ class ClientService:
 
         solde_final = rows[-1]["solde_cumule"] if rows else opening_credit
         invalidate_client_cache(client_id)
+        for event in pending_events:
+            emit(event)
         emit(
             DomainEvent(
                 "update",

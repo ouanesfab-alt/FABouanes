@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 from decimal import Decimal
 
+from sqlmodel import col
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -83,7 +84,7 @@ async def _build_contacts_context(filter_type: str, filter_name: str, raw_filter
     client_ids = [r["id"] for r in row_dicts if r["contact_type"] == "Client" and r.get("id") is not None]
     keys_map: dict[int, bytes] = {}
     if client_ids:
-        stmt_keys = select(ClientKey.client_id, ClientKey.encryption_key).where(ClientKey.client_id.in_(client_ids))
+        stmt_keys = select(ClientKey.client_id, ClientKey.encryption_key).where(col(ClientKey.client_id).in_(client_ids))
         res_keys = await db.execute(stmt_keys)
         for key_row in res_keys.all():
             mapping = getattr(key_row, "_mapping", None)
@@ -137,6 +138,7 @@ async def _create_supplier_from_form_impl(form, db: AsyncSession) -> tuple[int, 
     await db.flush()
 
     supplier_id = new_supplier.id
+    assert supplier_id is not None
     created = await _get_supplier_impl(supplier_id, db)
     return supplier_id, created
 

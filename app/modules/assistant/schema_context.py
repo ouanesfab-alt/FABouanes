@@ -241,27 +241,35 @@ def _get_compact_business_snapshot() -> str:
 
     def _compute() -> str:
         try:
-            with db_manager.db_connection() as conn:
-                clients_n = conn.execute("SELECT COUNT(*) AS n FROM clients").fetchone()["n"]
-                suppliers_n = conn.execute("SELECT COUNT(*) AS n FROM suppliers").fetchone()["n"]
-                raw_n = conn.execute("SELECT COUNT(*) AS n FROM raw_materials").fetchone()["n"]
-                prod_n = conn.execute("SELECT COUNT(*) AS n FROM finished_products").fetchone()["n"]
-                low_raw = conn.execute(
-                    "SELECT COUNT(*) AS n FROM raw_materials WHERE COALESCE(alert_threshold, 0) > 0 AND stock_qty <= alert_threshold"
-                ).fetchone()["n"]
-                low_prod = conn.execute(
-                    "SELECT COUNT(*) AS n FROM finished_products WHERE COALESCE(alert_threshold, 0) > 0 AND stock_qty <= alert_threshold"
-                ).fetchone()["n"]
+            counts = db_manager.query_db(
+                """
+                SELECT (SELECT count(*) FROM clients) AS clients,
+                       (SELECT count(*) FROM suppliers) AS suppliers,
+                       raw.total AS materials, raw.low AS low_materials,
+                       finished.total AS products, finished.low AS low_products
+                FROM (
+                    SELECT count(*) AS total,
+                           count(*) FILTER (WHERE alert_threshold > 0 AND stock_qty <= alert_threshold) AS low
+                    FROM raw_materials
+                ) raw CROSS JOIN (
+                    SELECT count(*) AS total,
+                           count(*) FILTER (WHERE alert_threshold > 0 AND stock_qty <= alert_threshold) AS low
+                    FROM finished_products
+                ) finished
+                """,
+                one=True,
+            )
             return (
-                f"- État actuel ERP : {clients_n} clients, {suppliers_n} fournisseurs, "
-                f"{raw_n} matières premières ({low_raw} en alerte), "
-                f"{prod_n} produits finis ({low_prod} en alerte)."
+                f"- État actuel ERP : {counts['clients']} clients, {counts['suppliers']} fournisseurs, "
+                f"{counts['materials']} matières premières ({counts['low_materials']} en alerte), "
+                f"{counts['products']} produits finis ({counts['low_products']} en alerte)."
             )
         except Exception as exc:
             logger.debug("Business snapshot unavailable: %s", exc)
             return ""
 
-    return cached_result(("assistant_compact_snapshot",), _compute, ttl_seconds=60.0)
+    return cached_result(("assistant_compact_snapshot",), _compute, ttl_seconds=60.0,
+                         tags=("stock", "clients", "contacts_context", "catalog"))
 
 
 

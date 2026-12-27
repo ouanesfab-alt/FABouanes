@@ -56,7 +56,7 @@ class RawMaterialCreateSchema(BaseModel):
 
     @field_validator("stock_qty", "avg_cost", "sale_price", "alert_threshold", mode="before")
     @classmethod
-    def parse_fields(cls, val: any) -> Decimal:
+    def parse_fields(cls, val: Any) -> Decimal:
         return parse_decimal(val)
 
 
@@ -97,7 +97,7 @@ class FinishedProductCreateSchema(BaseModel):
 
     @field_validator("stock_qty", "sale_price", "avg_cost", mode="before")
     @classmethod
-    def parse_fields(cls, val: any) -> Decimal:
+    def parse_fields(cls, val: Any) -> Decimal:
         return parse_decimal(val)
 
 
@@ -111,7 +111,7 @@ class RecipeItemSchema(BaseModel):
 
     @field_validator("quantity", mode="before")
     @classmethod
-    def parse_quantity(cls, val: any) -> Decimal:
+    def parse_quantity(cls, val: Any) -> Decimal:
         d_val = parse_decimal(val)
         if d_val <= Decimal("0.00"):
             raise ValueError("La quantité doit être supérieure à 0.")

@@ -42,6 +42,7 @@ async def lifespan(app: FastAPI):
 
     # Ensure database schema and migrations are ready BEFORE starting background/audit workers
     await asyncio.to_thread(bootstrap_and_migrate)
+    db_manager.startup()
     start_audit_worker()
 
     logger.info("Modules loaded: %s", [m.name for m in get_enabled_modules()])
@@ -152,7 +153,7 @@ async def lifespan(app: FastAPI):
             logger.warning("Erreur lors du flush OpenTelemetry: %s", e)
 
         try:
-            db_manager.shutdown()
+            await asyncio.to_thread(db_manager.shutdown)
         except Exception as e:
             logger.warning("Erreur lors de l'arrêt du db_manager: %s", e)
 

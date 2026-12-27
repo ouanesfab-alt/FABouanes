@@ -109,6 +109,12 @@ async def api_auth_logout(request: Request):
     return _response(api_success({"revoked": True}))
 
 
+def _iso_timestamp(value: object) -> str | None:
+    if not value:
+        return None
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
 @router.get("/me")
 async def api_auth_me(request: Request):
     user = await asyncio.to_thread(require_api_user, request)
@@ -119,16 +125,8 @@ async def api_auth_me(request: Request):
                 "username": user["username"],
                 "role": user["role"],
                 "must_change_password": bool(int(user.get("must_change_password", 0) or 0)),
-                "last_login_at": user.get("last_login_at").isoformat()
-                if hasattr(user.get("last_login_at"), "isoformat")
-                else str(user.get("last_login_at"))
-                if user.get("last_login_at")
-                else None,
-                "last_password_change_at": user.get("last_password_change_at").isoformat()
-                if hasattr(user.get("last_password_change_at"), "isoformat")
-                else str(user.get("last_password_change_at"))
-                if user.get("last_password_change_at")
-                else None,
+                "last_login_at": _iso_timestamp(user.get("last_login_at")),
+                "last_password_change_at": _iso_timestamp(user.get("last_password_change_at")),
             }
         )
     )

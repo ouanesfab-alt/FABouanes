@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 
+from sqlmodel import col
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import case, func, literal, literal_column, or_, select, text, union_all
 
@@ -44,9 +45,9 @@ class ClientRepository(AsyncRepository[Client]):
             search_filter = f"%{search}%"
             statement = statement.where(
                 or_(
-                    Client.name.ilike(search_filter),
-                    Client.phone.ilike(search_filter),
-                    Client.address.ilike(search_filter),
+                    col(Client.name).ilike(search_filter),
+                    col(Client.phone).ilike(search_filter),
+                    col(Client.address).ilike(search_filter),
                 )
             )
 
@@ -87,18 +88,18 @@ class ClientRepository(AsyncRepository[Client]):
         """Build full client timeline: sales + raw_sales + payments."""
         stmt_finished = (
             select(
-                Sale.id.label("row_id"),
-                Sale.document_id.label("document_id"),
+                col(Sale.id).label("row_id"),
+                col(Sale.document_id).label("document_id"),
                 func.coalesce(Sale.document_id, Sale.id).label("sort_sequence"),
-                Sale.sale_date.label("event_date"),
+                col(Sale.sale_date).label("event_date"),
                 literal(None).label("designation"),
-                FinishedProduct.name.label("item_name"),
-                Sale.quantity.label("quantity"),
-                Sale.unit.label("unit"),
-                Sale.total.label("purchase_amount"),
+                col(FinishedProduct.name).label("item_name"),
+                col(Sale.quantity).label("quantity"),
+                col(Sale.unit).label("unit"),
+                col(Sale.total).label("purchase_amount"),
                 case((Sale.sale_type == "cash", Sale.total), else_=0.0).label("payment_amount"),
                 literal("sale_finished").label("event_type"),
-                Sale.sale_type.label("sale_type"),
+                col(Sale.sale_type).label("sale_type"),
             )
             .select_from(Sale)
             .join(FinishedProduct, FinishedProduct.id == Sale.finished_product_id)
@@ -107,18 +108,18 @@ class ClientRepository(AsyncRepository[Client]):
 
         stmt_raw = (
             select(
-                RawSale.id.label("row_id"),
-                RawSale.document_id.label("document_id"),
+                col(RawSale.id).label("row_id"),
+                col(RawSale.document_id).label("document_id"),
                 func.coalesce(RawSale.document_id, RawSale.id).label("sort_sequence"),
-                RawSale.sale_date.label("event_date"),
+                col(RawSale.sale_date).label("event_date"),
                 literal(None).label("designation"),
                 func.coalesce(func.nullif(RawSale.custom_item_name, ""), RawMaterial.name).label("item_name"),
-                RawSale.quantity.label("quantity"),
-                RawSale.unit.label("unit"),
-                RawSale.total.label("purchase_amount"),
+                col(RawSale.quantity).label("quantity"),
+                col(RawSale.unit).label("unit"),
+                col(RawSale.total).label("purchase_amount"),
                 case((RawSale.sale_type == "cash", RawSale.total), else_=0.0).label("payment_amount"),
                 literal("sale_raw").label("event_type"),
-                RawSale.sale_type.label("sale_type"),
+                col(RawSale.sale_type).label("sale_type"),
             )
             .select_from(RawSale)
             .join(RawMaterial, RawMaterial.id == RawSale.raw_material_id)
@@ -136,16 +137,16 @@ class ClientRepository(AsyncRepository[Client]):
 
         stmt_payments = (
             select(
-                Payment.id.label("row_id"),
+                col(Payment.id).label("row_id"),
                 literal(None).label("document_id"),
-                Payment.id.label("sort_sequence"),
-                Payment.payment_date.label("event_date"),
+                col(Payment.id).label("sort_sequence"),
+                col(Payment.payment_date).label("event_date"),
                 p_designation_expr.label("designation"),
                 literal(None).label("item_name"),
                 literal(None).label("quantity"),
                 literal(None).label("unit"),
                 literal(0.0).label("purchase_amount"),
-                Payment.amount.label("payment_amount"),
+                col(Payment.amount).label("payment_amount"),
                 case((Payment.payment_type == "avance", "advance"), else_="payment").label("event_type"),
                 literal(None).label("sale_type"),
             )
@@ -156,8 +157,8 @@ class ClientRepository(AsyncRepository[Client]):
         union_stmt = union_all(stmt_finished, stmt_raw, stmt_payments).subquery("events")
 
         history_kind = case(
-            (ClientHistory.sale_id.is_not(None), "sale_finished"),
-            (ClientHistory.raw_sale_id.is_not(None), "sale_raw"),
+            (col(ClientHistory.sale_id).is_not(None), "sale_finished"),
+            (col(ClientHistory.raw_sale_id).is_not(None), "sale_raw"),
             else_="payment",
         )
         history_ref = func.coalesce(ClientHistory.sale_id, ClientHistory.raw_sale_id, ClientHistory.payment_id)

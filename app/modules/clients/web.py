@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import UploadFile
 
 from app.core.async_db import get_async_session
 from app.core.exceptions import get_friendly_error_message
@@ -100,8 +101,7 @@ async def clients_submit(request: Request, db: AsyncSession = Depends(get_async_
     await csrf_protect(request)
     form = await request.form()
     try:
-        data = {k: v for k, v in form.items()}
-        schema = ClientCreateSchema(**data)
+        schema = ClientCreateSchema.model_validate(dict(form))
         service = ClientService(db)
         await service.create_client(schema)
         flash(request, "Client ajouté avec succès.", "success")
@@ -146,8 +146,7 @@ async def new_client_submit(request: Request, db: AsyncSession = Depends(get_asy
     await csrf_protect(request)
     form = await request.form()
     try:
-        data = {k: v for k, v in form.items()}
-        validated = ClientCreateSchema(**data)
+        validated = ClientCreateSchema.model_validate(dict(form))
         service = ClientService(db)
         await service.create_client(validated)
         flash(request, "Client ajouté avec succès.", "success")
@@ -175,7 +174,7 @@ async def compat_import_clients_page(request: Request):
 
 
 @router.get("/contacts/clients/import-excel", name="import_clients_excel")
-async def import_clients_page(request: Request):
+async def import_clients_page(request: Request, db: AsyncSession = Depends(get_async_session)):
     denied = require_permission(request, PERMISSION_CONTACTS_WRITE)
     if denied:
         return denied
@@ -184,7 +183,7 @@ async def import_clients_page(request: Request):
     preview = None
     if token:
         try:
-            service = ClientService(None)
+            service = ClientService(db)
             rows = service._load_client_import_preview(token)
             if rows:
                 seen = set()
@@ -235,7 +234,7 @@ async def import_clients_submit(request: Request, db: AsyncSession = Depends(get
         )
         return RedirectResponse(CLIENTS_FILTER_URL, status_code=303)
 
-    files = form.getlist("excel_files")
+    files = [item for item in form.getlist("excel_files") if isinstance(item, UploadFile) and item.filename]
     if not files:
         flash(request, "Ajoutez au moins un fichier Excel.", "warning")
         return RedirectResponse(IMPORT_CLIENTS_URL, status_code=303)
@@ -261,7 +260,7 @@ async def import_clients_submit(request: Request, db: AsyncSession = Depends(get
 
 
 @router.get("/contacts/clients/import/preview-client")
-async def preview_client_import(request: Request):
+async def preview_client_import(request: Request, db: AsyncSession = Depends(get_async_session)):
     denied = require_permission(request, PERMISSION_CONTACTS_READ)
     if denied:
         return denied
@@ -274,7 +273,7 @@ async def preview_client_import(request: Request):
         return HTMLResponse("Paramètres invalides", status_code=400)
 
     try:
-        service = ClientService(None)
+        service = ClientService(db)
         rows = service._load_client_import_preview(token)
         if index >= len(rows):
             return HTMLResponse("Index hors limites", status_code=404)
@@ -295,7 +294,7 @@ async def import_single_client_file(request: Request, db: AsyncSession = Depends
 
     form = await request.form()
     file_obj = form.get("excel_file")
-    if not file_obj or not file_obj.filename:
+    if not isinstance(file_obj, UploadFile) or not file_obj.filename:
         return JSONResponse({"success": False, "error": "Aucun fichier fourni"}, status_code=400)
 
     service = ClientService(db)
@@ -330,7 +329,9 @@ async def import_preview_single_row(request: Request, db: AsyncSession = Depends
         body = await request.json()
     except Exception:
         return JSONResponse({"success": False, "error": "Requête JSON invalide"}, status_code=400)
-    token = str(body.get("token", "") or "").strip() if isinstance(body, dict) else ""
+    if not isinstance(body, dict) or not isinstance(body.get("token"), str):
+        return JSONResponse({"success": False, "error": "Requête JSON invalide"}, status_code=400)
+    token = body["token"].strip()
     try:
         index = int(body.get("index", "-1"))
     except (TypeError, ValueError):
@@ -358,7 +359,7 @@ async def import_preview_single_row(request: Request, db: AsyncSession = Depends
 
 
 @router.post("/contacts/clients/import/clear-preview")
-async def clear_preview_token(request: Request):
+async def clear_preview_token(request: Request, db: AsyncSession = Depends(get_async_session)):
     denied = require_permission(request, PERMISSION_CONTACTS_WRITE)
     if denied:
         return JSONResponse({"success": False, "error": "Non autorisé"}, status_code=403)
@@ -369,7 +370,7 @@ async def clear_preview_token(request: Request):
         return JSONResponse({"success": False, "error": "Requête JSON invalide"}, status_code=400)
     token = str(body.get("token", "") or "").strip() if isinstance(body, dict) else ""
     if token:
-        service = ClientService(None)
+        service = ClientService(db)
         service._discard_client_import_preview(token)
     return JSONResponse({"success": True})
 
@@ -383,7 +384,7 @@ async def preview_single_client_file(request: Request, db: AsyncSession = Depend
 
     form = await request.form()
     file_obj = form.get("excel_file")
-    if not file_obj or not file_obj.filename:
+    if not isinstance(file_obj, UploadFile) or not file_obj.filename:
         return JSONResponse({"success": False, "error": "Aucun fichier fourni"}, status_code=400)
 
     service = ClientService(db)
@@ -401,7 +402,7 @@ async def preview_single_client_file(request: Request, db: AsyncSession = Depend
 
 
 @router.post("/contacts/clients/import/save-preview-token")
-async def save_preview_token_endpoint(request: Request):
+async def save_preview_token_endpoint(request: Request, db: AsyncSession = Depends(get_async_session)):
     denied = require_permission(request, PERMISSION_CONTACTS_WRITE)
     if denied:
         return JSONResponse({"success": False, "error": "Non autorisé"}, status_code=403)
@@ -412,10 +413,10 @@ async def save_preview_token_endpoint(request: Request):
     except Exception:
         return JSONResponse({"success": False, "error": "Requête JSON invalide"}, status_code=400)
     rows = body.get("rows") if isinstance(body, dict) else None
-    if not rows:
+    if not isinstance(rows, list) or not rows or not all(isinstance(row, dict) for row in rows):
         return JSONResponse({"success": False, "error": "Aucune donnée de prévisualisation"}, status_code=400)
 
-    service = ClientService(None)
+    service = ClientService(db)
     token = service._save_client_import_preview(rows)
     return JSONResponse({"success": True, "token": token})
 
@@ -494,16 +495,14 @@ async def edit_client_submit(request: Request, client_id: int, db: AsyncSession 
 
     form = await request.form()
     try:
-        data = {k: v for k, v in form.items()}
-        validated = ClientUpdateSchema(**data)
+        validated = ClientUpdateSchema.model_validate(dict(form))
         await service.update_client(client_id, validated)
         flash(request, "Client modifié avec succès.", "success")
         return RedirectResponse(f"/contacts/clients/{client_id}", status_code=303)
     except Exception as e:
         friendly = get_friendly_error_message(e)
         flash(request, f"Erreur de validation : {friendly}", "danger")
-        form_dict = dict(form)
-        form_dict["id"] = client_id
+        form_dict = {**form, "id": client_id}
         return templates.TemplateResponse(
             "client_edit.html",
             template_context(request, client=form_dict),
@@ -635,8 +634,7 @@ async def suppliers_submit(request: Request, db: AsyncSession = Depends(get_asyn
     await csrf_protect(request)
     form = await request.form()
     try:
-        data = {k: v for k, v in form.items()}
-        validated = SupplierValidationSchema(**data)
+        validated = SupplierValidationSchema.model_validate(dict(form))
         await create_supplier_from_form(validated.model_dump(), db=db)
         flash(request, "Fournisseur ajouté avec succès.", "success")
     except Exception as e:
@@ -671,8 +669,7 @@ async def new_supplier_submit(request: Request, db: AsyncSession = Depends(get_a
     await csrf_protect(request)
     form = await request.form()
     try:
-        data = {k: v for k, v in form.items()}
-        validated = SupplierValidationSchema(**data)
+        validated = SupplierValidationSchema.model_validate(dict(form))
         await create_supplier_from_form(validated.model_dump(), db=db)
         flash(request, "Fournisseur ajouté avec succès.", "success")
     except Exception as e:
@@ -735,8 +732,7 @@ async def edit_supplier_submit(request: Request, supplier_id: int, db: AsyncSess
         return RedirectResponse(SUPPLIERS_FILTER_URL, status_code=303)
     form = await request.form()
     try:
-        data = {k: v for k, v in form.items()}
-        validated = SupplierValidationSchema(**data)
+        validated = SupplierValidationSchema.model_validate(dict(form))
         await update_supplier_from_form(supplier_id, validated.model_dump(), db=db)
         flash(request, "Fournisseur modifié.", "success")
     except Exception as e:

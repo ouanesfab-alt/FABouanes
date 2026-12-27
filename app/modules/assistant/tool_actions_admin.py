@@ -81,7 +81,7 @@ async def handle_admin(
         if not user:
             return {"error": f"Utilisateur {username} introuvable."}
         async with unit_of_work(session_factory=lambda: session_maker) as session:
-            await update_password(user["id"], generate_password_hash(new_password), 0, db=session)
+            await update_password(user["id"], generate_password_hash(new_password), False, db=session)
         return {"success": True, "message": f"Mot de passe de {username} modifié."}
 
     elif func_name == "delete_app_user":

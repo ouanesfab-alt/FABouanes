@@ -127,10 +127,9 @@ def _to_decimal_optional(val: Any) -> Decimal | None:
         return None
     if isinstance(val, bool):
         return None
-    if isinstance(val, Decimal):
-        return val
-    if isinstance(val, (int, float)):
-        return Decimal(str(val))
+    if isinstance(val, (Decimal, int, float)):
+        amount = val if isinstance(val, Decimal) else Decimal(str(val))
+        return amount if amount.is_finite() else None
     s = str(val).strip()
     if not s or s.lower() in ("nan", "none", "") or s.lower() in _EXCEL_ERROR_TOKENS:
         return None
@@ -152,7 +151,8 @@ def _to_decimal_optional(val: Any) -> Decimal | None:
     elif cleaned.count(".") > 1:
         cleaned = cleaned.replace(".", "")
     try:
-        return Decimal(cleaned)
+        amount = Decimal(cleaned)
+        return amount if amount.is_finite() else None
     except (InvalidOperation, ValueError):
         return None
 
@@ -180,9 +180,8 @@ def parse_client_history_excel(file_path: str, *, original_filename: str | None 
             raise ValueError("Le fichier Excel est vide.")
 
         header_row_idx = None
-        for idx, row in enumerate(probe_rows):
-            row_vals = [_norm_header(val) for val in row if val is not None]
-            if any("designation" in val for val in row_vals):
+        for idx, probe in enumerate(probe_rows):
+            if any("designation" in _norm_header(val) for val in probe if val is not None):
                 header_row_idx = idx
                 break
         if header_row_idx is None:
@@ -354,6 +353,7 @@ def parse_flexible_date(value, fallback_to_today: bool = True) -> str | None:
         return date.today().isoformat() if fallback_to_today else None
 
     # Standardisation des séparateurs ET suppression des espaces parasites ('02 /08/2024' -> '02/08/2024')
+    original_text = text
     text = text.replace("-", "/").replace(".", "/").replace("\\", "/")
     text = re.sub(r"\s*/\s*", "/", text)
     text = re.sub(r"\s+", " ", text).strip()
@@ -382,7 +382,7 @@ def parse_flexible_date(value, fallback_to_today: bool = True) -> str | None:
             pass
 
     try:
-        d = datetime.fromisoformat(text).date()
+        d = datetime.fromisoformat(original_text).date()
         if 1990 <= d.year <= 2100:
             return d.isoformat()
     except (ValueError, TypeError):
@@ -415,7 +415,7 @@ def parse_flexible_amount(value) -> float:
 def parse_excel_client_file(file_path) -> dict:
     try:
         import openpyxl
-    except ImportError as exc:  # pragma: no cover
+    except ImportError as exc:
         raise RuntimeError("Le module openpyxl est requis pour l'import Excel.") from exc
 
     workbook = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
@@ -427,12 +427,12 @@ def parse_excel_client_file(file_path) -> dict:
         ]
 
         header_row = None
-        for idx, row in enumerate(probe_rows, start=1):
-            joined = " | ".join(_norm_header(value) for value in row)
+        for idx, probe in enumerate(probe_rows, start=1):
+            joined = " | ".join(_norm_header(value) for value in probe)
             if "designation" in joined and ("montant a payer" in joined or "reste a payer" in joined):
                 header_row = idx
                 break
-            if header_row is None and any("designation" in _norm_header(v) for v in row if v is not None):
+            if header_row is None and any("designation" in _norm_header(v) for v in probe if v is not None):
                 header_row = idx
 
         top_rows = [

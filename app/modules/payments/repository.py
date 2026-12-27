@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Dict, List, Tuple
 
+from sqlmodel import col
+from sqlalchemy import Select, select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import and_, case, func, or_, select, text
 
@@ -34,24 +36,27 @@ class PaymentRepository(AsyncRepository[Payment]):
     def __init__(self, session: AsyncSession):
         super().__init__(session, Payment)
 
-    async def get_by_id(self, payment_id: int) -> Dict[str, Any] | None:
+    @staticmethod
+    def _payment_query() -> Select[Any]:
         sale_ref_expr = case(
             (
-                and_(Payment.sale_kind == "finished", Payment.sale_id.is_not(None)),
+                and_(Payment.sale_kind == "finished", col(Payment.sale_id).is_not(None)),
                 func.concat("Produit #", Payment.sale_id),
             ),
             (
-                and_(Payment.sale_kind == "raw", Payment.raw_sale_id.is_not(None)),
+                and_(Payment.sale_kind == "raw", col(Payment.raw_sale_id).is_not(None)),
                 func.concat("Matière #", Payment.raw_sale_id),
             ),
             else_="-",
         )
-        stmt = (
-            select(*Payment.__table__.columns, Client.name.label("client_name"), sale_ref_expr.label("sale_ref"))
+        return (
+            sa_select(Payment.metadata.tables["payments"], col(Client.name).label("client_name"), sale_ref_expr.label("sale_ref"))
             .select_from(Payment)
-            .join(Client, Client.id == Payment.client_id)
-            .where(Payment.id == payment_id)
+            .join(Client, col(Client.id) == col(Payment.client_id))
         )
+
+    async def get_by_id(self, payment_id: int) -> Dict[str, Any] | None:
+        stmt = self._payment_query().where(col(Payment.id) == payment_id)
         result = await self.session.execute(stmt)
         row = result.first()
         return dict(row._mapping) if row else None
@@ -68,39 +73,23 @@ class PaymentRepository(AsyncRepository[Payment]):
         page = max(1, int(page))
         page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
 
-        sale_ref_expr = case(
-            (
-                and_(Payment.sale_kind == "finished", Payment.sale_id.is_not(None)),
-                func.concat("Produit #", Payment.sale_id),
-            ),
-            (
-                and_(Payment.sale_kind == "raw", Payment.raw_sale_id.is_not(None)),
-                func.concat("Matière #", Payment.raw_sale_id),
-            ),
-            else_="-",
-        )
-
-        stmt = (
-            select(*Payment.__table__.columns, Client.name.label("client_name"), sale_ref_expr.label("sale_ref"))
-            .select_from(Payment)
-            .join(Client, Client.id == Payment.client_id)
-        )
+        stmt = self._payment_query()
 
         if search:
             search_pattern = f"%{search}%"
             stmt = stmt.where(
-                or_(Client.name.ilike(search_pattern), func.coalesce(Payment.notes, "").ilike(search_pattern))
+                or_(col(Client.name).ilike(search_pattern), func.coalesce(Payment.notes, "").ilike(search_pattern))
             )
 
         parsed_from = _parse_iso_date(date_from)
         parsed_to = _parse_iso_date(date_to)
         if parsed_from:
-            stmt = stmt.where(Payment.payment_date >= parsed_from)
+            stmt = stmt.where(col(Payment.payment_date) >= parsed_from)
         if parsed_to:
-            stmt = stmt.where(Payment.payment_date <= parsed_to)
+            stmt = stmt.where(col(Payment.payment_date) <= parsed_to)
 
         if kind in {"versement", "avance"}:
-            stmt = stmt.where(Payment.payment_type == kind)
+            stmt = stmt.where(col(Payment.payment_type) == kind)
 
         base_stmt = stmt
 
@@ -109,7 +98,7 @@ class PaymentRepository(AsyncRepository[Payment]):
 
         # Order and paginate
         stmt = (
-            stmt.order_by(Payment.payment_date.desc(), Payment.id.desc())
+            stmt.order_by(col(Payment.payment_date).desc(), col(Payment.id).desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
         )

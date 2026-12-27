@@ -7,6 +7,7 @@ import time
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+from sqlmodel import col
 from sqlalchemy import Date, Numeric, case, cast, func, literal_column, select, text, true, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -63,7 +64,7 @@ async def get_dashboard_snapshot(target_date: str | None = None, db: AsyncSessio
     )
 
 
-async def get_kpis_for_date(target_date: str, db: AsyncSession | None = None) -> dict[str, float | str]:
+async def get_kpis_for_date(target_date: str, db: AsyncSession | None = None) -> dict[str, Decimal | str]:
     async def load():
         async with unit_of_work(db) as session:
             return await _build_kpis_for_date(target_date, session)
@@ -339,7 +340,7 @@ async def _build_stock_materials(cutoff_30d: str, db: AsyncSession) -> list[dict
     )
 
     prod_sub = (
-        select(ProductionBatchItem.raw_material_id, ProductionBatchItem.quantity.label("qty"))
+        select(ProductionBatchItem.raw_material_id, col(ProductionBatchItem.quantity).label("qty"))
         .join(ProductionBatch, ProductionBatch.id == ProductionBatchItem.batch_id)
         .where(ProductionBatch.production_date >= cutoff_date)
     )
@@ -447,7 +448,7 @@ async def refresh_client_balances_view(db: AsyncSession | None = None) -> None:
         logger.debug("Could not refresh mv_client_balances: %s", e)
 
 
-async def _dashboard_daily_summary(today: str, week_iso: str, db: AsyncSession) -> dict[str, float]:
+async def _dashboard_daily_summary(today: str, week_iso: str, db: AsyncSession) -> dict[str, Decimal]:
     today_date = date.fromisoformat(today) if isinstance(today, str) else today
     week_iso_date = date.fromisoformat(week_iso) if isinstance(week_iso, str) else week_iso
     ts_sales = select(func.coalesce(func.sum(Sale.total), 0)).where(Sale.sale_date == today_date).scalar_subquery()
@@ -651,13 +652,13 @@ async def _list_recent_operations_impl(
     s1 = (
         select(
             literal_column("'sale'").label("operation_type"),
-            Sale.id.label("row_id"),
-            Sale.sale_date.label("event_date"),
+            col(Sale.id).label("row_id"),
+            col(Sale.sale_date).label("event_date"),
             func.coalesce(Client.name, "Comptoir").label("partner_name"),
-            FinishedProduct.name.label("item_name"),
+            col(FinishedProduct.name).label("item_name"),
             Sale.notes,
-            Sale.total.label("amount"),
-            Sale.balance_due.label("balance_due"),
+            col(Sale.total).label("amount"),
+            col(Sale.balance_due).label("balance_due"),
             literal_column("'Vente produit final'").label("operation_label"),
         )
         .select_from(Sale)
@@ -669,13 +670,13 @@ async def _list_recent_operations_impl(
     s2 = (
         select(
             literal_column("'sale'").label("operation_type"),
-            RawSale.id.label("row_id"),
-            RawSale.sale_date.label("event_date"),
+            col(RawSale.id).label("row_id"),
+            col(RawSale.sale_date).label("event_date"),
             func.coalesce(Client.name, "Comptoir").label("partner_name"),
             func.coalesce(func.nullif(RawSale.custom_item_name, ""), RawMaterial.name).label("item_name"),
             RawSale.notes,
-            RawSale.total.label("amount"),
-            RawSale.balance_due.label("balance_due"),
+            col(RawSale.total).label("amount"),
+            col(RawSale.balance_due).label("balance_due"),
             literal_column("'Vente matiere premiere'").label("operation_label"),
         )
         .select_from(RawSale)
@@ -687,12 +688,12 @@ async def _list_recent_operations_impl(
     s3 = (
         select(
             literal_column("'payment'").label("operation_type"),
-            Payment.id.label("row_id"),
-            Payment.payment_date.label("event_date"),
-            Client.name.label("partner_name"),
+            col(Payment.id).label("row_id"),
+            col(Payment.payment_date).label("event_date"),
+            col(Client.name).label("partner_name"),
             case((Payment.payment_type == "avance", "Avance client"), else_="Versement client").label("item_name"),
             Payment.notes,
-            Payment.amount.label("amount"),
+            col(Payment.amount).label("amount"),
             literal_column("0").label("balance_due"),
             case((Payment.payment_type == "avance", "Avance"), else_="Versement").label("operation_label"),
         )
@@ -704,15 +705,15 @@ async def _list_recent_operations_impl(
     s4 = (
         select(
             literal_column("'purchase'").label("operation_type"),
-            Purchase.id.label("row_id"),
-            Purchase.purchase_date.label("event_date"),
+            col(Purchase.id).label("row_id"),
+            col(Purchase.purchase_date).label("event_date"),
             func.coalesce(Supplier.name, "Sans fournisseur").label("partner_name"),
             case(
-                (Purchase.finished_product_id.is_not(None), FinishedProduct.name),
+                (col(Purchase.finished_product_id).is_not(None), FinishedProduct.name),
                 else_=func.coalesce(func.nullif(Purchase.custom_item_name, ""), RawMaterial.name),
             ).label("item_name"),
             Purchase.notes,
-            Purchase.total.label("amount"),
+            col(Purchase.total).label("amount"),
             literal_column("0").label("balance_due"),
             literal_column("'Achat'").label("operation_label"),
         )
@@ -726,12 +727,12 @@ async def _list_recent_operations_impl(
     s5 = (
         select(
             literal_column("'production'").label("operation_type"),
-            ProductionBatch.id.label("row_id"),
-            ProductionBatch.production_date.label("event_date"),
+            col(ProductionBatch.id).label("row_id"),
+            col(ProductionBatch.production_date).label("event_date"),
             literal_column("''").label("partner_name"),
-            FinishedProduct.name.label("item_name"),
+            col(FinishedProduct.name).label("item_name"),
             ProductionBatch.notes,
-            ProductionBatch.production_cost.label("amount"),
+            col(ProductionBatch.production_cost).label("amount"),
             literal_column("0").label("balance_due"),
             literal_column("'Production'").label("operation_label"),
         )
@@ -792,7 +793,7 @@ async def _list_recent_operations_impl(
     return rows, total
 
 
-async def get_kpis_for_period(period: str, db: AsyncSession | None = None) -> dict[str, float]:
+async def get_kpis_for_period(period: str, db: AsyncSession | None = None) -> dict[str, Decimal]:
     async def load():
         async with unit_of_work(db) as session:
             return await _build_kpis_for_period(period, session)
@@ -804,7 +805,7 @@ async def get_kpis_for_period(period: str, db: AsyncSession | None = None) -> di
     )
 
 
-async def _build_kpis_for_period(period: str, db: AsyncSession) -> dict[str, float]:
+async def _build_kpis_for_period(period: str, db: AsyncSession) -> dict[str, Decimal]:
     today_obj = date.today()
 
     if period == "today":

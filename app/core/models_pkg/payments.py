@@ -24,7 +24,8 @@ class PaymentType(str, Enum):
     AVANCE = "avance"
 
 
-class Payment(SQLModel, table=True):
+class Payment(SQLModel):
+    model_config = {"table": True}
     __tablename__ = "payments"
     __table_args__ = (
         Index("idx_payments_client_date", "client_id", "payment_date"),

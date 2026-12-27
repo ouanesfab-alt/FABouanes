@@ -19,6 +19,103 @@ from app.core.database import get_database_engine
 from app.infra import storage
 
 
+@pytest.mark.integration
+def test_fallback_restores_dependents_and_typed_data(isolated_restore, monkeypatch, tmp_path):
+    monkeypatch.setattr(storage, "get_setting", lambda key, default: str(tmp_path / "missing"))
+    with isolated_restore.begin() as writer:
+        writer.exec_driver_sql("""
+            CREATE TABLE details (
+                receipt integer REFERENCES receipts(id), optional text, paid boolean, payload bytea,
+                amount float8, special float8 NOT NULL, extra jsonb, issued date
+            )
+        """)
+    try:
+        with isolated_restore.begin() as writer:
+            writer.exec_driver_sql("INSERT INTO receipts (label) VALUES ('invoice')")
+            writer.exec_driver_sql("""
+                INSERT INTO details VALUES
+                (1, NULL, TRUE, decode('00ff', 'hex'), 2.75, 'Infinity', '{"name":"l''été"}', '2026-01-02')
+            """)
+        snapshot = storage.capture_local_backup_snapshot("types")
+        with isolated_restore.begin() as writer:
+            writer.exec_driver_sql("DELETE FROM details")
+            writer.exec_driver_sql("DELETE FROM receipts")
+        storage.restore_database_from(str(snapshot))
+        with isolated_restore.connect() as observer:
+            row = observer.exec_driver_sql("""
+                SELECT label, optional, paid, encode(payload, 'hex'), amount, special::text,
+                       extra->>'name', issued::text FROM details JOIN receipts ON id=receipt
+            """).one()
+            assert tuple(row) == ("invoice", None, True, "00ff", 2.75, "Infinity", "l'été", "2026-01-02")
+    finally:
+        with isolated_restore.begin() as writer:
+            writer.exec_driver_sql("DROP TABLE details")
+
+
+@pytest.mark.parametrize("suffix", [".sql.gz", ".sql.enc"])
+def test_legacy_restore_survives_cache_outage(isolated_restore, tmp_path, suffix):
+    raw = tmp_path / "snapshot.sql"
+    raw.write_text("INSERT INTO receipts(label) VALUES ('restored');", encoding="utf-8")
+    archive = tmp_path / ("legacy" + suffix)
+    if suffix.endswith(".enc"):
+        storage._encrypt_file(raw, archive)
+    else:
+        archive.write_bytes(gzip.compress(raw.read_bytes()))
+    with patch("app.infra.perf_cache.clear_cache", side_effect=OSError("offline")):
+        storage.restore_database_from(str(archive))
+    with isolated_restore.connect() as observer:
+        assert observer.exec_driver_sql("SELECT label FROM receipts").scalar_one() == "restored"
+
+
+def test_failed_fallback_removes_staging_files(isolated_restore, monkeypatch, tmp_path):
+    monkeypatch.setattr(storage, "get_setting", lambda key, default: str(tmp_path / "missing"))
+    with patch.object(storage, "_encrypt_file", side_effect=OSError("disk full")):
+        with pytest.raises(RuntimeError, match="disk full"):
+            storage.capture_local_backup_snapshot()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_weekly_maintenance_disposes_engine_and_records_only_success(restore_engine, monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+    import sqlalchemy
+    from app.core import config
+    from app.modules.admin import backup_service as backups
+
+    class Clock(datetime):
+        instant = datetime(2026, 12, 26, 4)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.instant
+
+    monkeypatch.setattr(backups, "datetime", Clock)
+    monkeypatch.setattr(config, "DATABASE_URL", restore_engine[1])
+    read = AsyncMock(return_value="")
+    record = AsyncMock()
+    monkeypatch.setattr(backups, "_get_setting_db", read)
+    monkeypatch.setattr(backups, "_set_setting_db", record)
+    await backups._weekly_vacuum()
+    read.assert_not_awaited()
+    Clock.instant = datetime(2026, 12, 27, 2)
+    await backups._weekly_vacuum()
+    record.assert_not_awaited()
+    Clock.instant = datetime(2026, 12, 27, 3)
+    await backups._weekly_vacuum()
+    assert record.await_args.args[:2] == ("last_vacuum_date", "2026-12-27")
+    read.return_value = "2026-12-27"
+    await backups._weekly_vacuum()
+    record.assert_awaited_once()
+    Clock.instant = datetime(2027, 1, 3, 5)
+    engine = Mock()
+    engine.connect.side_effect = OSError("offline")
+    monkeypatch.setattr(config, "DATABASE_URL", "postgres://localhost/test")
+    monkeypatch.setattr(sqlalchemy, "create_engine", lambda url, **kwargs: engine)
+    await backups._weekly_vacuum()
+    record.assert_awaited_once()
+    engine.dispose.assert_called_once()
+
+
 def test_encryption_key_is_cached_per_secret():
     storage._ENCRYPTION_KEY_CACHE.clear()
     k1 = storage._get_encryption_key()

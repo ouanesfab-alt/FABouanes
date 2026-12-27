@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal
 import inspect
 import logging
-from typing import Any, Tuple
+from typing import Any, Callable, Tuple, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, text
@@ -15,6 +15,7 @@ from app.core.events import DomainEvent, emit
 from app.core.uow import load_for_update, register_post_commit_hook
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.core.models import FinishedProduct, Payment, RawMaterial, RawSale, Sale, SaleDocument, StockMovement
+from app.core.models_pkg.sales import SaleType
 from app.infra.perf_cache import invalidate_cache_domains
 from app.core.request_state import get_state_value
 from app.modules.sales.repository import RawSaleRepository, SaleDocumentRepository, SaleRepository
@@ -55,7 +56,8 @@ class SalesCommands:
         self.doc_repo = SaleDocumentRepository(session)
 
     async def _safe_add(self, entity: Any) -> None:
-        res = self.session.add(entity)
+        add: Callable[[object], object] = self.session.add
+        res = add(entity)
         if inspect.isawaitable(res):
             await res
 
@@ -69,7 +71,7 @@ class SalesCommands:
         unit_price: Decimal | float,
         sale_type: str,
         sale_date: date,
-        notes: str,
+        notes: str | None,
         amount_paid_input: Decimal | float = Decimal("0.00"),
         document_id: int | None = None,
         custom_item_name: str = "",
@@ -119,7 +121,7 @@ class SalesCommands:
             )
             await self._safe_add(sale_row)
             await self.session.flush()
-            row_id = sale_row.id
+            row_id = cast(int, sale_row.id)
 
             stock_after = max(Decimal("0.00"), round(stock_before - d_qty_kg, 4))
             item.stock_qty = stock_after
@@ -180,7 +182,7 @@ class SalesCommands:
         )
         await self._safe_add(raw_sale_row)
         await self.session.flush()
-        row_id = raw_sale_row.id
+        row_id = cast(int, raw_sale_row.id)
 
         stock_after = max(Decimal("0.00"), round(stock_before - d_qty_kg, 4))
         item.stock_qty = stock_after
@@ -252,18 +254,20 @@ class SalesCommands:
             return True
 
         # Raw material sale reversal
-        row = await load_for_update(self.session, RawSale, row_id)
-        if not row:
+        if kind != "raw":
+            return False
+        raw_row = await load_for_update(self.session, RawSale, row_id)
+        if not raw_row:
             return False
 
-        material = await load_for_update(self.session, RawMaterial, row.raw_material_id)
+        material = await load_for_update(self.session, RawMaterial, raw_row.raw_material_id)
 
         stock_before = Decimal(str(material.stock_qty if material else 0))
-        restore_qty = Decimal(str(qty_to_kg(Decimal(str(row.quantity or 0)), row.unit)))
+        restore_qty = Decimal(str(qty_to_kg(Decimal(str(raw_row.quantity or 0)), raw_row.unit)))
         stock_after = stock_before + restore_qty
 
         if material:
-            restore_sale_stock(material, restore_qty, row.cost_price_snapshot)
+            restore_sale_stock(material, restore_qty, raw_row.cost_price_snapshot)
             await self._safe_add(material)
 
         # Delete only initial payment created automatically at credit sale creation
@@ -276,12 +280,12 @@ class SalesCommands:
         )
 
         # Delete raw sale row
-        await self.session.delete(row)
+        await self.session.delete(raw_row)
         await self.session.flush()
 
         await self.record_stock_movement(
             "raw",
-            int(row.raw_material_id),
+            int(raw_row.raw_material_id),
             "in",
             restore_qty,
             "kg",
@@ -291,8 +295,8 @@ class SalesCommands:
             "raw_sale",
             row_id,
         )
-        if recalc and row.document_id:
-            await self.recalc_sale_document_totals(int(row.document_id))
+        if recalc and raw_row.document_id:
+            await self.recalc_sale_document_totals(int(raw_row.document_id))
         return True
 
     async def record_stock_movement(
@@ -300,10 +304,10 @@ class SalesCommands:
         item_kind: str,
         item_id: int,
         direction: str,
-        quantity: float,
+        quantity: Decimal | float,
         unit: str,
-        stock_before: float,
-        stock_after: float,
+        stock_before: Decimal | float,
+        stock_after: Decimal | float,
         reason: str,
         reference_type: str,
         reference_id: int | None,
@@ -382,7 +386,7 @@ class SalesCommands:
             doc.balance_due = due
             await self._safe_add(doc)
 
-    async def _insert_sale_document(self, client_id: int | None, sale_type: str, sale_date: date, notes: str) -> int:
+    async def _insert_sale_document(self, client_id: int | None, sale_type: str, sale_date: date, notes: str | None) -> int:
         year = sale_date.year
         doc_number = await asyncio.to_thread(next_doc_number, "BV", year)
 
@@ -398,7 +402,7 @@ class SalesCommands:
         )
         await self._safe_add(doc)
         await self.session.flush()
-        return doc.id
+        return cast(int, doc.id)
 
     async def create_sale_from_form(self, schema: SaleFormSchema) -> dict:
         client_id = schema.client_id
@@ -427,7 +431,6 @@ class SalesCommands:
             )
 
         use_document = len(lines) > 1
-        newly_unlocked = []
 
         if not use_document:
             line = lines[0]
@@ -448,7 +451,7 @@ class SalesCommands:
                 sale_date,
                 notes,
                 paid_amount,
-                custom_item_name=line.custom_item_name,
+                custom_item_name=line.custom_item_name or "",
                 skip_credit_check=True,
             )
 
@@ -465,10 +468,6 @@ class SalesCommands:
                 )
             )
 
-            request = get_state_value("request")
-            if request and hasattr(request, "session") and newly_unlocked:
-                request.session["unlocked_badges"] = newly_unlocked
-
             return {
                 "mode": "line",
                 "document_id": None,
@@ -477,7 +476,7 @@ class SalesCommands:
                 "line_count": 1,
                 "first_line_kind": created_kind,
                 "first_line_id": created_sale_id,
-                "unlocked_badges": newly_unlocked,
+                "unlocked_badges": [],
             }
 
         # Create multi-line document
@@ -502,27 +501,23 @@ class SalesCommands:
                     notes,
                     paid_amount,
                     document_id=doc_id,
-                    custom_item_name=line.custom_item_name,
+                    custom_item_name=line.custom_item_name or "",
                     skip_credit_check=True,
                 )
             )
 
         await self.session.flush()
 
-        created = await self.doc_repo.get_by_id(doc_id)
+        created_doc = await self.doc_repo.get_by_id(doc_id)
         _publish_creation(
             DomainEvent(
                 "create",
                 "sale_document",
                 doc_id,
                 f"{len(lines)} ligne(s)",
-                after=created.model_dump() if created else None,
+                after=created_doc.model_dump() if created_doc else None,
             )
         )
-
-        request = get_state_value("request")
-        if request and hasattr(request, "session") and newly_unlocked:
-            request.session["unlocked_badges"] = newly_unlocked
 
         return {
             "mode": "document",
@@ -532,7 +527,7 @@ class SalesCommands:
             "line_count": len(lines),
             "first_line_kind": created_lines[0][0],
             "first_line_id": created_lines[0][1],
-            "unlocked_badges": newly_unlocked,
+            "unlocked_badges": [],
         }
 
     async def edit_sale_document_from_form(self, document_id: int, schema: SaleFormSchema) -> dict:
@@ -596,7 +591,7 @@ class SalesCommands:
         doc = await self.doc_repo.get(document_id)
         if doc:
             doc.client_id = client_id
-            doc.sale_type = sale_type
+            doc.sale_type = SaleType(sale_type)
             doc.sale_date = sale_date
             doc.notes = notes
             await self._safe_add(doc)
@@ -629,7 +624,7 @@ class SalesCommands:
                     notes,
                     paid_amount,
                     document_id=document_id,
-                    custom_item_name=line.custom_item_name,
+                    custom_item_name=line.custom_item_name or "",
                     skip_credit_check=True,
                 )
             )
@@ -740,7 +735,7 @@ class SalesCommands:
                         notes,
                         paid_amount,
                         document_id=doc_id,
-                        custom_item_name=line.custom_item_name,
+                        custom_item_name=line.custom_item_name or "",
                         skip_credit_check=True,
                     )
                 )
@@ -797,7 +792,7 @@ class SalesCommands:
             sale_date,
             notes,
             paid_amount,
-            custom_item_name=line.custom_item_name,
+            custom_item_name=line.custom_item_name or "",
             allow_overlimit=schema.allow_overlimit,
         )
 

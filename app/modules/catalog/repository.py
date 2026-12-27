@@ -3,6 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List
 
+from sqlmodel import col
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import Numeric, case, cast, delete, func, literal, or_, select, union_all
 
@@ -84,7 +85,7 @@ class RawMaterialRepository(AsyncRepository[RawMaterial]):
         stmt_sales = select(RawSale.raw_material_id, qty_expr.label("qty")).where(RawSale.sale_date >= cutoff_date)
 
         stmt_prod = (
-            select(ProductionBatchItem.raw_material_id, ProductionBatchItem.quantity.label("qty"))
+            select(ProductionBatchItem.raw_material_id, col(ProductionBatchItem.quantity).label("qty"))
             .select_from(ProductionBatchItem)
             .join(ProductionBatch, ProductionBatch.id == ProductionBatchItem.batch_id)
             .where(ProductionBatch.production_date >= cutoff_date)
@@ -166,7 +167,7 @@ class SavedRecipeRepository(AsyncRepository[SavedRecipe]):
                 SavedRecipe.name,
                 func.coalesce(SavedRecipe.notes, "").label("notes"),
                 SavedRecipe.created_at,
-                FinishedProduct.name.label("finished_name"),
+                col(FinishedProduct.name).label("finished_name"),
             )
             .select_from(SavedRecipe)
             .join(FinishedProduct, FinishedProduct.id == SavedRecipe.finished_product_id)
@@ -183,7 +184,7 @@ class SavedRecipeRepository(AsyncRepository[SavedRecipe]):
                 SavedRecipeItem.raw_material_id,
                 SavedRecipeItem.quantity,
                 SavedRecipeItem.position,
-                RawMaterial.name.label("material_name"),
+                col(RawMaterial.name).label("material_name"),
                 RawMaterial.stock_qty,
                 RawMaterial.unit,
             )
@@ -336,7 +337,7 @@ async def _list_raw_materials_impl(
     )
     if search:
         search_filter = f"%{search}%"
-        stmt = stmt.where(or_(RawMaterial.name.ilike(search_filter), RawMaterial.unit.ilike(search_filter)))
+        stmt = stmt.where(or_(col(RawMaterial.name).ilike(search_filter), col(RawMaterial.unit).ilike(search_filter)))
     if status == "low":
         stmt = stmt.where(
             RawMaterial.stock_qty
@@ -375,7 +376,7 @@ async def _list_finished_products_impl(
     if search:
         search_filter = f"%{search}%"
         stmt = stmt.where(
-            or_(FinishedProduct.name.ilike(search_filter), FinishedProduct.default_unit.ilike(search_filter))
+            or_(col(FinishedProduct.name).ilike(search_filter), col(FinishedProduct.default_unit).ilike(search_filter))
         )
 
     count_stmt = select(func.count()).select_from(stmt.subquery())
@@ -413,14 +414,14 @@ async def _list_production_batches_impl(
     date_from_obj = _parse_iso_date(date_from)
     date_to_obj = _parse_iso_date(date_to)
     stmt = select(
-        ProductionBatch, FinishedProduct.name.label("product_name"), FinishedProduct.default_unit.label("product_unit")
+        ProductionBatch, col(FinishedProduct.name).label("product_name"), col(FinishedProduct.default_unit).label("product_unit")
     ).join(FinishedProduct, FinishedProduct.id == ProductionBatch.finished_product_id)
 
     if search:
         search_pattern = f"%{search}%"
         stmt = stmt.where(
             or_(
-                FinishedProduct.name.ilike(search_pattern),
+                col(FinishedProduct.name).ilike(search_pattern),
                 func.coalesce(ProductionBatch.notes, "").ilike(search_pattern),
             )
         )
@@ -432,7 +433,7 @@ async def _list_production_batches_impl(
     base_stmt = stmt
     stmt = base_stmt.add_columns(func.count().over().label("_total_count"))
     stmt = (
-        stmt.order_by(ProductionBatch.production_date.desc(), ProductionBatch.id.desc())
+        stmt.order_by(col(ProductionBatch.production_date).desc(), col(ProductionBatch.id).desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
@@ -472,12 +473,12 @@ async def _list_recipes_impl(
 ) -> tuple[list[dict], int]:
     page = max(1, int(page))
     page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
-    base_stmt = select(SavedRecipe, FinishedProduct.name.label("finished_product_name")).join(
+    base_stmt = select(SavedRecipe, col(FinishedProduct.name).label("finished_product_name")).join(
         FinishedProduct, FinishedProduct.id == SavedRecipe.finished_product_id
     )
 
     stmt = base_stmt.add_columns(func.count().over().label("_total_count"))
-    stmt = stmt.order_by(SavedRecipe.id.desc()).offset((page - 1) * page_size).limit(page_size)
+    stmt = stmt.order_by(col(SavedRecipe.id).desc()).offset((page - 1) * page_size).limit(page_size)
 
     res = await db.execute(stmt)
     rows = []
@@ -523,9 +524,9 @@ async def _list_suppliers_impl(
         search_filter = f"%{search}%"
         stmt = stmt.where(
             or_(
-                Supplier.name.ilike(search_filter),
-                Supplier.phone.ilike(search_filter),
-                Supplier.address.ilike(search_filter),
+                col(Supplier.name).ilike(search_filter),
+                col(Supplier.phone).ilike(search_filter),
+                col(Supplier.address).ilike(search_filter),
             )
         )
     # Count query

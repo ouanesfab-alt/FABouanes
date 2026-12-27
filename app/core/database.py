@@ -127,7 +127,7 @@ def _clean_params(params):
         if isinstance(params, dict):
             return {k: (Decimal(str(v)) if isinstance(v, float) else v) for k, v in params.items()}
         return params
-    cleaned = []
+    cleaned: list[object] = []
     for p in params:
         if isinstance(p, float):
             cleaned.append(Decimal(str(p)))
@@ -169,10 +169,8 @@ def _is_disconnect_error(exc: BaseException) -> bool:
 
     error_types: list[type[BaseException]] = [OperationalError, DBAPIError]
     try:
-        from pg8000.exceptions import DatabaseError as PgDatabaseError
-        from pg8000.exceptions import InterfaceError as PgInterfaceError
-
-        error_types.extend([PgInterfaceError, PgDatabaseError])
+        driver_errors = importlib.import_module("pg8000.exceptions")
+        error_types.extend([driver_errors.InterfaceError, driver_errors.DatabaseError])
     except Exception as import_exc:
         logger.debug("pg8000 exception classes unavailable: %s", import_exc)
 
@@ -202,7 +200,7 @@ class CompatConnection:
         self._closed = False
         self._lock = threading.Lock()
 
-    def execute(self, query: str, params: tuple = ()):
+    def execute(self, query: object, params: tuple = ()):
         if not isinstance(query, str):
             query = str(query)
         retried = False
@@ -236,7 +234,7 @@ class CompatConnection:
     def executescript(self, script: str):
         for statement in split_sql_script(script):
             if statement.strip():
-                self.execute(statement)
+                self.execute(statement).close()
         return None
 
     def commit(self):
@@ -358,7 +356,7 @@ def split_sql_script(script: str) -> list[str]:
 def validate_identifier(name: str) -> None:
     if not name or not isinstance(name, str):
         raise ValueError("Invalid database identifier")
-    if not re.match(r"^[a-zA-Z_][a-zA-Z0-9_\.]*$", name):
+    if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_.]*", name):
         raise ValueError(f"Invalid database identifier: {name}")
 
 
@@ -372,10 +370,10 @@ class DatabaseManager:
     def __init__(self):
         self._slow_sql_threshold_ms = float(os.environ.get("FAB_SLOW_SQL_MS", "100") or "100")
         self._perf_queue_maxlen = int(os.environ.get("FAB_PERF_QUEUE_MAXLEN", "1000") or "1000")
-        self._perf_queue = deque(maxlen=max(100, self._perf_queue_maxlen))
+        self._perf_queue: deque[tuple[str, str, float, str, str]] = deque(maxlen=max(100, self._perf_queue_maxlen))
         self._perf_lock = threading.Lock()
         self._perf_event = threading.Event()
-        self._perf_worker_started = False
+        self._perf_thread: threading.Thread | None = None
         self._perf_worker_lock = threading.Lock()
         self._perf_conn = None
         self._perf_conn_lock = threading.Lock()
@@ -486,7 +484,8 @@ class DatabaseManager:
 
     def connect_database(self, database_url: str) -> CompatConnection:
         raw_url = str(database_url or "").strip()
-        for attempt in range(2):
+        retried = False
+        while True:
             try:
                 engine = self.get_database_engine(raw_url)
                 conn = None
@@ -513,7 +512,8 @@ class DatabaseManager:
                                 logger.debug("Failed to dispose engine: %s", dispose_exc)
 
                     if "shut down" in err_str or "closed" in err_str or "could not connect" in err_str:
-                        if attempt == 0:
+                        if not retried:
+                            retried = True
                             try:
                                 is_termux = "com.termux" in os.environ.get("PREFIX", "") or os.path.exists(
                                     "/data/data/com.termux"
@@ -567,24 +567,15 @@ class DatabaseManager:
                         recreated_conn,
                         dialect="postgres",
                         on_close=lambda c: c.close(),
-                        reconnect=lambda eng=recreated_engine: self._open_configured_connection(eng, raw_url),
+                        reconnect=lambda: self._open_configured_connection(recreated_engine, raw_url),
                     )
                 elif "authentification" in err_msg or "password authentication failed" in err_msg or "28p01" in err_msg:
                     raise RuntimeError(
                         "Erreur critique d'authentification PostgreSQL. Verifie le mot de passe dans .env"
                     ) from e
-                elif attempt == 1:
+                elif retried:
                     raise RuntimeError(f"Impossible de se connecter a la base de donnees PostgreSQL: {e}") from e
-
-        def _reconnect():
-            return self._open_configured_connection(engine, raw_url)
-
-        return CompatConnection(
-            conn,
-            dialect="postgres",
-            on_close=lambda c: c.close(),
-            reconnect=_reconnect,
-        )
+                retried = True
 
     def postgres_pool_status(self, database_url: str) -> dict[str, int | str]:
         pool = self.get_database_engine(database_url).pool
@@ -655,12 +646,20 @@ class DatabaseManager:
         if "performance_logs" in name.lower() or elapsed_ms <= 0:
             return
         normalized_kind = kind if kind in ("sql", "route", "maintenance") else "route"
-        event = (normalized_kind[:40], name[:240], float(elapsed_ms), self._route_label()[:300], details[:1000])
-        with self._perf_lock:
-            self._perf_queue.append(event)
         _PERF_LOGGER.warning("%s %.2fms %s %s", normalized_kind, elapsed_ms, name[:240], details[:200])
-        self._ensure_performance_worker()
-        self._perf_event.set()
+        if os.environ.get("FAB_DISABLE_PERFORMANCE_DB_LOGS", "0").strip() == "1":
+            return
+        event = (normalized_kind[:40], name[:240], float(elapsed_ms), self._route_label()[:300], details[:1000])
+        with self._perf_worker_lock:
+            if self._perf_shutdown:
+                return
+            with self._perf_lock:
+                self._perf_queue.append(event)
+            if self._perf_thread is None or not self._perf_thread.is_alive():
+                thread = threading.Thread(target=self._performance_worker, name="fab-performance-log-writer", daemon=True)
+                thread.start()
+                self._perf_thread = thread
+            self._perf_event.set()
 
     def _record_sql_timing(self, query: str, params: tuple, elapsed_ms: float) -> None:
         if elapsed_ms < self._slow_sql_threshold_ms:
@@ -722,11 +721,10 @@ class DatabaseManager:
             db = self.get_read_db()
             try:
                 cur = db.execute(query, params)
-                if one:
-                    result = cur.fetchone()
-                else:
-                    result = cur.fetchall()
-                cur.close()
+                try:
+                    result = cur.fetchone() if one else cur.fetchall()
+                finally:
+                    cur.close()
                 self._record_sql_timing(query, params, (monotonic() - started) * 1000.0)
                 return result
             except Exception as exc:
@@ -755,7 +753,8 @@ class DatabaseManager:
         return await asyncio.to_thread(self.query_db, query, params, one)
 
     def execute_db(self, query: str, params: tuple = ()) -> int:
-        for attempt in range(2):
+        retried = False
+        while True:
             db = self.get_write_db()
             started = monotonic()
             has_returning = bool(re.search(r"\breturning\b", query, flags=re.I))
@@ -785,8 +784,9 @@ class DatabaseManager:
                 if commit_started:
                     self._invalidate_after_write(query)
                     raise
-                if is_transient and attempt == 0 and self._tx_depth() == 0:
-                    logger.warning("Transient DB error on execute_db (attempt %d), retrying: %s", attempt + 1, exc)
+                if is_transient and not retried and self._tx_depth() == 0:
+                    retried = True
+                    logger.warning("Transient DB error on execute_db (attempt 1), retrying: %s", exc)
                     state = get_request_state()
                     if state is not None and getattr(state, "db", None) is not None:
                         try:
@@ -802,7 +802,6 @@ class DatabaseManager:
                 self._record_sql_timing(query, params, (monotonic() - started) * 1000.0)
                 self._invalidate_after_write(query)
                 return int(last_id or 0)
-        return 0
 
     async def execute_db_async(self, query: str, params: tuple = ()) -> int:
         return await asyncio.to_thread(self.execute_db, query, params)
@@ -907,18 +906,6 @@ class DatabaseManager:
         cur.close()
         return {row["column_name"] for row in rows}
 
-    def _ensure_performance_worker(self) -> None:
-        if os.environ.get("FAB_DISABLE_PERFORMANCE_DB_LOGS", "0").strip() == "1":
-            return
-        if self._perf_worker_started:
-            return
-        with self._perf_worker_lock:
-            if self._perf_worker_started:
-                return
-            thread = threading.Thread(target=self._performance_worker, name="fab-performance-log-writer", daemon=True)
-            thread.start()
-            self._perf_worker_started = True
-
     def _pop_performance_batch(self, limit: int = 50) -> list[tuple[str, str, float, str, str]]:
         batch: list[tuple[str, str, float, str, str]] = []
         with self._perf_lock:
@@ -977,9 +964,20 @@ class DatabaseManager:
                 except Exception:
                     _PERF_LOGGER.exception("Unable to persist performance log batch")
 
+    def startup(self) -> None:
+        with self._perf_worker_lock:
+            self._perf_shutdown = False
+
     def shutdown(self) -> None:
-        self._perf_shutdown = True
-        self._perf_event.set()
+        with self._perf_worker_lock:
+            self._perf_shutdown = True
+            self._perf_event.set()
+            if self._perf_thread is not None:
+                self._perf_thread.join()
+                self._perf_thread = None
+            self._drain_and_close_performance_logs()
+
+    def _drain_and_close_performance_logs(self) -> None:
         try:
             while True:
                 batch = self._pop_performance_batch(limit=100)
@@ -1103,8 +1101,7 @@ def db_task(func):
     async def async_wrapper(*args, **kwargs):
         return await asyncio.to_thread(func, *args, **kwargs)
 
-    wrapper.async_ = async_wrapper
-    wrapper.sync = func
+    wrapper.__dict__.update(async_=async_wrapper, sync=func)
     return wrapper
 
 
@@ -1297,8 +1294,8 @@ def _seed_default_admin(conn) -> None:
             "DEFAULT_ADMIN_PASSWORD cannot be 'admin' in production server mode. Set a strong password in your .env file."
         )
     admin = _exec(conn, "SELECT id, password_hash FROM users WHERE username = %s", (DEFAULT_ADMIN_USERNAME,)).fetchone()
-    init_pwd = initial_admin_password()
     if not admin:
+        init_pwd = initial_admin_password()
         res = _exec(
             conn,
             "SELECT data_type FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'must_change_password'",
@@ -1326,7 +1323,7 @@ def _seed_other_operation(conn) -> None:
         (OTHER_OPERATION_NAME,),
     ).fetchone()
     if row:
-        raw_id = row["id"] if isinstance(row, dict) else (getattr(row, "id", None) if hasattr(row, "id") else row[0])
+        raw_id = row["id"] if isinstance(row, dict) else (row.id if hasattr(row, "id") else row[0])
         _exec(
             conn,
             "UPDATE raw_materials SET name = %s, unit = %s WHERE id = %s",

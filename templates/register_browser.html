@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block content %}
+<style nonce="{{ csp_nonce }}">
+  .register-list { max-height: 65vh; overflow-y: auto; }
+  #classeur:fullscreen { background: var(--bs-body-bg, white); padding: 1rem; overflow: auto; }
+  #classeur:fullscreen .register-grid { max-height: 77vh; }
+  @media print {
+    @page { size: landscape; margin: 10mm; }
+    body > :not(main), main > :not(.register-page), .register-page > :not(.row), .register-page aside,
+    #classeur > :not(.register-grid):not(h2):not(.print-sheet) { display: none !important; }
+    #classeur, .register-page, .register-page .row { width: 100% !important; padding: 0 !important; margin: 0 !important; }
+    #classeur .register-grid { max-height: none; overflow: visible; }
+    #classeur .register-grid table { width: 100%; print-color-adjust: exact; }
+    #classeur .register-grid col { width: auto !important; }
+    #classeur .register-grid thead { position: static; }
+    #classeur .register-grid tr { break-inside: avoid; }
+  }
+  .register-grid { max-height: 60vh; overflow: auto; }
+  .register-grid thead { position: sticky; top: 0; z-index: 1; }
+  .register-grid table { border-collapse: collapse; table-layout: fixed; background: white; color: #151515;
+    font: 11pt Calibri, Arial, sans-serif; width: max-content; }
+  .register-grid th { background: #e8edf1; text-align: center; min-width: 4rem; }
+  .register-grid td, .register-grid th { border: 1px solid #d5dadf; padding: 1px 5px;
+    overflow-wrap: anywhere; white-space: pre-wrap; }
+  {% if content %}
+  {% for width in content.widths %}
+  .register-grid col:nth-child({{ loop.index + 1 }}) { width: {{ width }}ch; }
+  {% endfor %}
+  {% for height in content.heights %}
+  .register-grid tbody tr:nth-child({{ loop.index }}) { height: {{ height }}pt; }
+  {% endfor %}
+  {% for rules in content.styles %}
+  .register-grid td.cell-{{ loop.index0 }} { {{ rules }} }
+  {% endfor %}
+  {% endif %}
+  @media (max-width: 991px) { .register-list { max-height: 24vh; } }
+</style>
+<div class="container-fluid py-3 register-page">
+  <a href="{{ url_for('bons_space') }}">← Espace bons</a>
+  <div class="d-flex align-items-center gap-3 flex-wrap my-3">
+    <h1 class="h3 mb-0">Classeurs Excel</h1>
+    <span class="badge text-bg-secondary">Aperçu en lecture seule</span>
+    <a class="btn btn-outline-secondary ms-auto" href="/bons/registre">Actualiser la liste</a>
+  </div>
+  {% if message %}<p role="alert" class="alert alert-warning">{{ message }}</p>{% endif %}
+  <div class="row g-3">
+    <aside class="col-lg-4 col-xl-3">
+      <label for="register-search" class="form-label">Rechercher un classeur</label>
+      <input type="search" class="form-control" id="register-search" placeholder="Nom du client" autocomplete="off">
+      <div class="small my-2" role="status"><span id="register-count">{{ files|length }}</span> / {{ files|length }} fichiers .xlsx</div>
+      <nav class="list-group register-list" aria-label="Classeurs clients" id="register-list">
+        {% for file in files %}
+        <a href="?book={{ file.key }}#classeur"
+           class="list-group-item list-group-item-action text-break{% if file == selected %} active{% endif %}"
+           {% if file == selected %}aria-current="page"{% endif %}>
+          <strong>{{ file.name }}</strong>
+          <small class="d-block">Modifié le {{ file.modified.strftime('%d/%m/%Y à %H:%M') }}</small>
+        </a>
+        {% endfor %}
+      </nav>
+    </aside>
+    <section class="col-lg-8 col-xl-9" id="classeur">
+      {% if content %}
+      <h2 class="h5 text-break">{{ selected.name }}</h2>
+      <p class="d-none d-print-block print-sheet">{{ content.sheets[sheet] }} · Page {{ page }}</p>
+      <div class="d-flex gap-2 flex-wrap mb-2">
+        <button class="btn btn-outline-secondary btn-sm" type="button" id="register-print">Imprimer cette page / PDF</button>
+        <button class="btn btn-outline-secondary btn-sm" type="button" hidden id="register-fullscreen">Plein écran</button>
+      </div>
+      {% if write_enabled %}
+      <a class="btn btn-success mb-3" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}">
+        Rapprochement et opérations ERP
+      </a>
+      {% endif %}
+      {% set position = '?book=' ~ selected.key ~ '&sheet=' ~ sheet ~ '&page=' ~ page %}
+      {% if compose %}
+      <div id="operation" class="mb-3">
+        <h3 class="h5">Nouvelle opération · {{ content.sheets[sheet] }}</h3>
+        {% set form_action = position ~ '&compose=1#operation' %}
+        {% include "partials/_register_form.html" %}
+        <a href="{{ position }}#classeur">Fermer sans enregistrer</a>
+      </div>
+      {% else %}
+      <a class="btn btn-primary mb-3" href="{{ position }}&amp;compose=1#operation">Nouvelle opération</a>
+      {% endif %}
+      <p class="small">Valeurs enregistrées dans Excel, sans recalcul des formules ni import comptable.
+        {% if content.clipped %}Aperçu limité aux colonnes A à Z.{% endif %}</p>
+      <nav class="nav nav-pills mb-3" aria-label="Feuilles visibles">
+        {% for title in content.sheets %}
+        <a class="nav-link{% if loop.index0 == sheet %} active{% endif %}"
+           {% if loop.index0 == sheet %}aria-current="page"{% endif %}
+           href="?book={{ selected.key }}&amp;sheet={{ loop.index0 }}#classeur">{{ title }}</a>
+        {% endfor %}
+      </nav>
+      <div class="register-grid" role="region" aria-label="Valeurs du classeur" tabindex="0">
+        <table>
+          <colgroup><col>{% for column in content.columns %}<col>{% endfor %}</colgroup>
+          <thead class="table-light"><tr><th scope="col">Ligne</th>
+            {% for column in content.columns %}<th scope="col">{{ column }}</th>{% endfor %}
+          </tr></thead>
+          <tbody>
+            {% for row in content.rows %}
+            <tr><th scope="row">{{ first_row + loop.index0 }}</th>
+              {% set classes = content.classes[loop.index0] %}
+              {% for value in row %}<td class="cell-{{ classes[loop.index0] }}">{{ value }}</td>{% endfor %}
+            </tr>
+            {% else %}<tr><td colspan="{{ content.columns|length + 1 }}">Aucune ligne sur cette page.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <nav class="d-flex align-items-center gap-3 flex-wrap mt-3" aria-label="Pages de la feuille">
+        {% if page > 1 %}
+        <a href="?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;page={{ page - 1 }}#classeur">← Précédente</a>
+        {% endif %}
+        Page {{ page }}
+        {% if content.has_next and page < 1000 %}
+        <a href="?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;page={{ page + 1 }}#classeur">Suivante →</a>
+        {% elif content.has_next %}Limite de l’aperçu atteinte.{% endif %}
+      </nav>
+      {% elif not message %}
+      <p class="card p-4">{{ 'Sélectionnez un classeur pour consulter ses feuilles.' if files else 'Aucun fichier .xlsx trouvé dans ce dossier.' }}</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+  const registerSearch = document.getElementById('register-search');
+  document.getElementById('register-print')?.addEventListener('click', () => window.print());
+  const fullscreen = document.getElementById('register-fullscreen');
+  if (fullscreen && document.fullscreenEnabled) {
+    fullscreen.hidden = false;
+    fullscreen.addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.getElementById('classeur').requestFullscreen();
+      } catch {
+        fullscreen.hidden = true;
+      }
+    });
+    document.addEventListener('fullscreenchange', () => {
+      fullscreen.textContent = document.fullscreenElement ? 'Quitter le plein écran' : 'Plein écran';
+    });
+  }
+  const registerLinks = document.querySelectorAll('#register-list a');
+  const foldName = name => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  registerSearch.addEventListener('input', () => {
+    const query = foldName(registerSearch.value.trim());
+    let count = 0;
+    for (const link of registerLinks) {
+      const match = foldName(link.querySelector('strong').textContent).includes(query);
+      link.classList.toggle('d-none', !match);
+      if (match) count++;
+    }
+    document.getElementById('register-count').textContent = count;
+  });
+</script>
+{% endblock %}

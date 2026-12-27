@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import inspect
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
+from sqlmodel import col
 from sqlalchemy import Numeric, String, case, cast, func, literal_column, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -130,7 +132,7 @@ class ReportsRepository:
         sale_qty_kg = self._qty_in_kg_expr(Sale.unit, Sale.quantity)
         stmt_f = (
             select(
-                FinishedProduct.name.label("name"),
+                col(FinishedProduct.name).label("name"),
                 func.sum(Sale.total).label("revenue"),
                 func.sum(Sale.profit_amount).label("profit"),
                 func.sum(sale_qty_kg).label("qty"),
@@ -189,14 +191,14 @@ class ReportsRepository:
         # Finished sales subquery
         stmt_f = (
             select(
-                Client.name.label("name"),
+                col(Client.name).label("name"),
                 func.sum(Sale.total).label("revenue"),
                 func.sum(Sale.profit_amount).label("profit"),
                 func.count().label("nb"),
             )
             .select_from(Sale)
             .join(Client, Client.id == Sale.client_id)
-            .where(Sale.client_id.is_not(None))
+            .where(col(Sale.client_id).is_not(None))
         )
 
         if date_from_val:
@@ -208,14 +210,14 @@ class ReportsRepository:
         # Raw sales subquery
         stmt_r = (
             select(
-                Client.name.label("name"),
+                col(Client.name).label("name"),
                 func.sum(RawSale.total).label("revenue"),
                 func.sum(RawSale.profit_amount).label("profit"),
                 func.count().label("nb"),
             )
             .select_from(RawSale)
             .join(Client, Client.id == RawSale.client_id)
-            .where(RawSale.client_id.is_not(None))
+            .where(col(RawSale.client_id).is_not(None))
         )
 
         if date_from_val:
@@ -241,7 +243,9 @@ class ReportsRepository:
         res = await self.session.execute(stmt)
         return [dict(row) for row in res.mappings().all()]
 
-    async def get_period_summary(self, date_from: str | None = None, date_to: str | None = None) -> dict[str, float]:
+    async def get_period_summary(
+        self, date_from: str | None = None, date_to: str | None = None
+    ) -> dict[str, Decimal | int]:
         date_from_val = _parse_iso_date(date_from)
         date_to_val = _parse_iso_date(date_to)
         # 1. Sales
@@ -297,12 +301,12 @@ class ReportsRepository:
         nb_payments = await self._scalar_value(stmt_pay_count)
 
         return {
-            "total_sales": float(total_sales),
-            "total_profit": float(total_profit),
+            "total_sales": Decimal(str(total_sales)),
+            "total_profit": Decimal(str(total_profit)),
             "nb_sales": int(nb_sales),
-            "total_purchases": float(total_purchases),
+            "total_purchases": Decimal(str(total_purchases)),
             "nb_purchases": int(nb_purchases),
-            "total_payments": float(total_payments),
+            "total_payments": Decimal(str(total_payments)),
             "nb_payments": int(nb_payments),
         }
 
@@ -312,7 +316,7 @@ class ReportsRepository:
         cutoff = algiers_today() - timedelta(days=days)
         subq1 = (
             select(
-                Sale.sale_date.label("day"),
+                col(Sale.sale_date).label("day"),
                 func.sum(Sale.total).label("total"),
                 func.sum(Sale.profit_amount).label("profit"),
                 func.count().label("nb"),
@@ -323,7 +327,7 @@ class ReportsRepository:
 
         subq2 = (
             select(
-                RawSale.sale_date.label("day"),
+                col(RawSale.sale_date).label("day"),
                 func.sum(RawSale.total).label("total"),
                 func.sum(RawSale.profit_amount).label("profit"),
                 func.count().label("nb"),
@@ -448,12 +452,12 @@ class ReportsRepository:
         return [dict(row) for row in res.mappings().all()]
 
     async def get_credit_sales(self) -> list[dict[str, Any]]:
-        subq1 = select(Sale.client_id, Sale.sale_date.label("date"), Sale.total).where(
-            Sale.client_id.is_not(None), Sale.sale_type == "credit"
+        subq1 = select(Sale.client_id, col(Sale.sale_date).label("date"), Sale.total).where(
+            col(Sale.client_id).is_not(None), Sale.sale_type == "credit"
         )
 
-        subq2 = select(RawSale.client_id, RawSale.sale_date.label("date"), RawSale.total).where(
-            RawSale.client_id.is_not(None), RawSale.sale_type == "credit"
+        subq2 = select(RawSale.client_id, col(RawSale.sale_date).label("date"), RawSale.total).where(
+            col(RawSale.client_id).is_not(None), RawSale.sale_type == "credit"
         )
 
         union_stmt = union_all(subq1, subq2).subquery()
@@ -464,8 +468,8 @@ class ReportsRepository:
 
     async def get_payments(self) -> list[dict[str, Any]]:
         stmt = (
-            select(Payment.client_id, Payment.payment_date.label("date"), Payment.amount, Payment.payment_type)
-            .where(Payment.client_id.is_not(None))
+            select(Payment.client_id, col(Payment.payment_date).label("date"), Payment.amount, Payment.payment_type)
+            .where(col(Payment.client_id).is_not(None))
             .order_by(literal_column("date").asc())
         )
 

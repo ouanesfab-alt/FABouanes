@@ -5,6 +5,7 @@ import logging
 from datetime import date, timedelta
 from decimal import Decimal
 
+from sqlmodel import col
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -96,7 +97,7 @@ async def _broadcast_overdue_alerts_impl(db: AsyncSession) -> int:
         if connected_ids:
             users_res = await db.execute(
                 select(User.id, User.role, User.is_active, User.custom_permissions_json).where(
-                    User.id.in_(connected_ids)
+                    col(User.id).in_(connected_ids)
                 )
             )
             for u_row in users_res.all():
@@ -122,7 +123,7 @@ async def _check_stock_alerts_impl(db: AsyncSession) -> None:
     # to avoid N individual SELECT queries inside the loop.
     active_rows_res = await db.execute(
         select(StockAlert.product_type, StockAlert.product_id).where(
-            StockAlert.acknowledged_at.is_(None), StockAlert.triggered_at > func.now() - text("INTERVAL '24 hours'")
+            col(StockAlert.acknowledged_at).is_(None), StockAlert.triggered_at > func.now() - text("INTERVAL '24 hours'")
         )
     )
     active_alerts: set[tuple[str, int]] = {(row.product_type, int(row.product_id)) for row in active_rows_res.all()}
@@ -171,7 +172,7 @@ async def _trigger_alert(
             .where(
                 StockAlert.product_type == product_type,
                 StockAlert.product_id == product_id,
-                StockAlert.acknowledged_at.is_(None),
+                col(StockAlert.acknowledged_at).is_(None),
                 StockAlert.triggered_at > func.now() - text("INTERVAL '24 hours'"),
             )
             .limit(1)

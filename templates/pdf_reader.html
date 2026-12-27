@@ -313,6 +313,12 @@
         <span class="list-count-pill">{{ documents|length }}</span>
       </div>
     </div>
+    {% if can_browse %}
+    <a class="btn btn-success" href="/bons/registre">Classeurs Excel</a>
+    {% endif %}
+    {% if can_preview %}
+    <a class="btn btn-primary" href="/bons/saisie">Saisie rapide</a>
+    {% endif %}
     <a class="btn btn-page-action-secondary" href="{{ url_for('bons_space') }}" title="Réinitialiser les filtres">
       <i class="bi bi-arrow-counterclockwise me-1"></i>Réinitialiser
     </a>
