@@ -1,11 +1,79 @@
 <style nonce="{{ csp_nonce }}">
-  .register-grid { max-height: 60vh; overflow: auto; }
-  .register-grid thead { position: sticky; top: 0; z-index: 1; }
-  .register-grid table { border-collapse: collapse; table-layout: fixed; background: white; color: #151515;
-    font: 11pt Calibri, Arial, sans-serif; width: max-content; }
-  .register-grid th { background: #e8edf1; text-align: center; min-width: 4rem; }
-  .register-grid td, .register-grid th { border: 1px solid #d5dadf; padding: 1px 5px;
-    overflow-wrap: anywhere; white-space: pre-wrap; }
+  .register-grid {
+    max-height: 62vh;
+    overflow: auto;
+    overscroll-behavior-y: auto !important;
+    border-radius: 12px;
+    border: 1px solid var(--bs-border-color);
+    background: var(--bs-tertiary-bg);
+    scrollbar-width: thin;
+  }
+  .register-grid:focus-visible {
+    outline: 2px solid var(--bs-primary, #2563eb);
+    outline-offset: 2px;
+  }
+  .register-grid thead {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+  .register-grid table {
+    border-collapse: collapse;
+    table-layout: fixed;
+    background: #ffffff;
+    color: #151515;
+    font: 11pt Calibri, Arial, sans-serif;
+    width: max-content;
+    min-width: 100%;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .register-grid th {
+    background: #e8edf3;
+    color: #1e293b;
+    text-align: center;
+    min-width: 3.6rem;
+    padding: 0.45rem 0.65rem;
+    font-weight: 700;
+    font-size: 0.84rem;
+    letter-spacing: 0.02em;
+  }
+  .register-grid td,
+  .register-grid th {
+    border: 1px solid #d5dbe3;
+    padding: 2px 6px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .register-grid tbody th {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    box-shadow: 1px 0 0 #cbd5e1;
+  }
+  .register-grid thead th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    box-shadow: 1px 0 0 #cbd5e1;
+  }
+  .register-grid tr:hover td {
+    box-shadow: inset 0 0 0 100vmax rgba(37, 99, 235, 0.06);
+  }
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) .register-grid {
+    border-color: rgba(148, 163, 184, 0.25);
+    background: rgba(15, 23, 42, 0.5);
+  }
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) .register-grid th,
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) .register-grid thead th {
+    background: #1e293b !important;
+    color: #e2e8f0 !important;
+    border-color: #334155 !important;
+  }
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) .register-grid tbody th,
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) .register-grid thead th:first-child {
+    box-shadow: 1px 0 0 #334155;
+  }
   {% if content %}
   {% for width in content.widths %}
   .register-grid col:nth-child({{ loop.index + 1 }}) { width: {{ width }}ch; }
@@ -17,11 +85,6 @@
   .register-grid td.cell-{{ loop.index0 }} { {{ rules }} }
   {% endfor %}
   {% endif %}
-  .register-grid { border-radius:12px; border:1px solid var(--bs-border-color); background:var(--bs-tertiary-bg) }
-  .register-grid table { min-width:100%; margin:0 }
-  .register-grid th { color:#344358; padding:.45rem .7rem }
-  .register-grid tbody th { position:sticky; left:0 }
-  .register-grid tr:hover td { box-shadow:inset 0 0 0 100vmax #3185ee12 }
   @media screen {
     .register-grid .ledger-table { width:100%; min-width:780px }
     .register-grid .ledger-table col:first-child { width:4rem }
@@ -38,36 +101,41 @@
   #grid-balance { display:block; font-weight:700; font-variant-numeric:tabular-nums; text-align:right }
   @media print { .register-grid tfoot { display:none } }
 </style>
-      <div class="register-grid" role="region" aria-label="Valeurs du classeur" tabindex="0">
-        <table{% if content.columns|length == 5 %} class="ledger-table"{% endif %}>
-          <colgroup><col>{% for column in content.columns %}<col>{% endfor %}</colgroup>
-          <thead class="table-light"><tr><th scope="col">Ligne</th>
-            {% for column in content.columns %}<th scope="col">{{ column }}</th>{% endfor %}
-          </tr></thead>
-          <tbody>
-            {% for row in content.rows %}
-            <tr><th scope="row">{{ first_row + loop.index0 }}</th>
-              {% set classes = content.classes[loop.index0] %}
-              {% for value in row %}<td class="cell-{{ classes[loop.index0] }}">{{ value }}</td>{% endfor %}
-            </tr>
-            {% else %}<tr><td colspan="{{ content.columns|length + 1 }}">Aucune ligne sur cette page.</td></tr>
-            {% endfor %}
-          </tbody>
-          {% if inline_sale %}
-          <tfoot>
-            <tr id="grid-entry">
-              <th scope="row">{{ history.last_row + 1 }}</th>
-              <td><input form="operation" name="day" type="date" aria-label="Date" value="{{ sale_day }}" required></td>
-              <td><div class="grid-product">
-                <input form="operation" name="line_0_qty" aria-label="Quantité" inputmode="decimal" value="1" maxlength="14">
-                <input form="operation" name="line_0_name" aria-label="Désignation" placeholder="Produit ou code" list="grid-products" maxlength="150" autocomplete="off">
-              </div></td>
-              <td><input form="operation" name="line_0_amount" aria-label="Montant de la vente en DA" placeholder="Vente" inputmode="decimal" maxlength="20"></td>
-              <td><input form="operation" name="payment" aria-label="Versement en DA" placeholder="Versement" inputmode="decimal" maxlength="20"></td>
-              <td><output id="grid-balance" aria-label="Solde prévu en DA" data-balance="{{ history.balance }}">{{ history.balance }}</output></td>
-              {% if content.columns|length > 5 %}<td colspan="{{ content.columns|length - 5 }}"></td>{% endif %}
-            </tr>
-          </tfoot>
-          {% endif %}
-        </table>
-      </div>
+<div class="register-grid" role="region" aria-label="Valeurs du classeur" tabindex="0">
+  <table{% if content.columns|length == 5 %} class="ledger-table"{% endif %}>
+    <colgroup><col>{% for column in content.columns %}<col>{% endfor %}</colgroup>
+    <thead>
+      <tr>
+        <th scope="col">Ligne</th>
+        {% for column in content.columns %}<th scope="col">{{ column }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in content.rows %}
+      <tr>
+        <th scope="row">{{ first_row + loop.index0 }}</th>
+        {% set classes = content.classes[loop.index0] %}
+        {% for value in row %}<td class="cell-{{ classes[loop.index0] }}">{{ value }}</td>{% endfor %}
+      </tr>
+      {% else %}
+      <tr><td colspan="{{ content.columns|length + 1 }}">Aucune ligne sur cette page.</td></tr>
+      {% endfor %}
+    </tbody>
+    {% if inline_sale %}
+    <tfoot>
+      <tr id="grid-entry">
+        <th scope="row">{{ history.last_row + 1 }}</th>
+        <td><input form="operation" name="day" type="date" aria-label="Date" value="{{ sale_day }}" required></td>
+        <td><div class="grid-product">
+          <input form="operation" name="line_0_qty" aria-label="Quantité" inputmode="decimal" value="1" maxlength="14">
+          <input form="operation" name="line_0_name" aria-label="Désignation" placeholder="Produit ou code" list="grid-products" maxlength="150" autocomplete="off">
+        </div></td>
+        <td><input form="operation" name="line_0_amount" aria-label="Montant de la vente en DA" placeholder="Vente" inputmode="decimal" maxlength="20"></td>
+        <td><input form="operation" name="payment" aria-label="Versement en DA" placeholder="Versement" inputmode="decimal" maxlength="20"></td>
+        <td><output id="grid-balance" aria-label="Solde prévu en DA" data-balance="{{ history.balance }}">{{ history.balance }}</output></td>
+        {% if content.columns|length > 5 %}<td colspan="{{ content.columns|length - 5 }}"></td>{% endif %}
+      </tr>
+    </tfoot>
+    {% endif %}
+  </table>
+</div>

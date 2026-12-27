@@ -1,166 +1,275 @@
 {% extends "base.html" %}
 {% block content %}
 <style nonce="{{ csp_nonce }}">
-  .ledger { max-width:1420px; margin:auto; padding:1rem clamp(0px,1vw,1.5rem) 6rem }
-  .ledger-panel { background:var(--bs-body-bg); border:1px solid var(--bs-border-color); border-radius:18px; overflow:hidden; margin-top:1.5rem }
-  .ledger .ledger-block { padding:clamp(1rem,2.4vw,2rem); min-width:0 }
-  .ledger .ledger-title { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem }
-  .ledger .register-grid { max-height:32vh; border-radius:0; border-inline:none }
-  .ledger .ledger-entry { border-top:4px solid var(--bs-success); background:var(--bs-body-bg) }
-  .ledger #confirmation { padding:1.4rem; margin-top:1.5rem; background:var(--bs-tertiary-bg); border-radius:14px; scroll-margin-top:8rem }
-  .ledger .form-label { font-weight:600 }
-  .ledger .alert { margin:1rem; overflow-wrap:anywhere }
-  .ledger .ledger-client { display:flex; gap:1rem 2rem; flex-wrap:wrap; justify-content:space-between; margin:0; padding:1rem clamp(1rem,2.4vw,2rem); background:var(--bs-tertiary-bg) }
-  .ledger .ledger-client strong { font-variant-numeric:tabular-nums }
-  .ledger .ledger-entry .btn:not(.btn-sm) { min-height:44px }
-  @media(max-width:600px) {
-    .ledger .ledger-block { padding:1rem .85rem }
-    .ledger .register-grid { max-height:24vh }
-    .ledger button[name=action] { width:100%; white-space:normal }
+  .ledger {
+    max-width: 1420px;
+    margin: auto;
+    padding: 1rem clamp(0px, 1vw, 1.5rem) 6rem;
+    --led-surface: var(--bs-body-bg, #ffffff);
+    --led-soft: var(--bs-tertiary-bg, #f8fafc);
+    --led-border: var(--bs-border-color, #e2e8f0);
+    --led-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+  }
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) .ledger {
+    --led-surface: rgba(15, 23, 42, 0.78);
+    --led-soft: rgba(30, 41, 59, 0.72);
+    --led-border: rgba(148, 163, 184, 0.22);
+    --led-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+  }
+  .ledger-panel {
+    background: var(--led-surface);
+    border: 1px solid var(--led-border);
+    border-radius: 18px;
+    overflow: hidden;
+    margin-top: 1rem;
+    box-shadow: var(--led-shadow);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .ledger .ledger-block {
+    padding: clamp(1rem, 2.2vw, 1.75rem);
+    min-width: 0;
+  }
+  .ledger .ledger-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    border-bottom: 1px solid var(--led-border);
+  }
+  .ledger .register-grid {
+    max-height: 34vh;
+    border-radius: 0;
+    border-inline: none;
+  }
+  .ledger .ledger-entry {
+    border-top: 4px solid var(--bs-success);
+    background: var(--led-surface);
+  }
+  .ledger .ledger-queue {
+    margin: 1rem clamp(1rem, 2.2vw, 1.75rem);
+    padding: 1rem 1.15rem;
+    border-radius: 14px;
+    border: 1px solid rgba(217, 119, 6, 0.38);
+    background: rgba(245, 158, 11, 0.12);
+    color: var(--bs-emphasis-color);
+  }
+  .ledger #confirmation {
+    padding: 1.25rem;
+    margin-top: 1.25rem;
+    background: var(--led-soft);
+    border: 1px solid rgba(22, 163, 74, 0.35);
+    border-radius: 14px;
+    scroll-margin-top: 8rem;
+  }
+  .ledger .ledger-review-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 0.75rem;
+    padding: 0.85rem 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .ledger .form-label { font-weight: 600; }
+  .ledger .alert { margin: 1rem; overflow-wrap: anywhere; }
+  .ledger .ledger-client {
+    display: flex;
+    gap: 0.75rem 1.5rem;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0;
+    padding: 0.9rem clamp(1rem, 2.2vw, 1.75rem);
+    background: var(--led-soft);
+    border-bottom: 1px solid var(--led-border);
+  }
+  .ledger .ledger-client strong,
+  .ledger .ledger-excel-balance {
+    font-variant-numeric: tabular-nums;
+  }
+  .ledger .ledger-table-wrap {
+    overflow-x: auto;
+    overscroll-behavior-y: auto !important;
+    border: 1px solid var(--led-border);
+    border-radius: 12px;
+  }
+  .ledger .ledger-entry .btn:not(.btn-sm) { min-height: 44px; }
+  .ledger .ledger-kbd {
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color);
+  }
+  @media (max-width: 600px) {
+    .ledger .ledger-block { padding: 1rem 0.85rem; }
+    .ledger .register-grid { max-height: 24vh; }
+    .ledger button[name=action] { width: 100%; white-space: normal; }
   }
 </style>
 <div class="ledger">
   {% set register_tab = 'clients' %}
   {% include 'partials/_register_header.html' %}
-  <a href="/bons/registre?book={{ book }}&amp;sheet={{ sheet }}">← Retour au classeur</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/bons/registre?book={{ book }}&amp;sheet={{ sheet }}">
+    <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Retour au classeur
+  </a>
   <article class="ledger-panel">
-  <header class="ledger-title ledger-block">
-    <div class="text-break"><h2 class="h4 mb-2">{{ selected.name if selected else 'Classeur indisponible' }}</h2>
-      <span class="text-body-secondary"><i class="bi bi-file-earmark-spreadsheet"></i> {{ title }}{% if history %} · {{ history.rows|length }} lignes historiques{% endif %}</span>
-    </div>
-    {% if history %}<div>Solde Excel<br><strong class="fs-4">{{ history.balance }} DA</strong></div>{% endif %}
-  </header>
-  {% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
-  {% if issue %}<p class="alert alert-warning">{{ issue }}</p>{% endif %}
-  {% if blocked %}
-  <p class="ledger-block">Écriture bloquée. Vérifiez la feuille dans le classeur original, puis rouvrez-la. Aucune opération enregistrée.</p>
-  {% else %}
-  {% if content %}
-  {% include 'partials/_register_grid.html' %}
-  {% endif %}
-  {% if not link %}
-  <section class="ledger-block">
-    <h2 class="h5">Associer à un client ERP</h2>
-    <p>Les lignes historiques manquantes seront importées sans rejouer les ventes, les versements ou le stock.
-       Sur un compte vierge, le solde Excel deviendra le solde d’ouverture. Un écart sur un compte existant bloque la reprise.</p>
-    {% if duplicates %}
-    <div class="alert alert-warning">Doublons possibles : vérifiez ces lignes avant de continuer.
-      {% for row in duplicates %}<div>{{ row|join(' · ') }}</div>{% endfor %}
+    <header class="ledger-title ledger-block">
+      <div class="text-break">
+        <h2 class="h4 mb-1">{{ selected.name if selected else 'Classeur indisponible' }}</h2>
+        <span class="text-body-secondary small">
+          <i class="bi bi-file-earmark-spreadsheet me-1" aria-hidden="true"></i>{{ title }}{% if history %} · {{ history.rows|length }} lignes historiques{% endif %}
+        </span>
+      </div>
+      {% if history %}
+      <div class="text-md-end">
+        <small class="d-block text-body-secondary">Solde Excel</small>
+        <strong class="fs-4 ledger-excel-balance">{{ history.balance }} DA</strong>
+      </div>
+      {% endif %}
+    </header>
+    {% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
+    {% if issue %}<p class="alert alert-warning">{{ issue }}</p>{% endif %}
+    {% if blocked %}
+    <p class="ledger-block mb-0">Écriture bloquée. Vérifiez la feuille dans le classeur original, puis rouvrez-la. Aucune opération enregistrée.</p>
+    {% else %}
+    {% if content %}
+    {% include 'partials/_register_grid.html' %}
+    {% endif %}
+    {% if not link %}
+    <section class="ledger-block">
+      <h2 class="h5 mb-2">Associer à un client ERP</h2>
+      <p class="text-body-secondary">Les lignes historiques manquantes seront importées sans rejouer les ventes, les versements ou le stock.
+         Sur un compte vierge, le solde Excel deviendra le solde d’ouverture. Un écart sur un compte existant bloque la reprise.</p>
+      {% if duplicates %}
+      <div class="alert alert-warning mx-0">Doublons possibles : vérifiez ces lignes avant de continuer.
+        {% for row in duplicates %}<div>{{ row|join(' · ') }}</div>{% endfor %}
+      </div>
+      {% else %}
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="digest" value="{{ history.digest }}">
+        <input type="hidden" name="sheet_name" value="{{ title }}">
+        <label for="client" class="form-label">Client correspondant</label>
+        <select class="form-select mb-3" id="client" name="client_id" required>
+          <option value="">Choisir un client</option>
+          {% for item in clients %}<option value="{{ item.id }}">{{ item.name }} · n° {{ item.id }}</option>{% endfor %}
+        </select>
+        <label class="d-flex align-items-center gap-2 mb-3"><input class="form-check-input mt-0" type="checkbox" required> J’ai vérifié le client, le fichier et le solde.</label>
+        <button class="btn btn-primary" name="action" value="attach">Associer et importer l’historique</button>
+      </form>
+      {% endif %}
+    </section>
+    {% else %}
+    <p class="ledger-client">
+      <span><i class="bi bi-person-check text-success me-1" aria-hidden="true"></i>Client ERP : <strong>{{ client.name }}</strong></span>
+      <span>Solde ERP : <strong>{{ balance }} DA</strong></span>
+    </p>
+    {% if queue %}
+    <section class="ledger-queue" role="status">
+      <h2 class="h6 mb-1"><i class="bi bi-hourglass-split me-1" aria-hidden="true"></i>{{ queue|length }} opération(s) ERP en attente dans Excel</h2>
+      <p class="small mb-2">Ne ressaisissez pas la vente. Fermez Excel et relancez uniquement la synchronisation.</p>
+      {% for event in queue %}
+        <div class="small fw-medium">Opération n° {{ event.id }} · Solde prévu : {{ event.operation.balance }} DA</div>
+      {% endfor %}
+      <form method="post" class="mt-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-warning btn-sm fw-semibold" name="action" value="retry">
+          <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>Réessayer la synchronisation
+        </button>
+      </form>
+    </section>
+    {% endif %}
+    {% if changed %}
+    <div class="alert alert-warning">Le classeur a changé. Aucune modification externe n’est importée automatiquement.</div>
+    {% if changes %}
+    <div class="ledger-block">
+      <p class="fw-medium">{{ changes|length }} différence(s). Vérifiez les écritures avant de poursuivre.</p>
+      <div class="ledger-table-wrap"><table class="table table-sm mb-0">
+        <thead><tr><th>Position</th><th>Version précédente</th><th>Excel actuel</th></tr></thead>
+        <tbody>{% for index, old, new in changes %}
+          <tr><td>{{ index }}</td><td>{{ old|join(' · ') if old else '—' }}</td><td>{{ new|join(' · ') if new else '—' }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
     </div>
     {% else %}
-    <form method="post">
+    <form method="post" class="ledger-block">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="digest" value="{{ history.digest }}">
       <input type="hidden" name="sheet_name" value="{{ title }}">
-      <label for="client" class="form-label">Client correspondant</label>
-      <select class="form-select mb-3" id="client" name="client_id" required>
-        <option value="">Choisir un client</option>
-        {% for item in clients %}<option value="{{ item.id }}">{{ item.name }} · n° {{ item.id }}</option>{% endfor %}
-      </select>
-      <label class="d-block mb-3"><input type="checkbox" required> J’ai vérifié le client, le fichier et le solde.</label>
-      <button class="btn btn-primary" name="action" value="attach">Associer et importer l’historique</button>
+      <button class="btn btn-outline-primary" name="action" value="refresh">Accepter la version aux écritures identiques</button>
     </form>
     {% endif %}
-  </section>
-  {% else %}
-  <p class="ledger-client"><span>Client ERP : <strong>{{ client.name }}</strong></span><span>Solde ERP : <strong>{{ balance }} DA</strong></span></p>
-  {% if queue %}
-  <section class="alert alert-warning">
-    <h2 class="h6">{{ queue|length }} opération(s) ERP en attente dans Excel</h2>
-    <p>Ne ressaisissez pas la vente. Fermez Excel et relancez uniquement la synchronisation.</p>
-    {% for event in queue %}
-      <div>Opération n° {{ event.id }} · Solde prévu : {{ event.operation.balance }} DA</div>
-    {% endfor %}
-    <form method="post" class="mt-2">
+    {% endif %}
+    {% if not changed or appended %}
+    {% if appended %}
+    <p class="alert alert-info">Ajout externe : saisissez l’opération correspondant exactement aux lignes ci-dessus.
+      Seul l’ERP sera mis à jour après votre confirmation. Ne validez pas une opération déjà enregistrée.</p>
+    {% endif %}
+    <form method="post" class="ledger-block ledger-entry">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button class="btn btn-outline-dark" name="action" value="retry">Réessayer la synchronisation</button>
-    </form>
-  </section>
-  {% endif %}
-  {% if changed %}
-  <div class="alert alert-warning">Le classeur a changé. Aucune modification externe n’est importée automatiquement.</div>
-  {% if changes %}
-  <p>{{ changes|length }} différence(s). Vérifiez les écritures avant de poursuivre.</p>
-  <div class="table-responsive"><table class="table">
-    <thead><tr><th>Position</th><th>Version précédente</th><th>Excel actuel</th></tr></thead>
-    <tbody>{% for index, old, new in changes %}
-      <tr><td>{{ index }}</td><td>{{ old|join(' · ') if old else '—' }}</td><td>{{ new|join(' · ') if new else '—' }}</td></tr>
-    {% endfor %}</tbody>
-  </table></div>
-  {% else %}
-  <form method="post">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="digest" value="{{ history.digest }}">
-    <input type="hidden" name="sheet_name" value="{{ title }}">
-    <button class="btn btn-outline-primary" name="action" value="refresh">Accepter la version aux écritures identiques</button>
-  </form>
-  {% endif %}
-  {% endif %}
-  {% if not changed or appended %}
-  {% if appended %}
-  <p class="alert alert-info">Ajout externe : saisissez l’opération correspondant exactement aux lignes ci-dessus.
-    Seul l’ERP sera mis à jour après votre confirmation. Ne validez pas une opération déjà enregistrée.</p>
-  {% endif %}
-  <form method="post" class="ledger-block ledger-entry">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="token" value="{{ values.token }}">
-    {% if values.grid %}<input type="hidden" name="grid" value="1">{% endif %}
-    {% if appended %}<input type="hidden" name="external" value="{{ history.digest }}">{% endif %}
-    {% if latest %}<input type="hidden" name="event" value="{{ latest.id }}">{% endif %}
-    <h3 class="h5 mb-4">{% if appended %}Rapprocher l’ajout Excel{% elif queue or not content %}Nouvelle opération · synchronisation différée{% else %}Insérer à partir de la ligne {{ history.last_row + 1 }} · {{ title }}{% endif %}</h3>
-    <div class="row g-4">
-      <div class="col-md-6"><label for="day" class="form-label">Date</label>
-        <input type="date" class="form-control" id="day" name="day" required value="{{ values.day }}"></div>
-      <div class="col-md-6"><label for="kind" class="form-label">Opération</label>
-        <select class="form-select" id="kind" name="kind">
-        {% for value, label in [('credit','Vente à crédit'),('cash','Vente au comptant'),('versement','Versement'),('avance','Avance')] %}
-          <option value="{{ value }}" {% if values.kind == value %}selected{% endif %}>{{ label }}</option>
+      <input type="hidden" name="token" value="{{ values.token }}">
+      {% if values.grid %}<input type="hidden" name="grid" value="1">{% endif %}
+      {% if appended %}<input type="hidden" name="external" value="{{ history.digest }}">{% endif %}
+      {% if latest %}<input type="hidden" name="event" value="{{ latest.id }}">{% endif %}
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <h3 class="h5 mb-0">{% if appended %}Rapprocher l’ajout Excel{% elif queue or not content %}Nouvelle opération · synchronisation différée{% else %}Insérer à partir de la ligne {{ history.last_row + 1 }} · {{ title }}{% endif %}</h3>
+        <span class="ledger-kbd"><kbd>Ctrl</kbd> + <kbd>Entrée</kbd> pour vérifier</span>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-6"><label for="day" class="form-label">Date</label>
+          <input type="date" class="form-control" id="day" name="day" required value="{{ values.day }}"></div>
+        <div class="col-md-6"><label for="kind" class="form-label">Opération</label>
+          <select class="form-select" id="kind" name="kind">
+          {% for value, label in [('credit','Vente à crédit'),('cash','Vente au comptant'),('versement','Versement'),('avance','Avance')] %}
+            <option value="{{ value }}" {% if values.kind == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+            {% if latest %}
+            <option value="cancel" {% if values.kind == 'cancel' %}selected{% endif %}>
+              Annuler la dernière opération synchronisée · n° {{ latest.id }}
+            </option>
+            {% endif %}
+          </select>
+        </div>
+      </div>
+      <fieldset id="sale-inputs" class="mt-3">
+        <legend class="h6">Articles</legend>
+        {% include 'partials/_register_lines.html' %}
+      </fieldset>
+      <div id="payment-inputs" class="mt-3">
+        <label for="amount" class="form-label">Versement ou avance (DA)</label>
+        <input class="form-control" id="amount" name="amount" inputmode="decimal" maxlength="16" value="{{ values.get('amount','') }}">
+      </div>
+      <div class="mt-3">
+        <button class="btn btn-outline-primary" name="action" value="review">
+          <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Vérifier l’opération
+        </button>
+      </div>
+      {% if review %}
+      <section id="confirmation" tabindex="-1" aria-live="polite">
+        <h2 class="h5 mb-2">Contrôle avant enregistrement</h2>
+        {% for name, quantity, total in review %}
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 border-bottom py-2">
+          <div><strong>{{ name }}</strong><small class="d-block text-body-secondary">{{ quantity }}</small></div>
+          <span class="fw-semibold">{{ total }} DA</span>
+        </div>
         {% endfor %}
-          {% if latest %}
-          <option value="cancel" {% if values.kind == 'cancel' %}selected{% endif %}>
-            Annuler la dernière opération synchronisée · n° {{ latest.id }}
-          </option>
-          {% endif %}
-        </select>
-      </div>
-    </div>
-    <fieldset id="sale-inputs" class="mt-3">
-      <legend class="h6">Articles</legend>
-      {% include 'partials/_register_lines.html' %}
-    </fieldset>
-    <div id="payment-inputs" class="mt-3">
-      <label for="amount">Versement ou avance (DA)</label>
-      <input class="form-control" id="amount" name="amount" inputmode="decimal" maxlength="16" value="{{ values.get('amount','') }}">
-    </div>
-    <div class="mt-3">
-      <button class="btn btn-outline-primary" name="action" value="review">Vérifier l’opération</button>
-    </div>
-    {% if review %}
-    <section id="confirmation" tabindex="-1" aria-live="polite">
-      <h2 class="h5">Contrôle avant enregistrement</h2>
-      {% for name, quantity, total in review %}
-      <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 border-bottom py-2">
-        <div><strong>{{ name }}</strong><small class="d-block text-body-secondary">{{ quantity }}</small></div>
-        <span>{{ total }} DA</span>
-      </div>
-      {% endfor %}
-      <div class="d-flex flex-wrap gap-3 justify-content-between py-3">
-        <div>Total<br><strong>{{ review|sum(attribute=2) }} DA</strong></div>
-        <div>Solde actuel<br><strong>{{ balance }} DA</strong></div>
-        <div>Solde après validation<br><strong>{{ projected }} DA</strong></div>
-      </div>
-      {% if appended %}
-      <button class="btn btn-success" name="action" value="confirm">Valider l’ajout Excel dans l’ERP</button>
-      {% else %}
-      <p>La validation enregistre l’opération dans l’ERP. Si Excel est indisponible, la synchronisation reste en attente.</p>
-      <button class="btn btn-success" name="action" value="confirm">{% if queue or not content %}Enregistrer dans l’ERP et mettre en attente{% else %}Insérer dans Excel et enregistrer dans l’ERP{% endif %}</button>
+        <div class="ledger-review-grid">
+          <div><small class="text-body-secondary d-block">Total</small><strong>{{ review|sum(attribute=2) }} DA</strong></div>
+          <div><small class="text-body-secondary d-block">Solde actuel</small><strong>{{ balance }} DA</strong></div>
+          <div>Solde après validation<br><strong>{{ projected }} DA</strong></div>
+        </div>
+        {% if appended %}
+        <button class="btn btn-success" name="action" value="confirm">Valider l’ajout Excel dans l’ERP</button>
+        {% else %}
+        <p class="small text-body-secondary mb-2">La validation enregistre l’opération dans l’ERP. Si Excel est indisponible, la synchronisation reste en attente.</p>
+        <button class="btn btn-success" name="action" value="confirm">
+          <i class="bi bi-shield-check me-1" aria-hidden="true"></i>{% if queue or not content %}Enregistrer dans l’ERP et mettre en attente{% else %}Insérer dans Excel et enregistrer dans l’ERP{% endif %}
+        </button>
+        {% endif %}
+      </section>
       {% endif %}
-    </section>
+    </form>
     {% endif %}
-  </form>
-  {% endif %}
-  {% endif %}
-  {% endif %}
+    {% endif %}
+    {% endif %}
   </article>
 </div>
 {% endblock %}
