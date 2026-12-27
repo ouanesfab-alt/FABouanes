@@ -491,6 +491,20 @@ async def test_execute_post_commit_hooks_accepts_explicit_list():
     assert hooks == []
 
 
+@pytest.mark.integration
+def test_real_closed_connection_reopens_for_read():
+    from app.core.request_state import isolated_connection_scope
+
+    with isolated_connection_scope():
+        connection = db_manager.get_write_db()
+        connection.conn.close()
+        cursor = connection.execute("SELECT 17 AS recovered")
+        try:
+            assert cursor.fetchone()["recovered"] == 17
+        finally:
+            cursor.close()
+
+
 def test_compat_connection_does_not_reconnect_mid_transaction():
     from sqlalchemy.exc import OperationalError
 

@@ -417,6 +417,108 @@ test('offline-db.js exercises UUID, queue, status updates, conflicts, delete and
   assert.equal(await offlineDb.getRefData('missing'), null);
 });
 
+test('network retries stop after three attempts without confirming the sale', async context => {
+  resetAll();
+  const operation = await offlineDb.queueOperation('create_sale', { amount: 45 });
+  let attempts = 0;
+  context.mock.method(globalThis, 'fetch', async () => {
+    attempts++;
+    if (attempts === 1) throw new Error('offline');
+    if (attempts === 2) return Response.json({ detail: 'busy' }, { status: 503 });
+    return Response.json({ ok: true, mutation_id: 'different-operation' });
+  });
+  for (let count = 1; count <= 3; count++) {
+    assert.deepEqual(await offlineSync.syncPendingOperations(), { synced: 0, conflicts: 0, failed: 1 });
+    const [stored] = await offlineDb.getOperationsByStatus(count === 3 ? 'failed' : 'pending');
+    assert.equal(stored.mutation_id, operation.mutation_id);
+    assert.equal(stored.retry_count, count);
+  }
+  assert.equal(await offlineDb.countPending(), 0);
+  assert.deepEqual(await offlineSync.syncPendingOperations(), { synced: 0, conflicts: 0, failed: 0 });
+  assert.equal(attempts, 3);
+});
+
+test('a refused batch does not block the next batch or mark it as refused', async context => {
+  resetAll();
+  const denied = await offlineDb.queueOperation('create_payment', {amount: 10});
+  const accepted = await offlineDb.queueOperation('create_sale', {amount: 13});
+  context.mock.method(console, 'error', () => {});
+  context.mock.method(globalThis, 'fetch', async (url, init) => {
+    const [op] = JSON.parse(init.body).operations;
+    if (op.mutation_id === denied.mutation_id) return Response.json({ detail: 'conflict' }, {status: 409});
+    return Response.json({results: [{mutation_id: op.mutation_id, status_code: 200, status: 'synced'}]});
+  });
+  const first = offlineSync.syncOperationsBulk([denied]);
+  const second = offlineSync.syncOperationsBulk([{id: accepted.id, uuid: accepted.mutation_id}]);
+  await assert.rejects(first, /409/);
+  assert.equal((await second).results[0].mutation_id, accepted.mutation_id);
+  assert.deepEqual((await offlineDb.getConflictOperations()).map(op => op.id), [denied.id]);
+  assert.deepEqual((await offlineDb.getOperationsByStatus('synced')).map(op => op.id), [accepted.id]);
+});
+
+test('reference refresh preserves previous clients on incomplete pagination', async context => {
+  resetAll();
+  const original = [{id: 42, name: 'Client local'}];
+  await offlineDb.cacheRefData('clients', original);
+  const opts = {authorization: 'Bearer test'};
+  context.mock.method(globalThis, 'fetch', async url => {
+    if (url.includes('clients')) {
+      if (url.endsWith('page=1')) return Response.json({data: [{id: 1}], meta: {returned: 100, total: 101}});
+      return new Response(null, {status: 503});
+    }
+    if (url.includes('suppliers')) return Response.json([{id: 31}]);
+    if (url.includes('raw-materials')) return Response.json({});
+    return Response.json([{id: 51}]);
+  });
+  await offlineSync.cacheReferenceData(opts);
+  assert.deepEqual(await offlineDb.getRefData('clients'), original);
+  assert.deepEqual(await offlineDb.getRefData('suppliers'), [{id: 31}]);
+  assert.deepEqual(await offlineDb.getRefData('catalog'), [{id: 51}]);
+  assert.deepEqual(await offlineDb.getRefData('raw_materials'), []);
+});
+
+test('concurrent offline batches each receive their own confirmation', async (context) => {
+  resetAll();
+  const first = await offlineDb.queueOperation('create_payment', { amount: 12 });
+  const second = await offlineDb.queueOperation('create_payment', { amount: 27 });
+  const sent = [];
+  context.mock.method(globalThis, 'fetch', async (url, options) => {
+    const [operation] = JSON.parse(options.body).operations;
+    sent.push(operation.mutation_id);
+    return Response.json({ results: [{ mutation_id: operation.mutation_id, status: 'synced', status_code: 201 }] });
+  });
+  const replies = await Promise.all([first, first, second].map(operation => offlineSync.syncOperationsBulk([operation])));
+  assert.deepEqual(sent, [first.mutation_id, second.mutation_id]);
+  assert.deepEqual(replies.map(reply => reply.results[0].mutation_id), [sent[0], sent[0], sent[1]]);
+  assert.equal(await offlineDb.countPending(), 0);
+});
+
+test('offline batch distinguishes staged, missing, repeated and final receipts', async (context) => {
+  resetAll();
+  const ops = [];
+  for (let amount = 1; amount <= 8; amount++) {
+    ops.push(await offlineDb.queueOperation('create_payment', { amount }));
+  }
+  const result = (index, fields) => ({ mutation_id: ops[index].mutation_id, ...fields });
+  context.mock.method(globalThis, 'fetch', async () => Response.json({ results: [
+    result(0, { status_code: 202 }),
+    result(1, { status: 'staged' }),
+    result(2, { status: 'synced', status_code: 201 }),
+    result(2, { status: 'synced', status_code: 201 }),
+    result(3, { status_code: 429 }),
+    result(4, { status_code: 409, response: { reason: 'Stock insuffisant' } }),
+    result(5, { status_code: 301 }),
+    result(6, {}),
+    {},
+  ] }));
+  await offlineSync.syncOperationsBulk(ops);
+  const conflicts = await offlineDb.getConflictOperations();
+  assert.deepEqual(conflicts.map(row => row.id), [ops[4].id, ops[5].id]);
+  assert.equal(await offlineDb.countPending(), 6);
+  const pending = await offlineDb.getOperationsByStatus('pending');
+  assert.deepEqual(pending.map(row => row.retry_count), [0, 0, 0, 1, 1, 0]);
+});
+
 test('offline-sync.js covers badge, network pill states, single/bulk sync, cache and init', async () => {
   resetAll();
   const pill = createEl('button', { id: 'navNetworkStatus' });

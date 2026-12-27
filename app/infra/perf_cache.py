@@ -165,6 +165,10 @@ class InMemoryCache(CacheBackend):
 # --- RedisCache and HybridCache for test/mock compatibility ---
 
 
+def _cache_dependencies(domain: str, tags: tuple[str, ...]) -> set[str]:
+    return {*tags, *(domain[:index] for index, char in enumerate(domain) if index and char in ":_")}
+
+
 class RedisCache(CacheBackend):
     def __init__(self, redis_url: str):
         import redis
@@ -201,6 +205,17 @@ class RedisCache(CacheBackend):
             return 0
 
     def get(self, key: tuple[Hashable, ...]) -> Any:
+        entry = self.get_entry(key)
+        return entry["value"] if entry else None
+
+    def _dependency_versions(self, domain: str, tags: tuple[str, ...]) -> dict[str, int]:
+        names = sorted(_cache_dependencies(domain, tags) - {domain})
+        if not names:
+            return {}
+        values = self.client.hmget(self.domain_hash_key, names)
+        return {name: _safe_int(value) for name, value in zip(names, values, strict=True)}
+
+    def get_entry(self, key: tuple[Hashable, ...]) -> dict[str, Any] | None:
         try:
             import json
 
@@ -211,8 +226,11 @@ class RedisCache(CacheBackend):
                 entry = json.loads(raw)
                 domain = str(key[0]) if key else ""
                 gen = self._get_domain_version(domain)
-                if entry.get("fingerprint") == f"v:{gen}":
-                    return entry.get("value")
+                tags = tuple(entry.get("tags", ()))
+                if (entry.get("fingerprint") == f"v:{gen}"
+                        and entry.get("dependencies", {}) == self._dependency_versions(domain, tags)):
+                    entry["remaining_ms"] = self.client.pttl(r_key)
+                    return entry
             return None
         except Exception:
             return None
@@ -244,6 +262,7 @@ class RedisCache(CacheBackend):
             else:
                 target_fingerprint = f"v:{current_gen}"
             entry: dict[str, Any] = {"fingerprint": target_fingerprint, "value": value}
+            entry["dependencies"] = self._dependency_versions(domain, tags)
             if tags:
                 entry["tags"] = list(tags)
             self.client.setex(r_key, max(1, int(ttl)), json.dumps(entry))
@@ -311,12 +330,17 @@ class HybridCache(CacheBackend):
         if val is not None:
             return val
         try:
-            val = self.l2.get(key)
-            if val is not None:
-                domain = str(key[0]) if key else ""
-                version = self.l2._get_domain_version(domain)
-                self.l1.set(key, val, ttl=30.0, fingerprint=f"v:{version}")
-                return val
+            domain = str(key[0]) if key else ""
+            version = self.l1._get_domain_version(domain)
+            started = monotonic()
+            entry = self.l2.get_entry(key)
+            if entry is not None:
+                remaining = entry["remaining_ms"]
+                if isinstance(remaining, int):
+                    ttl = min(30.0, remaining / 1000 - (monotonic() - started))
+                    if ttl >= 0.5:
+                        self.l1.set(key, entry["value"], ttl, f"v:{version}", tags=tuple(entry.get("tags", ())))
+                return entry["value"]
         except Exception as exc:
             logger.debug("HybridCache.get L2 fallback failed: %s", exc)
         return None
@@ -329,7 +353,11 @@ class HybridCache(CacheBackend):
         fingerprint: str,
         tags: tuple[str, ...] = (),
     ) -> None:
-        self.l1.set(key, value, ttl, fingerprint, tags=tags)
+        domain = str(key[0]) if key else ""
+        version = self.l1._get_domain_version(domain)
+        if fingerprint != f"v:{self.l2._get_domain_version(domain)}":
+            return
+        self.l1.set(key, value, ttl, f"v:{version}", tags=tags)
         try:
             try:
                 self.l2.set(key, value, ttl, fingerprint, tags=tags)
@@ -411,8 +439,7 @@ def cache_generation() -> int:
 
 def _snapshot_domain_versions(domain: str, tags: tuple[str, ...] = ()) -> tuple[int, dict[str, int]]:
     global_ver = cache_generation()
-    names = {domain, *tags}
-    names.update(domain[:index] for index, char in enumerate(domain) if index and char in ":_")
+    names = {domain} | _cache_dependencies(domain, tags)
     get_ver = getattr(_BACKEND, "_get_domain_version", None)
     if callable(get_ver):
         versions = {name: int(get_ver(name)) for name in names if name}

@@ -338,7 +338,7 @@ def _classify_operation(designation: str, montant_achat: float, montant_verse: f
     if montant_achat == 0 and montant_verse > 0:
         return "versement"
     if montant_achat > 0 and montant_verse > 0:
-        if abs(montant_achat - montant_verse) < 0.01:
+        if montant_achat == montant_verse:
             return "immediat"
         return "mixte"
     return "achat"

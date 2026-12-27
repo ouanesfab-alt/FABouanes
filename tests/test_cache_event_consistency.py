@@ -1,6 +1,8 @@
 import asyncio
+import os
 from datetime import date
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 
@@ -78,6 +80,55 @@ def test_direct_cache_can_be_repopulated_after_domain_change(monkeypatch):
     assert perf_cache.get_cached(key) is None
     perf_cache.set_cached(key, 8)
     assert perf_cache.get_cached(key) == 8
+
+
+@pytest.fixture
+def redis_workers():
+    url = os.getenv("FAB_TEST_REDIS_URL")
+    if not url:
+        pytest.skip("Set FAB_TEST_REDIS_URL to an isolated Redis test instance")
+    prefix = f"fab-test:{uuid4().hex}:"
+    workers = [perf_cache.HybridCache(url) for _ in range(2)]
+    for worker in workers:
+        worker.l2.prefix = prefix + "cache:"
+        worker.l2.gen_key = prefix + "generation"
+        worker.l2.domain_hash_key = prefix + "domains"
+    client = workers[0].l2.client
+    try:
+        assert client.ping()
+        yield workers
+    finally:
+        for key in client.scan_iter(match=prefix + "*"):
+            client.delete(key)
+        for worker in workers:
+            worker.l2.client.close()
+
+
+@pytest.mark.integration
+def test_redis_promotion_never_extends_a_short_lived_entry(redis_workers):
+    source, remote = redis_workers
+    key = ("prices", 3)
+    source.set(key, 17, 60, "v:0")
+    assert source.l2.client.pexpire(source.l2._redis_key(key), 300)
+    assert remote.get(key) == 17
+    assert remote.l1.get(key) is None
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("domain", ["stock", "dashboard", "dashboard_daily"])
+def test_redis_worker_cannot_reload_stale_summary_after_remote_event(redis_workers, monkeypatch, domain):
+    source, remote = redis_workers
+    key = ("dashboard_daily", 12)
+    source.set(key, 9, 60, "v:0", tags=("stock",))
+    assert remote.get(key) == 9
+    source.invalidate_domains(domain)
+    monkeypatch.setattr(events, "_BACKEND", remote)
+    events._auto_invalidate_cache(events.DomainEvent("invalidate", "cache", extra={"domains": [domain]}))
+    assert remote.get(key) is None
+    monkeypatch.setattr(perf_cache, "_BACKEND", remote)
+    assert perf_cache.cached_result(key, lambda: 5, tags=("stock",)) == 5
+    assert remote.l1.get(key) == 5
+    assert source.l2.get(key) == 5
 
 
 def test_event_payload_preserves_decimal_precision_and_date():

@@ -137,6 +137,14 @@ def test_payment_edit_in_chromium(erp_credentials, paid_document, local_server, 
             form.get_by_role("button", name="Enregistrer").click()
         assert reply.value.status == 303
         page.wait_for_url("**/operations?type=payment", wait_until="domcontentloaded")
+        badge = page.locator(".tx-type.payment:visible").filter(has_text="Versement").first
+        badge.wait_for(timeout=5000)
+        assert badge.evaluate("""element => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+            return getComputedStyle(element).whiteSpace === 'nowrap' && lines.length === 1;
+        }""")
         assert page.locator("body").is_visible()
         assert page.evaluate("performance.getEntriesByType('navigation')[0].responseStatus") == 200
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

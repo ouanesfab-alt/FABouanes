@@ -351,17 +351,38 @@ def test_fe06_desktop_dblclick_maximizes_without_fullscreen(erp_credentials, loc
         page.goto(local_server + "/", wait_until="load")
         page.wait_for_timeout(100)
         page.evaluate("() => window.dispatchEvent(new Event('pywebviewready'))")
+        # Full double-click sequence (mousedown/mouseup x2 + dblclick) must toggle maximize without triggering drag or fullscreen
         page.evaluate("""() => {
             window.__winCalls = [];
-            document.getElementById('appNavbar').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            const nav = document.getElementById('appNavbar');
+            nav.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, buttons: 1, detail: 1, screenX: 200, screenY: 20 }));
+            nav.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, buttons: 0, detail: 1, screenX: 200, screenY: 20 }));
+            nav.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, buttons: 1, detail: 2, screenX: 200, screenY: 20 }));
+            nav.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, buttons: 0, detail: 2, screenX: 200, screenY: 20 }));
+            nav.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2, screenX: 200, screenY: 20 }));
         }""")
         assert page.evaluate("() => window.__winCalls") == ["maximize"]
 
-        # Interactive control inside navbar must not maximize
+        # Holding mouse down and dragging >= 4px on empty navbar triggers drag exactly once
         page.evaluate("""() => {
             window.__winCalls = [];
-            const btn = document.querySelector('#appNavbar a, #appNavbar button');
-            if (btn) btn.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            const nav = document.getElementById('appNavbar');
+            nav.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, buttons: 1, detail: 1, screenX: 200, screenY: 20 }));
+            nav.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, button: 0, buttons: 1, screenX: 202, screenY: 20 }));
+            nav.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, button: 0, buttons: 1, screenX: 210, screenY: 20 }));
+            nav.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, buttons: 0, screenX: 210, screenY: 20 }));
+        }""")
+        assert page.evaluate("() => window.__winCalls") == ["drag"]
+
+        # Interactive control inside navbar must not maximize or drag
+        page.evaluate("""() => {
+            window.__winCalls = [];
+            const btn = document.querySelector('#appNavbar a, #appNavbar button, #navClock');
+            if (btn) {
+                btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, buttons: 1, detail: 1, screenX: 100, screenY: 20 }));
+                btn.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, button: 0, buttons: 1, screenX: 120, screenY: 20 }));
+                btn.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2, screenX: 100, screenY: 20 }));
+            }
         }""")
         assert page.evaluate("() => window.__winCalls") == []
 

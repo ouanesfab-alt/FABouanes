@@ -208,19 +208,26 @@ class CompatConnection:
         retried = False
         cleaned_params = _clean_params(params)
         with self._lock:
+            if self._closed:
+                raise RuntimeError("Connexion fermée.")
             while True:
-                cur = self.conn.cursor()
+                cur = None
                 try:
+                    if getattr(self.conn, "is_valid", True) is False:
+                        raise ConnectionError("PostgreSQL connection closed")
+                    cur = self.conn.cursor()
                     cur.execute(query, cleaned_params)
                     return CompatCursor(cur)
                 except Exception as exc:
                     # Never roll back or silently retry 25p02 — preserve parent transaction atomicity.
                     try:
-                        cur.close()
+                        if cur is not None:
+                            cur.close()
                     except Exception as close_exc:
                         logger.debug("CompatConnection cursor close error: %s", close_exc)
                     in_tx = int(getattr(get_request_state(), "db_tx_depth", 0) or 0) > 0
-                    if not retried and self._reconnect is not None and not in_tx and _is_disconnect_error(exc):
+                    disconnected = (cur is None and isinstance(exc, ConnectionError)) or _is_disconnect_error(exc)
+                    if not retried and self._reconnect is not None and not in_tx and disconnected:
                         self._reset_postgres_connection()
                         retried = True
                         continue

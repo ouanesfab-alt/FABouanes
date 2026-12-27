@@ -48,6 +48,37 @@ def test_real_session_reconnects_and_receives_targeted_messages(erp_client):
 
 
 @pytest.mark.asyncio
+async def test_broken_tab_does_not_interrupt_delivery_to_other_tabs():
+    manager = ConnectionManager()
+    deliveries = []
+
+    async def open_tab(label, owner):
+        async def receive():
+            return {"type": "websocket.connect"}
+
+        async def send(message):
+            if message["type"] == "websocket.send":
+                if label == "broken":
+                    raise OSError("closed tab")
+                deliveries.append((label, message["text"]))
+
+        channel = WebSocket({"type": "websocket"}, receive, send)
+        await manager.connect(channel, user_id=owner)
+        return channel
+
+    broken = await open_tab("broken", 12)
+    working = await open_tab("working", 12)
+    other = await open_tab("other", 17)
+    await manager._send_to_connections(manager.user_connections[12], "updated")
+    assert deliveries == [("working", "updated")]
+    assert broken not in manager.active_connections
+    assert manager.user_connections == {12: [working], 17: [other]}
+    manager.disconnect(working, user_id=12)
+    manager.disconnect(other, user_id=17)
+    assert not manager.active_connections and not manager.user_connections
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("stage", ["open", "receive"])
 async def test_cancelled_transport_releases_all_registrations(monkeypatch, stage):
     manager = ConnectionManager()
