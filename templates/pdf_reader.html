@@ -5,195 +5,399 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
-    height: auto;
     min-height: 100%;
     overflow: visible;
   }
-  
-  /* Bons search field — custom, no Bootstrap input-group */
+
+  /* Summary / toolbar header */
+  .bons-subbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .bons-subbar-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .bons-subbar-title h2 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .bons-subbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Search field */
+  .bons-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .bons-search-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 260px;
+    max-width: 440px;
+    min-width: 0;
+  }
   .bons-search-wrap {
     position: relative;
-    max-width: 380px;
     flex: 1;
+    min-width: 0;
   }
   .bons-search-icon {
-    position: absolute;
-    left: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--muted);
+    position: absolute !important;
+    left: 12px !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    color: var(--text-secondary);
     font-size: 0.9rem;
     pointer-events: none;
     z-index: 2;
   }
   .bons-search-input {
     width: 100%;
-    padding: 8px 12px 8px 36px;
-    background: var(--surface) !important;
-    border: 0.5px solid var(--glass-border) !important;
-    border-radius: 10px !important;
-    color: var(--text) !important;
-    font-size: 0.87rem;
+    min-height: 40px;
+    padding: 8px 34px 8px 36px;
+    background: var(--vf-bg-input, var(--surface));
+    border: 1px solid var(--separator-opaque, var(--line));
+    border-radius: 12px;
+    color: var(--text);
+    font-size: 0.88rem;
     box-shadow: var(--shadow-sm);
-    transition: border-color 0.22s, box-shadow 0.22s;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
     outline: none;
   }
   .bons-search-input::placeholder {
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
   }
-  .bons-search-input:focus {
-    border-color: var(--accent) !important;
-    box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.15) !important;
+  .bons-search-input:focus,
+  .bons-search-input:focus-visible {
+    border-color: var(--accent, #0a84ff);
+    box-shadow: var(--focus-ring, 0 0 0 3px rgba(0, 122, 255, 0.28));
   }
-  
+  .bons-search-clear {
+    position: absolute !important;
+    right: 6px !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    z-index: 3;
+  }
+  .bons-search-clear[hidden] {
+    display: none !important;
+  }
+  .bons-search-clear:hover,
+  .bons-search-clear:focus-visible {
+    background: rgba(120, 120, 128, 0.16);
+    color: var(--text);
+    outline: none;
+  }
+  .bons-search-form > button[type="submit"] {
+    min-height: 40px;
+    flex-shrink: 0;
+  }
+  .bons-result-hint {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
   /* Category filter tabs */
   .category-tabs {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
     background: var(--surface);
-    border: 1px solid var(--glass-border);
+    border: 1px solid var(--line);
     padding: 6px;
-    border-radius: 12px;
+    border-radius: 14px;
     box-shadow: var(--shadow-sm);
   }
   .category-tab {
     background: transparent;
-    border: none;
-    color: var(--muted);
+    border: 1px solid transparent;
+    color: var(--text-secondary);
     font-size: 0.82rem;
-    font-weight: 700;
-    padding: 8px 16px;
-    border-radius: 8px;
+    font-weight: 600;
+    min-height: 36px;
+    padding: 6px 14px;
+    border-radius: 10px;
     cursor: pointer;
-    transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
   }
   .category-tab:hover {
     color: var(--text);
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(120, 120, 128, 0.12);
+  }
+  .category-tab:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring, 0 0 0 3px rgba(0, 122, 255, 0.28));
   }
   .category-tab.active {
     background: var(--accent, #0a84ff);
-    color: #fff !important;
-    box-shadow: 0 4px 12px rgba(10, 132, 255, 0.25);
+    color: #ffffff;
+    box-shadow: 0 3px 10px rgba(0, 122, 255, 0.28);
   }
-  
-  /* Category status badges in table */
+
+  /* Accessible category badges (WCAG contrast in both light & dark modes) */
   .category-badge {
     display: inline-flex;
     align-items: center;
     padding: 4px 10px;
     border-radius: 8px;
-    font-size: 0.74rem;
-    font-weight: 800;
+    font-size: 0.72rem;
+    font-weight: 700;
     line-height: 1.2;
+    letter-spacing: 0.02em;
     text-transform: uppercase;
+    white-space: nowrap;
   }
-  .badge-purchase { background: rgba(10, 132, 255, 0.12) !important; color: #0a84ff !important; border: 1px solid rgba(10, 132, 255, 0.2); }
-  .badge-sale { background: rgba(48, 209, 88, 0.12) !important; color: #30d158 !important; border: 1px solid rgba(48, 209, 88, 0.2); }
-  .badge-payment { background: rgba(191, 90, 242, 0.12) !important; color: #bf5af2 !important; border: 1px solid rgba(191, 90, 242, 0.2); }
-  .badge-advance { background: rgba(255, 159, 10, 0.12) !important; color: #ff9f0a !important; border: 1px solid rgba(255, 159, 10, 0.2); }
-  .badge-production { background: rgba(148, 163, 184, 0.12) !important; color: #94a3b8 !important; border: 1px solid rgba(148, 163, 184, 0.2); }
-  .badge-client_history { background: rgba(255, 55, 95, 0.12) !important; color: #ff375f !important; border: 1px solid rgba(255, 55, 95, 0.2); }
-  .badge-external { background: rgba(255, 69, 58, 0.12) !important; color: #ff453a !important; border: 1px solid rgba(255, 69, 58, 0.2); }
+  .badge-purchase { background: rgba(0, 122, 255, 0.12); color: #0055cc; border: 1px solid rgba(0, 122, 255, 0.25); }
+  .badge-sale { background: rgba(52, 199, 89, 0.14); color: #157347; border: 1px solid rgba(52, 199, 89, 0.28); }
+  .badge-payment { background: rgba(175, 82, 222, 0.13); color: #7a2da8; border: 1px solid rgba(175, 82, 222, 0.28); }
+  .badge-advance { background: rgba(255, 149, 0, 0.16); color: #9a5200; border: 1px solid rgba(255, 149, 0, 0.32); }
+  .badge-production { background: rgba(100, 116, 139, 0.14); color: #334155; border: 1px solid rgba(100, 116, 139, 0.28); }
+  .badge-client_history { background: rgba(255, 45, 85, 0.12); color: #b0183a; border: 1px solid rgba(255, 45, 85, 0.25); }
+  .badge-external { background: rgba(255, 59, 48, 0.12); color: #b42318; border: 1px solid rgba(255, 59, 48, 0.25); }
 
-  /* Table styling */
+  [data-theme="dark"] .badge-purchase,
+  [data-theme="windows-dark"] .badge-purchase,
+  [data-bs-theme="dark"] .badge-purchase { background: rgba(10, 132, 255, 0.2); color: #7cb7ff; border-color: rgba(10, 132, 255, 0.36); }
+  [data-theme="dark"] .badge-sale,
+  [data-theme="windows-dark"] .badge-sale,
+  [data-bs-theme="dark"] .badge-sale { background: rgba(48, 209, 88, 0.18); color: #6ee78f; border-color: rgba(48, 209, 88, 0.34); }
+  [data-theme="dark"] .badge-payment,
+  [data-theme="windows-dark"] .badge-payment,
+  [data-bs-theme="dark"] .badge-payment { background: rgba(191, 90, 242, 0.2); color: #d9a0ff; border-color: rgba(191, 90, 242, 0.36); }
+  [data-theme="dark"] .badge-advance,
+  [data-theme="windows-dark"] .badge-advance,
+  [data-bs-theme="dark"] .badge-advance { background: rgba(255, 159, 10, 0.2); color: #ffc56d; border-color: rgba(255, 159, 10, 0.38); }
+  [data-theme="dark"] .badge-production,
+  [data-theme="windows-dark"] .badge-production,
+  [data-bs-theme="dark"] .badge-production { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.34); }
+  [data-theme="dark"] .badge-client_history,
+  [data-theme="windows-dark"] .badge-client_history,
+  [data-bs-theme="dark"] .badge-client_history { background: rgba(255, 55, 95, 0.2); color: #ff8aa1; border-color: rgba(255, 55, 95, 0.38); }
+  [data-theme="dark"] .badge-external,
+  [data-theme="windows-dark"] .badge-external,
+  [data-bs-theme="dark"] .badge-external { background: rgba(255, 69, 58, 0.2); color: #ff948d; border-color: rgba(255, 69, 58, 0.38); }
+
+  /* Card & table styling */
   .bons-table-card {
     padding: 20px;
     border-radius: 18px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
     gap: 16px;
+    min-width: 0;
+  }
+  .bons-table-wrap {
+    overflow-x: auto;
+    overscroll-behavior-y: auto !important;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+  }
+  .bons-table {
+    margin-bottom: 0;
+    color: var(--text);
+    --bs-table-color: var(--text);
+    --bs-table-bg: transparent;
+    --bs-table-border-color: var(--table-row-border, var(--line));
   }
   .bons-table th {
-    font-size: 0.74rem !important;
-    text-transform: uppercase !important;
-    letter-spacing: 0.05em !important;
-    font-weight: 700 !important;
-    color: var(--muted) !important;
-    border-bottom: 2px solid var(--separator) !important;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 700;
+    color: var(--text-secondary);
+    background: var(--bg-tertiary, rgba(120, 120, 128, 0.08));
+    border-bottom: 1px solid var(--separator, var(--line));
+    padding: 11px 12px;
+    white-space: nowrap;
+  }
+  .bons-table td {
+    padding: 12px;
+    color: var(--text);
+    border-color: var(--table-row-border, var(--line));
+    vertical-align: middle;
+  }
+  [data-theme="dark"] .bons-table th,
+  [data-theme="windows-dark"] .bons-table th,
+  [data-bs-theme="dark"] .bons-table th {
+    color: #94a3b8;
+  }
+  [data-theme="dark"] .bons-table td,
+  [data-theme="windows-dark"] .bons-table td,
+  [data-bs-theme="dark"] .bons-table td {
+    color: #f1f5f9;
   }
   .bons-table tr.bon-row {
     cursor: pointer;
-    transition: background 0.18s ease;
+    transition: background-color 0.16s ease;
   }
   .bons-table tr.bon-row:hover {
-    background: rgba(255, 255, 255, 0.04) !important;
+    background-color: var(--table-row-hover, rgba(0, 122, 255, 0.06));
   }
-  [data-theme="light"] .bons-table tr.bon-row:hover {
-    background: rgba(0, 0, 0, 0.02) !important;
+  .bons-table tr.bon-row:focus-visible {
+    outline: 2px solid var(--accent, #0a84ff);
+    outline-offset: -2px;
+    background-color: var(--table-row-hover, rgba(0, 122, 255, 0.08));
   }
-  
-  /* Upload area */
+  .bons-doc-amount {
+    text-align: right;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: #0055cc;
+  }
+  [data-theme="dark"] .bons-doc-amount,
+  [data-theme="windows-dark"] .bons-doc-amount,
+  [data-bs-theme="dark"] .bons-doc-amount {
+    color: #7cb7ff;
+  }
+  .bons-doc-desc {
+    max-width: 320px;
+    display: inline-block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+  .bons-pdf-link {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent, #0a84ff);
+    text-decoration: none;
+    transition: background-color 0.15s ease;
+  }
+  .bons-pdf-link:hover,
+  .bons-pdf-link:focus-visible {
+    background: rgba(0, 122, 255, 0.12);
+    outline: none;
+  }
+  .bons-empty-cell {
+    padding: 40px 16px !important;
+    text-align: center;
+    color: var(--text-secondary);
+  }
+  .bons-empty-icon {
+    font-size: 2rem;
+    opacity: 0.48;
+    display: block;
+    margin-bottom: 8px;
+  }
+
+  /* Upload bar */
   .bons-upload {
     border-top: 1px solid var(--line);
     padding-top: 16px;
   }
   .bons-upload form {
     display: flex;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 10px;
     align-items: center;
-    justify-content: flex-start;
   }
   .bons-upload-label {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 8px;
-    font-weight: 700;
-    font-size: .85rem;
+    min-height: 38px;
+    font-weight: 600;
+    font-size: 0.85rem;
     cursor: pointer;
     margin: 0;
   }
-  .bons-upload input[type=file] {
+  .bons-upload-name {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bons-upload input[type="file"] {
     position: absolute;
     opacity: 0;
     width: 1px;
     height: 1px;
     pointer-events: none;
   }
-  
+
   /* macOS Glass Floating Modal Overlay */
   .mac-modal-overlay {
     display: none;
     position: fixed;
     inset: 0;
-    background: rgba(2, 6, 23, 0.45);
-    backdrop-filter: var(--vf-blur-input);
-    -webkit-backdrop-filter: var(--vf-blur-input);
+    background: rgba(2, 6, 23, 0.56);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     z-index: 5000;
     align-items: center;
     justify-content: center;
     padding: 20px;
-    animation: macFadeIn 0.22s ease-out;
   }
   .mac-modal-overlay.open {
     display: flex;
   }
   .mac-modal-window {
-    background: var(--card);
-    border: 1px solid var(--glass-border);
-    border-radius: 16px;
-    width: min(100%, 960px);
-    height: min(90vh, 1250px);
+    background: var(--bg-secondary, var(--card));
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    width: min(100%, 980px);
+    height: min(90dvh, 1180px);
     display: flex;
     flex-direction: column;
-    box-shadow: 0 35px 80px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 32px 72px rgba(0, 0, 0, 0.42);
     overflow: hidden;
-    transform-origin: center;
-    animation: macModalPop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+    overscroll-behavior-y: contain;
   }
   .mac-modal-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 16px 20px;
+    gap: 12px;
+    padding: 14px 18px;
     border-bottom: 1px solid var(--line);
     background: var(--surface);
   }
   .mac-modal-title {
     min-width: 0;
     flex: 1;
-    margin-right: 16px;
   }
   .mac-modal-title strong {
     display: block;
@@ -206,7 +410,7 @@
   .mac-modal-title span {
     display: block;
     font-size: 0.78rem;
-    color: var(--muted);
+    color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -216,37 +420,42 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-shrink: 0;
   }
-  .mac-modal-close {
-    background: none;
-    border: none;
-    font-size: 1.6rem;
-    line-height: 1;
-    color: var(--muted);
-    cursor: pointer;
-    padding: 0px 8px 4px;
-    border-radius: 8px;
-    transition: all 0.15s ease;
-    display: flex;
+  .mac-modal-actions-wrap .btn {
+    min-width: 36px;
+    min-height: 36px;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
   }
-  .mac-modal-close:hover {
-    background: rgba(255, 255, 255, 0.1);
+  .mac-modal-close {
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(120, 120, 128, 0.16);
     color: var(--text);
+    font-size: 1.25rem;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.15s ease;
   }
-  [data-theme="light"] .mac-modal-close:hover {
-    background: rgba(0, 0, 0, 0.05);
+  .mac-modal-close:hover,
+  .mac-modal-close:focus-visible {
+    background: rgba(120, 120, 128, 0.28);
+    outline: none;
   }
-  
   .mac-modal-body {
     flex: 1;
     background: var(--surface);
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    position: relative;
-    padding: 0;
+    min-height: 0;
   }
   .modal-frame-wrap {
     position: relative;
@@ -261,95 +470,190 @@
     width: 100%;
     height: 100%;
     flex: 1;
-    border: none;
-    background: #fff;
+    border: 0;
+    background: #ffffff;
   }
-  
-  @keyframes macFadeIn {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-  @keyframes macModalPop {
-    from { transform: scale(0.9) translateY(20px); opacity: 0; }
-    to { transform: scale(1) translateY(0); opacity: 1; }
+
+  /* Responsive mobile polish */
+  @media (max-width: 767px) {
+    .bons-table-card {
+      padding: 14px;
+      border-radius: 14px;
+      gap: 12px;
+    }
+    .bons-search-form {
+      max-width: none;
+      width: 100%;
+    }
+    .category-tabs {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .category-tabs::-webkit-scrollbar {
+      display: none;
+    }
+    .bons-doc-desc {
+      max-width: 190px;
+    }
+    .bons-upload form {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .bons-upload-label,
+    #uploadButton {
+      justify-content: center;
+      width: 100%;
+    }
+    .bons-upload-name {
+      max-width: 100%;
+      text-align: center;
+    }
+    .mac-modal-overlay {
+      padding: 0;
+      align-items: flex-end;
+    }
+    .mac-modal-window {
+      width: 100%;
+      height: 94dvh;
+      border-radius: 16px 16px 0 0;
+    }
+    .mac-modal-header {
+      flex-wrap: wrap;
+      padding: 12px 14px;
+    }
+    .mac-modal-actions-wrap {
+      width: 100%;
+      justify-content: flex-end;
+    }
   }
 
   @media print {
-    body, html {
+    html, body {
       background: #ffffff !important;
       color: #000000 !important;
     }
-    nav, footer, .navbar, .sidebar, .btn, .nav-btn, .page-hero, .bons-page, .category-tabs, .bons-table-card, .mac-modal-header, .mac-modal-close {
+    nav, footer, .navbar, .sidebar, .app-sidebar, .mobile-bottom-nav,
+    .category-tabs, .bons-toolbar, .bons-upload, .bons-subbar-actions,
+    .mac-modal-header, .mac-modal-close {
       display: none !important;
     }
-    .mac-modal-overlay {
+    body.bons-preview-open .bons-page {
+      display: none !important;
+    }
+    body:not(.bons-preview-open) .mac-modal-overlay {
+      display: none !important;
+    }
+    body:not(.bons-preview-open) .bons-table-card {
+      border: 0 !important;
+      box-shadow: none !important;
+      padding: 0 !important;
+      background: #ffffff !important;
+    }
+    body:not(.bons-preview-open) .bons-table-wrap {
+      overflow: visible !important;
+      border: 0 !important;
+    }
+    body:not(.bons-preview-open) .bons-table th,
+    body:not(.bons-preview-open) .bons-table td {
+      color: #000000 !important;
+      background: #ffffff !important;
+      border-color: #cbd5e1 !important;
+    }
+    body:not(.bons-preview-open) .bons-table th:last-child,
+    body:not(.bons-preview-open) .bons-table td:last-child {
+      display: none !important;
+    }
+    body:not(.bons-preview-open) .bons-table tr {
+      break-inside: avoid;
+    }
+    body.bons-preview-open .mac-modal-overlay {
       background: transparent !important;
       position: static !important;
       padding: 0 !important;
+      display: block !important;
     }
-    .mac-modal-window {
-      position: relative !important;
+    body.bons-preview-open .mac-modal-window {
+      position: static !important;
       width: 100% !important;
       max-width: 100% !important;
       height: auto !important;
       margin: 0 !important;
       box-shadow: none !important;
-      transform: none !important;
-      border: none !important;
+      border: 0 !important;
     }
-    .modal-frame {
+    body.bons-preview-open .modal-frame {
       height: auto !important;
     }
   }
 </style>
 
-
 <div class="bons-page">
   {% set register_tab = 'documents' %}
   {% include 'partials/_register_header.html' %}
-  <div class="d-flex align-items-center gap-2">
-    <strong>Documents</strong>
-    <span class="list-count-pill">{{ documents|length }}</span>
-    <a class="btn btn-sm btn-outline-secondary ms-auto" href="{{ url_for('bons_space') }}">Réinitialiser</a>
+
+  <div class="bons-subbar">
+    <div class="bons-subbar-title">
+      <h2>Documents</h2>
+      <span class="list-count-pill" id="bonsCountPill">{{ documents|length }}</span>
+    </div>
+    <div class="bons-subbar-actions">
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="bonsPrintListBtn">
+        <i class="bi bi-printer me-1" aria-hidden="true"></i>Imprimer
+      </button>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('bons_space') }}">Réinitialiser</a>
+    </div>
   </div>
 
-  <div class="category-tabs">
-    <button type="button" class="category-tab {{ 'active' if not filters.kind else '' }}" data-category="all">Tous</button>
-    <button type="button" class="category-tab {{ 'active' if filters.kind == 'purchase' else '' }}" data-category="purchase">Achats</button>
-    <button type="button" class="category-tab {{ 'active' if filters.kind == 'sale' else '' }}" data-category="sale">Ventes</button>
-    <button type="button" class="category-tab {{ 'active' if filters.kind == 'payment' else '' }}" data-category="payment">Versements</button>
-    <button type="button" class="category-tab {{ 'active' if filters.kind == 'advance' else '' }}" data-category="advance">Avances</button>
-    <button type="button" class="category-tab {{ 'active' if filters.kind == 'client_history' else '' }}" data-category="client_history">Historiques client</button>
-    <button type="button" class="category-tab {{ 'active' if filters.kind == 'production' else '' }}" data-category="production">Production</button>
-    <button type="button" class="category-tab {{ 'active' if filters.kind == 'external' else '' }}" data-category="external">PDF importés</button>
+  <div class="category-tabs" role="tablist" aria-label="Filtrer par catégorie de document">
+    <button type="button" role="tab" aria-selected="{{ 'true' if not filters.kind else 'false' }}" class="category-tab {{ 'active' if not filters.kind else '' }}" data-category="all">Tous</button>
+    <button type="button" role="tab" aria-selected="{{ 'true' if filters.kind == 'purchase' else 'false' }}" class="category-tab {{ 'active' if filters.kind == 'purchase' else '' }}" data-category="purchase">Achats</button>
+    <button type="button" role="tab" aria-selected="{{ 'true' if filters.kind == 'sale' else 'false' }}" class="category-tab {{ 'active' if filters.kind == 'sale' else '' }}" data-category="sale">Ventes</button>
+    <button type="button" role="tab" aria-selected="{{ 'true' if filters.kind == 'payment' else 'false' }}" class="category-tab {{ 'active' if filters.kind == 'payment' else '' }}" data-category="payment">Versements</button>
+    <button type="button" role="tab" aria-selected="{{ 'true' if filters.kind == 'advance' else 'false' }}" class="category-tab {{ 'active' if filters.kind == 'advance' else '' }}" data-category="advance">Avances</button>
+    <button type="button" role="tab" aria-selected="{{ 'true' if filters.kind == 'client_history' else 'false' }}" class="category-tab {{ 'active' if filters.kind == 'client_history' else '' }}" data-category="client_history">Historiques client</button>
+    <button type="button" role="tab" aria-selected="{{ 'true' if filters.kind == 'production' else 'false' }}" class="category-tab {{ 'active' if filters.kind == 'production' else '' }}" data-category="production">Production</button>
+    <button type="button" role="tab" aria-selected="{{ 'true' if filters.kind == 'external' else 'false' }}" class="category-tab {{ 'active' if filters.kind == 'external' else '' }}" data-category="external">PDF importés</button>
   </div>
 
   <div class="card bons-table-card">
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-      <form method="get" action="{{ url_for('bons_space') }}" class="d-flex align-items-center gap-2 flex-grow-1">
+    <div class="bons-toolbar">
+      <form method="get" action="{{ url_for('bons_space') }}" class="bons-search-form" id="bonsSearchForm" role="search">
         <input type="hidden" name="kind" id="toolbarKindVal" value="{{ filters.kind or '' }}">
         <div class="bons-search-wrap">
-          <i class="bi bi-search bons-search-icon"></i>
-          <input class="bons-search-input" type="search" name="q" value="{{ filters.q or '' }}" placeholder="Rechercher client, numéro, date..." autocomplete="off">
+          <label for="bonsSearchInput" class="visually-hidden">Rechercher un document</label>
+          <i class="bi bi-search bons-search-icon" aria-hidden="true"></i>
+          <input id="bonsSearchInput" class="bons-search-input" type="search" name="q" value="{{ filters.q or '' }}" placeholder="Rechercher client, numéro, date…" autocomplete="off">
+          <button type="button" class="bons-search-clear" id="bonsSearchClearBtn" aria-label="Effacer la recherche" {{ '' if filters.q else 'hidden' }}>
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+          </button>
         </div>
+        <button type="submit" class="btn btn-sm btn-outline-primary">Rechercher</button>
       </form>
+      <span class="bons-result-hint" id="bonsResultHint" role="status" aria-live="polite">
+        {{ documents|length }} résultat{{ 's' if documents|length != 1 else '' }}
+      </span>
     </div>
 
-    <div class="table-responsive">
+    <div class="table-responsive bons-table-wrap">
       <table class="table align-middle bons-table">
         <thead>
           <tr>
-            <th style="width: 15%;">Date</th>
-            <th style="width: 20%;">Catégorie</th>
-            <th style="width: 15%;">Numéro</th>
-            <th>Description / Client</th>
-            <th style="width: 18%; text-align: right;">Montant</th>
-            <th style="width: 10%; text-align: center;">Action</th>
+            <th scope="col">Date</th>
+            <th scope="col">Catégorie</th>
+            <th scope="col">Numéro</th>
+            <th scope="col">Description / Client</th>
+            <th scope="col" class="text-end">Montant</th>
+            <th scope="col" class="text-center">PDF</th>
           </tr>
         </thead>
         <tbody id="bonsTableBody">
           {% for doc in documents %}
-          <tr class="bon-row" 
+          <tr class="bon-row"
+              tabindex="0"
+              role="button"
+              aria-label="Ouvrir {{ doc.title }} numéro {{ doc.number }}"
               data-key="{{ doc.key }}"
               data-category="{{ doc.kind if doc.kind else 'external' }}"
               data-href="{{ url_for('bons_space', q=filters.q, kind=filters.kind, doc=doc.key) }}"
@@ -362,7 +666,7 @@
               data-partner-name="{{ doc.partner_name }}"
               data-detail="{{ doc.detail }}"
               data-doc-date="{{ doc.doc_date }}">
-            <td>{{ doc.doc_date or '-' }}</td>
+            <td class="text-nowrap">{{ doc.doc_date or '-' }}</td>
             <td>
               <span class="category-badge badge-{{ doc.kind if doc.kind else 'external' }}">
                 {% if doc.kind == 'purchase' %}Achat
@@ -374,23 +678,23 @@
                 {% else %}PDF Importé{% endif %}
               </span>
             </td>
-            <td><strong class="font-monospace">N° {{ doc.number }}</strong></td>
+            <td class="text-nowrap"><strong class="font-monospace">N° {{ doc.number }}</strong></td>
             <td>
-              <span class="text-truncate d-inline-block" style="max-width: 320px;">
+              <span class="bons-doc-desc" title="{{ doc.partner_name or doc.detail or '' }}">
                 {{ doc.partner_name or doc.detail or '-' }}
               </span>
             </td>
-            <td style="text-align: right; font-weight: 800; color: var(--accent);">
+            <td class="bons-doc-amount">
               {% if doc.amount is not none %}
               {{ doc.amount|money }}
               {% else %}
               <span class="text-muted">—</span>
               {% endif %}
             </td>
-            <td style="text-align: center;">
+            <td class="text-center">
               {% if doc.pdf_url %}
-              <a href="{{ doc.pdf_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-link p-0 text-accent js-no-transition" title="Télécharger le PDF" style="font-size: 1.1rem;">
-                <i class="bi bi-file-earmark-pdf"></i>
+              <a href="{{ doc.pdf_url }}" target="_blank" rel="noopener noreferrer" class="bons-pdf-link js-no-transition" aria-label="Télécharger le PDF {{ doc.number }}" title="Télécharger le PDF">
+                <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>
               </a>
               {% else %}
               <span class="text-muted">—</span>
@@ -399,8 +703,8 @@
           </tr>
           {% else %}
           <tr>
-            <td colspan="6" class="text-center py-5 text-muted small">
-              <i class="bi bi-folder2-open d-block mb-2" style="font-size:2rem; opacity:.45;"></i>
+            <td colspan="6" class="bons-empty-cell small">
+              <i class="bi bi-folder2-open bons-empty-icon" aria-hidden="true"></i>
               Aucun document trouvé.
             </td>
           </tr>
@@ -413,11 +717,14 @@
       <form method="post" enctype="multipart/form-data" action="{{ url_for('bons_space') }}" id="uploadForm" data-no-spinner="">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="pdfInput" class="bons-upload-label btn btn-sm btn-outline-secondary">
-          <i class="bi bi-cloud-upload me-2" style="font-size: 1rem; color: var(--accent);"></i>
+          <i class="bi bi-cloud-upload" aria-hidden="true"></i>
           <span>Sélectionner un fichier PDF</span>
           <input type="file" id="pdfInput" name="pdf_file" accept=".pdf,application/pdf">
         </label>
-        <button class="btn btn-sm btn-primary" type="button" id="uploadButton"><i class="bi bi-plus-lg me-1"></i>Ajouter PDF</button>
+        <span class="bons-upload-name" id="pdfFileName" hidden></span>
+        <button class="btn btn-sm btn-primary" type="button" id="uploadButton">
+          <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Ajouter PDF
+        </button>
       </form>
     </div>
   </div>
@@ -426,25 +733,24 @@
 {% endblock %}
 
 {% block modals %}
-<!-- macOS Style Floating Preview Modal — rendered OUTSIDE .app-content to avoid page-hidden opacity -->
-<div class="mac-modal-overlay" id="pdfPreviewModal">
+<div class="mac-modal-overlay" id="pdfPreviewModal" role="dialog" aria-modal="true" aria-labelledby="modalTitleText" aria-hidden="true">
   <div class="mac-modal-window">
     <div class="mac-modal-header">
       <div class="mac-modal-title">
         <strong id="modalTitleText">Facture</strong>
-        <span id="modalSubtitleText">Chargement...</span>
+        <span id="modalSubtitleText">Chargement…</span>
       </div>
       <div class="mac-modal-actions-wrap">
-        <a class="btn btn-sm btn-outline-secondary js-no-transition" id="modalSourceLink" href="#" title="Aller à la source"><i class="bi bi-box-arrow-up-right"></i></a>
-        <a class="btn btn-sm btn-outline-secondary js-no-transition" id="modalPdfLink" href="#" target="_blank" rel="noopener noreferrer" title="Télécharger le PDF"><i class="bi bi-file-earmark-pdf"></i></a>
-        <button class="btn btn-sm btn-primary js-no-transition" id="modalPrintBtn" title="Imprimer"><i class="bi bi-printer"></i></button>
+        <a class="btn btn-sm btn-outline-secondary js-no-transition" id="modalSourceLink" href="#" title="Aller à la source" aria-label="Aller à la source"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>
+        <a class="btn btn-sm btn-outline-secondary js-no-transition" id="modalPdfLink" href="#" target="_blank" rel="noopener noreferrer" title="Télécharger le PDF" aria-label="Télécharger le PDF"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i></a>
+        <button type="button" class="btn btn-sm btn-primary js-no-transition" id="modalPrintBtn" title="Imprimer" aria-label="Imprimer"><i class="bi bi-printer" aria-hidden="true"></i></button>
         <form method="post" action="{{ url_for('bons_space') }}" class="m-0 d-inline-block js-confirm-submit" data-confirm="Supprimer ce PDF ?" id="modalDeleteForm">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="action" value="delete">
           <input type="hidden" name="filename" id="modalDeleteFilename" value="">
-          <button class="btn btn-sm btn-outline-danger" title="Supprimer le fichier"><i class="bi bi-trash3"></i></button>
+          <button type="submit" class="btn btn-sm btn-outline-danger" title="Supprimer le fichier" aria-label="Supprimer le fichier"><i class="bi bi-trash3" aria-hidden="true"></i></button>
         </form>
-        <button type="button" class="mac-modal-close" id="modalPreviewCloseBtn" aria-label="Fermer">&#215;</button>
+        <button type="button" class="mac-modal-close" id="modalPreviewCloseBtn" aria-label="Fermer l’aperçu">&#215;</button>
       </div>
     </div>
     <div class="mac-modal-body" id="modalBody">
@@ -458,14 +764,53 @@
 
 {% block scripts %}
 <script nonce="{{ csp_nonce }}">
-(function(){
-  // PDF Upload actions
+(function () {
   const input = document.getElementById('pdfInput');
   const button = document.getElementById('uploadButton');
   const form = document.getElementById('uploadForm');
-  button?.addEventListener('click', function(){ input?.click(); });
-  input?.addEventListener('change', function(){
-    if (this.files && this.files.length > 0) form?.submit();
+  const fileNameLabel = document.getElementById('pdfFileName');
+
+  button?.addEventListener('click', function () { input?.click(); });
+  input?.addEventListener('change', function () {
+    if (this.files && this.files.length > 0) {
+      if (fileNameLabel) {
+        fileNameLabel.textContent = this.files[0].name;
+        fileNameLabel.hidden = false;
+      }
+      form?.submit();
+    }
+  });
+
+  const searchForm = document.getElementById('bonsSearchForm');
+  const searchInput = document.getElementById('bonsSearchInput');
+  const searchClearBtn = document.getElementById('bonsSearchClearBtn');
+  const toolbarKindVal = document.getElementById('toolbarKindVal');
+  const printListBtn = document.getElementById('bonsPrintListBtn');
+
+  printListBtn?.addEventListener('click', () => window.print());
+
+  const syncClearBtn = () => {
+    if (searchClearBtn && searchInput) {
+      searchClearBtn.hidden = !searchInput.value.trim();
+    }
+  };
+  searchInput?.addEventListener('input', syncClearBtn);
+  searchClearBtn?.addEventListener('click', () => {
+    if (!searchInput) return;
+    searchInput.value = '';
+    syncClearBtn();
+    const url = new URL('/bons', window.location.origin);
+    if (toolbarKindVal?.value) url.searchParams.set('kind', toolbarKindVal.value);
+    loadBons(url.toString(), true);
+    searchInput.focus();
+  });
+  searchForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const url = new URL('/bons', window.location.origin);
+    if (toolbarKindVal?.value) url.searchParams.set('kind', toolbarKindVal.value);
+    const q = searchInput ? searchInput.value.trim() : '';
+    if (q) url.searchParams.set('q', q);
+    loadBons(url.toString(), true);
   });
 
   const modal = document.getElementById('pdfPreviewModal');
@@ -474,7 +819,12 @@
   const modalSubtitleText = document.getElementById('modalSubtitleText');
   const modalSourceLink = document.getElementById('modalSourceLink');
   const modalPdfLink = document.getElementById('modalPdfLink');
-  modalPdfLink?.addEventListener('click', function(e) {
+  const modalCloseBtn = document.getElementById('modalPreviewCloseBtn');
+  const modalDeleteForm = document.getElementById('modalDeleteForm');
+  const modalDeleteFilename = document.getElementById('modalDeleteFilename');
+  let lastTriggerEl = null;
+
+  modalPdfLink?.addEventListener('click', function (e) {
     if (modalIframe && modalIframe.contentWindow && typeof modalIframe.contentWindow.downloadPDF === 'function') {
       e.preventDefault();
       modalIframe.contentWindow.downloadPDF();
@@ -485,36 +835,29 @@
       }
     }
   });
-  const modalPrintBtn = document.getElementById('modalPrintBtn');
-  modalPrintBtn?.addEventListener('click', function() {
+
+  document.getElementById('modalPrintBtn')?.addEventListener('click', function () {
     if (modalIframe && modalIframe.contentWindow) {
       try {
         modalIframe.contentWindow.focus();
         modalIframe.contentWindow.print();
       } catch (err) {
-        console.error("Print error, opening in new window:", err);
         const printUrl = modalIframe.src;
         if (printUrl && printUrl !== 'about:blank' && printUrl !== '#') {
-          window.open(printUrl, '_blank');
+          window.open(printUrl, '_blank', 'noopener,noreferrer');
         }
       }
     }
   });
-  const modalDeleteForm = document.getElementById('modalDeleteForm');
-  const modalDeleteFilename = document.getElementById('modalDeleteFilename');
 
-  // Open modal preview helper
-  function openModalPreview(data) {
+  function openModalPreview(data, triggerEl) {
     if (!modal) return;
-    
-    // Update Title and Subtitle
+    lastTriggerEl = triggerEl || document.activeElement;
     if (modalTitleText) modalTitleText.textContent = `${data.title} - ${data.number}`;
     if (modalSubtitleText) {
-      const partnerInfo = data.partnerName || data.detail;
+      const partnerInfo = data.partnerName || data.detail || '';
       modalSubtitleText.textContent = partnerInfo + (data.docDate && data.docDate !== 'None' ? ` - ${data.docDate}` : '');
     }
-    
-    // Update Source URL
     if (modalSourceLink) {
       if (data.sourceUrl && data.sourceUrl !== 'None') {
         modalSourceLink.href = data.sourceUrl;
@@ -523,20 +866,10 @@
         modalSourceLink.style.display = 'none';
       }
     }
-    
-    // Update PDF URL
     if (modalPdfLink) {
-      if (data.pdfUrl && data.pdfUrl !== 'None') {
-        modalPdfLink.href = data.pdfUrl;
-      } else {
-        modalPdfLink.href = '#';
-      }
+      modalPdfLink.href = (data.pdfUrl && data.pdfUrl !== 'None') ? data.pdfUrl : '#';
       modalPdfLink.style.display = 'inline-flex';
     }
-    
-
-    
-    // Update Delete Form
     if (modalDeleteForm && modalDeleteFilename) {
       if (data.deleteFilename && data.deleteFilename !== 'None') {
         modalDeleteFilename.value = data.deleteFilename;
@@ -545,46 +878,64 @@
         modalDeleteForm.style.display = 'none';
       }
     }
-    
-    // Update Frame Source
     if (modalIframe) {
       const embedUrl = data.viewUrl + (data.viewUrl.includes('?') ? '&' : '?') + 'embed=1';
       modalIframe.src = embedUrl;
     }
-    
-    // Open modal overlay
     modal.classList.add('open');
+    modal.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('bons-preview-open');
+    modalCloseBtn?.focus();
   }
 
-  // Close modal preview helper
-  window.closeModalPreview = function() {
-    if (!modal) return;
+  window.closeModalPreview = function () {
+    if (!modal || !modal.classList.contains('open')) return;
     modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('bons-preview-open');
     if (modalIframe) modalIframe.src = 'about:blank';
-    
-    // Reset URL to list view
-    const url = new URL(window.location.href);
-    url.searchParams.delete('doc');
-    window.history.pushState(null, '', url.toString());
-  }
 
-  // Dismiss modal on clicking ONLY the dark overlay background (not the window itself)
-  modal?.addEventListener('click', function(e) {
-    if (e.target === modal) closeModalPreview();
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('doc')) {
+      url.searchParams.delete('doc');
+      window.history.pushState(null, '', url.toString());
+    }
+    if (lastTriggerEl && typeof lastTriggerEl.focus === 'function') {
+      lastTriggerEl.focus();
+    }
+    lastTriggerEl = null;
+  };
+
+  modal?.addEventListener('click', function (e) {
+    if (e.target === modal) window.closeModalPreview();
   });
-  // Stop all clicks inside the modal window from reaching document-level listeners
-  modal?.querySelector('.mac-modal-window')?.addEventListener('click', function(e) {
+  modal?.querySelector('.mac-modal-window')?.addEventListener('click', function (e) {
     e.stopPropagation();
   });
+  modalCloseBtn?.addEventListener('click', window.closeModalPreview);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && modal?.classList.contains('open')) {
+      e.preventDefault();
+      window.closeModalPreview();
+    }
+  });
 
-  // Server-side category filtering
   const tabs = document.querySelectorAll('.category-tab');
   const bonsTableBody = document.getElementById('bonsTableBody');
-  const toolbarKindVal = document.getElementById('toolbarKindVal');
+  const countPill = document.getElementById('bonsCountPill');
+  const resultHint = document.getElementById('bonsResultHint');
+
+  function updateCountUi(textVal) {
+    if (countPill) countPill.textContent = textVal;
+    const count = Number.parseInt(textVal, 10);
+    if (resultHint && Number.isFinite(count)) {
+      resultHint.textContent = `${count} résultat${count !== 1 ? 's' : ''}`;
+    }
+  }
 
   async function loadBons(url, pushHistory = true) {
     if (bonsTableBody) {
-      bonsTableBody.style.opacity = '0.6';
+      bonsTableBody.style.opacity = '0.55';
       bonsTableBody.style.transition = 'opacity 0.15s ease';
     }
     try {
@@ -593,18 +944,25 @@
       const html = await response.text();
       const doc = new DOMParser().parseFromString(html, 'text/html');
       const newTbody = doc.getElementById('bonsTableBody');
-      const newPill = doc.querySelector('.list-count-pill');
-      const currentPill = document.querySelector('.list-count-pill');
+      const newPill = doc.getElementById('bonsCountPill') || doc.querySelector('.list-count-pill');
       if (bonsTableBody && newTbody) {
         bonsTableBody.innerHTML = newTbody.innerHTML;
       }
-      if (currentPill && newPill) {
-        currentPill.textContent = newPill.textContent;
+      if (newPill) {
+        updateCountUi(newPill.textContent.trim());
       }
       const parsedUrl = new URL(url, window.location.origin);
       const activeKind = parsedUrl.searchParams.get('kind') || 'all';
-      tabs.forEach(t => t.classList.toggle('active', t.dataset.category === activeKind));
-      if (toolbarKindVal) toolbarKindVal.value = (activeKind === 'all' ? '' : activeKind);
+      tabs.forEach((t) => {
+        const isActive = t.dataset.category === activeKind;
+        t.classList.toggle('active', isActive);
+        t.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
+      if (toolbarKindVal) toolbarKindVal.value = activeKind === 'all' ? '' : activeKind;
+      if (searchInput && parsedUrl.searchParams.has('q')) {
+        searchInput.value = parsedUrl.searchParams.get('q') || '';
+        syncClearBtn();
+      }
       if (pushHistory) {
         window.history.pushState(null, '', parsedUrl.toString());
       }
@@ -617,34 +975,21 @@
     }
   }
 
-  tabs.forEach(tab => {
+  tabs.forEach((tab) => {
     tab.addEventListener('click', () => {
       const cat = tab.dataset.category;
       const url = new URL('/bons', window.location.origin);
-      const searchInput = document.querySelector('.bons-search-input');
       const qVal = searchInput ? searchInput.value.trim() : (new URLSearchParams(window.location.search).get('q') || '').trim();
-      if (cat !== 'all') {
-        url.searchParams.set('kind', cat);
-      }
-      if (qVal) {
-        url.searchParams.set('q', qVal);
-      }
+      if (cat !== 'all') url.searchParams.set('kind', cat);
+      if (qVal) url.searchParams.set('q', qVal);
       loadBons(url.toString(), true);
     });
   });
 
   window.addEventListener('popstate', () => loadBons(window.location.href, false));
 
-  // Attach delegated click listener to table body
-  bonsTableBody?.addEventListener('click', function(e) {
-    const row = e.target.closest('.bon-row');
-    if (!row) return;
-    // Don't intercept clicks on interactive elements inside the row
-    if (e.target.closest('a,button,form,input,label,select')) return;
-    e.preventDefault();
-    e.stopPropagation(); // prevent any global navigation listeners from reacting
-    
-    const docData = {
+  function openRowPreview(row) {
+    openModalPreview({
       viewUrl: row.dataset.viewUrl,
       pdfUrl: row.dataset.pdfUrl,
       sourceUrl: row.dataset.sourceUrl,
@@ -653,23 +998,32 @@
       number: row.dataset.number,
       partnerName: row.dataset.partnerName,
       detail: row.dataset.detail,
-      docDate: row.dataset.docDate
-    };
-    
-    // Open modal (no pushState — avoids triggering the app's navigation interceptor)
-    openModalPreview(docData);
+      docDate: row.dataset.docDate,
+    }, row);
+  }
+
+  bonsTableBody?.addEventListener('click', function (e) {
+    const row = e.target.closest('.bon-row');
+    if (!row) return;
+    if (e.target.closest('a,button,form,input,label,select')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openRowPreview(row);
   });
 
-  // Initial load checks (prefilled doc query param)
-  const urlParams = new URLSearchParams(window.location.search);
-  const initialDoc = urlParams.get('doc');
+  bonsTableBody?.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const row = e.target.closest('.bon-row');
+    if (!row || e.target.closest('a,button,form,input,label,select')) return;
+    e.preventDefault();
+    openRowPreview(row);
+  });
+
+  const initialDoc = new URLSearchParams(window.location.search).get('doc');
   if (initialDoc) {
-    const matchingRow = Array.from(document.querySelectorAll('.bon-row')).find(r => r.dataset.key === initialDoc);
-    if (matchingRow) {
-      matchingRow.dispatchEvent(new Event('click', { bubbles: true }));
-    }
+    const matchingRow = Array.from(document.querySelectorAll('.bon-row')).find((r) => r.dataset.key === initialDoc);
+    if (matchingRow) openRowPreview(matchingRow);
   }
-  document.getElementById('modalPreviewCloseBtn')?.addEventListener('click', closeModalPreview);
 })();
 </script>
 {% endblock %}
