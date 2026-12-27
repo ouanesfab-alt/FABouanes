@@ -269,7 +269,7 @@ def test_two_item_sale_locked_excel_retry_and_reopen(
             # Capture CSRF token for idempotent second retry POST after queue drains
             csrf_token = reopened.locator("form:has(button[value=retry]) input[name=csrf_token]").input_value()
 
-            # Unlock Excel and retry synchronization via UI
+            # Unlock Excel and retry synchronization via UI: first redirected GET must reflect drained state.
             lock_file.unlink()
             assert not lock_file.exists()
             with reopened.expect_response(
@@ -278,11 +278,6 @@ def test_two_item_sale_locked_excel_retry_and_reopen(
                 reopened.locator("button[value=retry]").click()
             assert retry_post.value.status == 303
             reopened.wait_for_load_state("domcontentloaded")
-            # Wait for post-commit hook drain() if the redirected GET raced ahead of it (BE-REG-RETRY-RACE).
-            deadline = time.monotonic() + 5.0
-            while "ERP en attente" in reopened.locator("main").inner_text() and time.monotonic() < deadline:
-                reopened.wait_for_timeout(150)
-                reopened.reload(wait_until="domcontentloaded")
             expect(reopened.locator("main")).not_to_contain_text("ERP en attente")
             expect(reopened.locator("main")).not_to_contain_text("classeur a changé")
             expect(reopened.locator("main")).to_contain_text("Solde ERP : 18300.00 DA")

@@ -482,7 +482,7 @@
         </div>
 
         <p hidden id="no-results">
-          <i class="bi bi-search me-1" aria-hidden="true"></i>Aucun client trouvé.
+          <i class="bi bi-search me-1" aria-hidden="true"></i>Aucun résultat.
         </p>
 
         <nav class="list-group register-list mt-2" aria-label="Classeurs clients" id="register-list">
@@ -495,7 +495,7 @@
 
               <div class="register-row-body">
                 <strong>{{ file.name[:-5] }}</strong>
-                <small class="register-row-meta">Modifié le {{ file.modified.strftime('%d/%m/%Y à %H:%M') }}</small>
+                <small class="register-row-meta">{{ file.modified.strftime('%d/%m/%Y %H:%M') }}</small>
               </div>
               <i class="bi bi-chevron-right register-row-chevron" aria-hidden="true"></i>
             </div>
@@ -540,8 +540,9 @@
       </div>
       {% endif %}
       <p class="d-none d-print-block print-sheet">{{ content.sheets[sheet] }} · Page {{ page }}</p>
-      {% if content.clipped %}<p class="small text-body-secondary">Aperçu limité aux colonnes A à Z.</p>{% endif %}
+      {% if content.clipped %}<p class="small text-body-secondary">Colonnes A–Z.</p>{% endif %}
 
+      {% if content.sheets|length > 1 %}
       <nav class="nav nav-pills register-sheet-tabs" aria-label="Feuilles visibles">
         {% for title in content.sheets %}
         <a class="nav-link{% if loop.index0 == sheet %} active{% endif %}"
@@ -549,6 +550,7 @@
            href="?book={{ selected.key }}&amp;sheet={{ loop.index0 }}#classeur">{{ title }}</a>
         {% endfor %}
       </nav>
+      {% endif %}
 
       {% include "partials/_register_grid.html" %}
 
@@ -652,7 +654,7 @@
     const status = document.getElementById('folder-status');
     const api = window.pywebview?.api;
     if (!api?.choose_register_folder) {
-      status.textContent = 'Pour autoriser un nouveau dossier, ouvrez cette page dans FABouanes sur le poste Windows.';
+      status.textContent = 'Disponible dans FABouanes Windows.';
       return;
     }
     chooseRegister.disabled = true;

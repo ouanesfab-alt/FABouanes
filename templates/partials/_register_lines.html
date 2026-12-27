@@ -37,11 +37,9 @@
     {% endfor %}
   </datalist>
   <details>
-    <summary>Saisir plusieurs produits en une phrase</summary>
-    <label class="d-block mt-2">Quantité, produit et montant total de chaque ligne
-      <textarea class="form-control mt-1" rows="2" data-paste maxlength="4000" placeholder="1 bv 2400 et 3 croissance 12000"></textarea>
-    </label>
-    <button class="btn btn-sm btn-outline-primary mt-2" type="button" data-parse>Ajouter ces lignes</button>
+    <summary>Saisie rapide multi-lignes</summary>
+    <textarea class="form-control mt-2" rows="2" data-paste maxlength="4000" aria-label="Saisie rapide multi-lignes" placeholder="1 bv 2400 et 3 croissance 12000"></textarea>
+    <button class="btn btn-sm btn-outline-primary mt-2" type="button" data-parse>Ajouter</button>
     <span role="alert" class="small text-danger" data-error></span>
   </details>
   {% if hints %}

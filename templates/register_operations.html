@@ -164,7 +164,7 @@
     {% if queue %}
     <section class="ledger-queue" role="status">
       <h2 class="h6 mb-1"><i class="bi bi-hourglass-split me-1" aria-hidden="true"></i>{{ queue|length }} opération(s) ERP en attente dans Excel</h2>
-      <p class="small mb-2">Ne ressaisissez pas la vente. Fermez Excel et relancez uniquement la synchronisation.</p>
+      <p class="small mb-2">Fermez Excel puis relancez.</p>
       {% for event in queue %}
         <div class="small fw-medium">Opération n° {{ event.id }} · Solde prévu : {{ event.operation.balance }} DA</div>
       {% endfor %}
@@ -177,7 +177,7 @@
     </section>
     {% endif %}
     {% if changed %}
-    <div class="alert alert-warning">Le classeur a changé. Aucune modification externe n’est importée automatiquement.</div>
+    <div class="alert alert-warning">Le classeur a changé. Vérifiez les différences.</div>
     {% if changes %}
     <div class="ledger-block">
       <p class="fw-medium">{{ changes|length }} différence(s). Vérifiez les écritures avant de poursuivre.</p>
@@ -199,8 +199,7 @@
     {% endif %}
     {% if not changed or appended %}
     {% if appended %}
-    <p class="alert alert-info">Ajout externe : saisissez l’opération correspondant exactement aux lignes ci-dessus.
-      Seul l’ERP sera mis à jour après votre confirmation. Ne validez pas une opération déjà enregistrée.</p>
+    <p class="alert alert-info">Ajout externe : confirmez l’opération pour l’ERP.</p>
     {% endif %}
     <form method="post" class="ledger-block ledger-entry">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
