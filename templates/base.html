@@ -33,6 +33,7 @@
   </script>
   {% if g.user and not is_print_view %}
   {% set tools_nav_active = request.endpoint in ['notes_page', 'bons_space', 'bons_pdf_file', 'pdf_reader',
+  'register_browser', 'register_draft', 'register_operations', 'register_operations_post',
   'pdf_reader_file', 'mobile_connect', 'expenses', 'new_expense', 'edit_expense', 'reports_dashboard',
   'reports_export_csv', 'accounting_scf_dashboard', 'production', 'new_production'] %}
   {% set contacts_nav_active = request.endpoint in

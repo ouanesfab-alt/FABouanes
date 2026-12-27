@@ -38,6 +38,7 @@ class Suggestion:
     quantity: Decimal | None
     candidates: tuple[int, ...]
     reason: str | None
+    stock_id: int | None = None
 
     @property
     def kg(self) -> Decimal | None:
@@ -67,6 +68,16 @@ def positive(value: object) -> Decimal:
     return number
 
 
+def unit_weights(unit: str, bag: str | None) -> tuple[int, ...]:
+    if unit.startswith("q"):
+        return (100,)
+    if unit.startswith("kg"):
+        return (1,)
+    if unit.startswith("sac"):
+        return (int(bag),) if bag else BAGS
+    return WEIGHTS
+
+
 def interpret(
     label: str, amount: object, rates_per_kg: Iterable[object] = (), *, historical: bool = False, alias: str = ""
 ) -> Suggestion:
@@ -84,13 +95,7 @@ def interpret(
     if not product or (match["bag"] and not unit.startswith("sac")):
         return Suggestion(label, total, None, quantity, (), "unrecognized")
 
-    weights = WEIGHTS
-    if unit.startswith("q"):
-        weights = (100,)
-    elif unit.startswith("kg"):
-        weights = (1,)
-    elif unit.startswith("sac"):
-        weights = (int(match["bag"]),) if match["bag"] else BAGS
+    weights = unit_weights(unit, match["bag"])
 
     rates = {positive(rate) for rate in rates_per_kg}
     candidates = tuple(

@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="container py-3">
+  {% set register_tab = 'clients' %}
+  {% include 'partials/_register_header.html' %}
   <a href="/bons/registre?book={{ book }}&amp;sheet={{ sheet }}">← Retour au classeur</a>
   <h1 class="h4 mt-3 text-break">{{ selected.name if selected else 'Classeur indisponible' }} · {{ title }}</h1>
   {% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
@@ -94,45 +96,8 @@
       </div>
     </div>
     <fieldset id="sale-inputs" class="mt-3">
-      <legend class="h6">Ventes · montant total par ligne en DA</legend>
-      <label for="entries">Désignations</label>
-      <textarea class="form-control mb-2" id="entries" name="entries" maxlength="4000" rows="3"
-        placeholder="1 bv 2400 et 3 croissance 12000">{{ values.get('entries', '') }}</textarea>
-      {% if hints %}
-      <div class="my-2">
-        <p>Derniers tarifs confirmés pour ce client. Cliquez pour reprendre une suggestion.</p>
-        {% for alias, hint in hints.items() if hint.product in catalog %}
-        <button type="button" class="btn btn-sm btn-outline-secondary mb-1 register-hint"
-          data-code="{{ alias if alias in codes else 'custom' }}" data-alias="{{ alias }}"
-          data-day="{{ hint.day }}" data-product="{{ hint.product }}" data-rate="{{ hint.rate }}">
-          {{ alias|upper }} · {{ catalog[hint.product] }} · {{ hint.rate }} DA/kg · {{ hint.day }}
-        </button>
-        {% endfor %}
-      </div>
-      {% endif %}
-      <label for="alias">Autre désignation ou abréviation (facultatif)</label>
-      <input id="alias" name="alias" class="form-control" maxlength="40" value="{{ values.get('alias', '') }}"
-        placeholder="Exemple : fin">
-      {% for code, name in (codes.items()|list) + [('custom','Produit associé à votre désignation')] %}
-      <div class="row g-2 mb-2">
-        <div class="col-md-8">
-          <label for="item-{{ code }}">{{ code|upper }} · {{ name }}</label>
-          <select class="form-select" id="item-{{ code }}" name="item_{{ code }}">
-            <option value="">Choisir le produit du stock</option>
-            {% for item in products %}
-            <option value="{{ item.id }}" {% if values.get('item_' ~ code) == item.id|string %}selected{% endif %}>
-              {{ item.name }} · {{ item.sale_price }} DA/kg
-            </option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="col-md-4">
-          <label for="rate-{{ code }}">Tarif {{ code|upper }} (DA/kg)</label>
-          <input class="form-control" id="rate-{{ code }}" name="{{ code }}" inputmode="decimal" maxlength="16"
-            value="{{ values.get(code,'') }}">
-        </div>
-      </div>
-      {% endfor %}
+      <legend class="h6">Articles</legend>
+      {% include 'partials/_register_lines.html' %}
     </fieldset>
     <div id="payment-inputs" class="mt-3">
       <label for="amount">Versement ou avance (DA)</label>
@@ -142,10 +107,19 @@
       <button class="btn btn-outline-primary" name="action" value="review">Vérifier l’opération</button>
     </div>
     {% if review %}
-    <section class="mt-3" id="confirmation">
+    <section class="mt-3 border rounded-3 p-3" id="confirmation" aria-live="polite">
       <h2 class="h5">Contrôle avant enregistrement</h2>
-      {% for name, quantity, total in review %}<p>{{ name }} · {{ quantity }} · {{ total }} DA</p>{% endfor %}
-      <p><strong>Total : {{ review|sum(attribute=2) }} DA</strong></p>
+      {% for name, quantity, total in review %}
+      <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 border-bottom py-2">
+        <div><strong>{{ name }}</strong><small class="d-block text-body-secondary">{{ quantity }}</small></div>
+        <span>{{ total }} DA</span>
+      </div>
+      {% endfor %}
+      <div class="d-flex flex-wrap gap-3 justify-content-between py-3">
+        <div>Total<br><strong>{{ review|sum(attribute=2) }} DA</strong></div>
+        <div>Solde actuel<br><strong>{{ balance }} DA</strong></div>
+        <div>Solde après validation<br><strong>{{ projected }} DA</strong></div>
+      </div>
       {% if appended %}
       <button class="btn btn-success" name="action" value="confirm">Valider l’ajout Excel dans l’ERP</button>
       {% else %}
@@ -165,22 +139,20 @@
   if (registerKind) {
     const updateInputs = () => {
       const payment = ['versement', 'avance'].includes(registerKind.value);
-      document.getElementById('sale-inputs').hidden = payment || registerKind.value === 'cancel';
+      const sales = document.getElementById('sale-inputs');
+      sales.hidden = sales.disabled = payment || registerKind.value === 'cancel';
       document.getElementById('payment-inputs').hidden = !payment;
+      document.getElementById('amount').disabled = !payment;
+      document.getElementById('amount').required = payment;
     };
     updateInputs();
     registerKind.addEventListener('change', updateInputs);
-    const operationDay = document.getElementById('day');
-    for (const hint of document.querySelectorAll('.register-hint')) {
-      operationDay.addEventListener('input', () => { hint.hidden = hint.dataset.day > operationDay.value; });
-      hint.addEventListener('click', () => {
-        const code = hint.dataset.code;
-        if (code === 'custom') document.getElementById('alias').value = hint.dataset.alias;
-        document.getElementById('item-' + code).value = hint.dataset.product;
-        document.getElementById('rate-' + code).value = hint.dataset.rate;
-        document.getElementById('confirmation')?.remove();
-      });
-    }
+    registerKind.form.addEventListener('keydown', event => {
+      if (event.ctrlKey && event.key === 'Enter') {
+        event.preventDefault();
+        registerKind.form.querySelector('[value="review"]').click();
+      }
+    });
     registerKind.form.addEventListener('input', () => document.getElementById('confirmation')?.remove());
   }
 </script>

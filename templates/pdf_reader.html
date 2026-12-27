@@ -305,23 +305,12 @@
 
 
 <div class="bons-page">
-  <div class="page-hero mb-0">
-    <div class="list-hero-title-wrap">
-      <span class="list-hero-icon indigo"><i class="bi bi-file-earmark-pdf-fill"></i></span>
-      <div class="d-flex align-items-center gap-2">
-        <h2 class="section-title mb-0">Espace bons</h2>
-        <span class="list-count-pill">{{ documents|length }}</span>
-      </div>
-    </div>
-    {% if can_browse %}
-    <a class="btn btn-success" href="/bons/registre">Classeurs Excel</a>
-    {% endif %}
-    {% if can_preview %}
-    <a class="btn btn-primary" href="/bons/saisie">Saisie rapide</a>
-    {% endif %}
-    <a class="btn btn-page-action-secondary" href="{{ url_for('bons_space') }}" title="Réinitialiser les filtres">
-      <i class="bi bi-arrow-counterclockwise me-1"></i>Réinitialiser
-    </a>
+  {% set register_tab = 'documents' %}
+  {% include 'partials/_register_header.html' %}
+  <div class="d-flex align-items-center gap-2">
+    <strong>Documents</strong>
+    <span class="list-count-pill">{{ documents|length }}</span>
+    <a class="btn btn-sm btn-outline-secondary ms-auto" href="{{ url_for('bons_space') }}">Réinitialiser</a>
   </div>
 
   <div class="category-tabs">

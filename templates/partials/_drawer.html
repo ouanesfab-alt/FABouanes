@@ -61,13 +61,10 @@
           class="drawer-sublink {{ 'active' if request.endpoint == 'notes_page' else '' }}">
           <i class="bi bi-calendar3-event"></i> Agenda
         </a>
-        <a href="{{ url_for('bons_space') }}"
-          class="drawer-sublink {{ 'active' if request.endpoint in ['bons_space','bons_pdf_file','pdf_reader','pdf_reader_file'] else '' }}">
-          <i class="bi bi-receipt"></i> Espace bons
+        <a href="{{ '/bons/registre' if g.user and g.user.role == 'admin' else url_for('bons_space') }}"
+          class="drawer-sublink {{ 'active' if request.endpoint in ['bons_space','bons_pdf_file','pdf_reader','pdf_reader_file','register_browser','register_draft','register_operations','register_operations_post'] else '' }}">
+          <i class="bi bi-folder2-open"></i> Bons et registres
         </a>
-        {% if g.user and g.user.role == 'admin' %}
-        <a href="/bons/registre" class="drawer-sublink"><i class="bi bi-file-earmark-spreadsheet"></i> Registres clients</a>
-        {% endif %}
         <a href="{{ url_for('mobile_connect') }}"
           class="drawer-sublink {{ 'active' if request.endpoint == 'mobile_connect' else '' }}">
           <i class="bi bi-qr-code"></i> Connexion mobile

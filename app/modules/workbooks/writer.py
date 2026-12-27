@@ -8,6 +8,7 @@ from decimal import Decimal
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from stat import S_ISREG
 from tempfile import NamedTemporaryFile
 from xml.sax.saxutils import escape
 from zipfile import ZipFile
@@ -43,7 +44,8 @@ class Prepared:
 
 
 def snapshot(path: Path) -> bytes:
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 32 * 1024 * 1024:
+    info = path.lstat()
+    if not S_ISREG(info.st_mode) or info.st_size > 32 * 1024 * 1024:
         raise Conflict("Classeur indisponible ou trop volumineux.")
     return path.read_bytes()
 

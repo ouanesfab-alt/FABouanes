@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import socket
+import time
+from uuid import uuid4
+
+import pytest
+import uvicorn
+from openpyxl import Workbook, load_workbook
+from playwright.sync_api import expect, sync_playwright
+from sqlalchemy import text
+
+from app.core.models import Client, FinishedProduct
+from app.core.uow import unit_of_work
+from app.modules.workbooks.sync import debt
+
+pytestmark = [pytest.mark.integration]
+
+
+@pytest.fixture(scope="module")
+def local_server(erp_client):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        server = uvicorn.Server(uvicorn.Config(erp_client.app, lifespan="off", log_level="warning"))
+        task = erp_client.portal.start_task_soon(server.serve, [listener])
+        try:
+            deadline = time.monotonic() + 5
+            while not server.started and not task.done() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert server.started
+            yield origin
+        finally:
+            server.should_exit = True
+            task.result(timeout=10)
+
+
+def _login(page, base_url: str, creds: dict[str, str]) -> None:
+    page.goto(f"{base_url}/login", wait_until="domcontentloaded")
+    page.fill('input[name="username"]', creds["username"])
+    page.fill('input[name="password"]', creds["password"])
+    with page.expect_response(lambda r: r.url.endswith("/login") and r.request.method == "POST"):
+        page.click('button[type="submit"]')
+    page.wait_for_url(f"{base_url}/", wait_until="domcontentloaded")
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_register_workspace(erp_credentials, local_server, tmp_path, monkeypatch, width):
+    monkeypatch.setenv("FAB_REGISTER_DIR", str(tmp_path))
+    monkeypatch.setenv("FAB_REGISTER_WRITE", "0")
+    workbook = Workbook()
+    workbook.active.append(["Date", "Désignation", "Montant à payer", "Versement", "Reste à payer"])
+    workbook.active.append(["01/01/2026", "Ancien solde", 1500, 0, 1500])
+    path = tmp_path / "Ferme des Oliviers.xlsx"
+    workbook.save(path)
+    original = path.read_bytes()
+    errors = []
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": width, "height": 900}, service_workers="block")
+        page.set_default_timeout(6000)
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        _login(page, local_server, erp_credentials)
+        page.goto(local_server + "/bons")
+        expect(page.locator("a[href='/bons/saisie']")).to_have_count(0)
+        page.locator(".book-head a").first.click()
+        page.locator("#register-search").fill("oliviers")
+        page.locator("#register-list a").first.click()
+        page.get_by_text("Nouvelle opération · aperçu").click()
+        page.locator(".order-editor summary").click()
+        page.locator("[data-paste]").fill("1 bv 2400 et 3 croissance 12000")
+        page.locator("[data-parse]").click()
+        expect(page.locator(".order-row")).to_have_count(2)
+        expect(page.locator("[data-total]")).to_have_text("14 400,00 DA")
+        page.locator("[data-field=unit]").first.select_option("40")
+        page.locator("[data-field=unit]").last.select_option("50")
+        page.get_by_text("Vérifier le calcul").click()
+        expect(page.locator("[data-result]")).to_contain_text("14400.00 DA")
+        expect(page.locator("[data-result]")).to_contain_text("190 kg")
+        expect(page.locator("[data-field=name]").last).to_have_value("croissance")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        page.screenshot(path=tmp_path / "register.png")
+        page.locator("[data-remove]").last.click()
+        expect(page.locator("[data-result]")).to_have_count(0)
+        expect(page.locator("[data-total]")).to_have_text("2 400,00 DA")
+        page.locator("[data-field=name]").fill("3 croissance")
+        page.locator("[data-field=unit]").select_option("50")
+        page.locator("[data-field=amount]").fill("12000")
+        expect(page.locator("[data-field=qty]")).to_have_value("3")
+        expect(page.locator("[data-weight]")).to_contain_text("150 kg")
+        page.locator(".order-editor summary").click()
+        page.locator("[data-paste]").fill("2 sacs de 40 kg BV 4900 DA + 1 qtvl 6000")
+        page.locator("[data-parse]").click()
+        expect(page.locator(".order-row")).to_have_count(3)
+        expect(page.locator("[data-weight]")).to_contain_text("330 kg")
+        expect(page.locator("[data-total]")).to_have_text("22 900,00 DA")
+        page.locator(".book-head a").last.click()
+        expect(page.locator("#bonsTableBody")).to_be_attached()
+        assert not errors
+        assert path.read_bytes() == original
+        browser.close()
+
+
+async def _seed_order():
+    async with unit_of_work() as db:
+        key = uuid4().hex
+        client = Client(name="Ferme " + key)
+        product = FinishedProduct(name="Aliment test " + key, stock_qty=500, sale_price=80)
+        db.add_all([client, product])
+        await db.flush()
+        return client.id, product.id, product.name
+
+
+async def _read_order(client_id, product_id):
+    async with unit_of_work() as db:
+        product = await db.get(FinishedProduct, product_id)
+        return product.stock_qty, await debt(db, client_id)
+
+
+async def _clear_order(client_id, product_id):
+    async with unit_of_work() as db:
+        for statement in (
+            "DELETE FROM register_events WHERE book_key IN (SELECT book_key FROM register_links WHERE client_id=:client)",
+            "DELETE FROM register_links WHERE client_id=:client",
+            "DELETE FROM sales WHERE client_id=:client AND finished_product_id=:product",
+            "DELETE FROM stock_movements WHERE item_kind='finished' AND item_id=:product",
+            "DELETE FROM client_history WHERE client_id=:client",
+            "DELETE FROM clients WHERE id=:client",
+            "DELETE FROM finished_products WHERE id=:product",
+        ):
+            await db.execute(text(statement), {"client": client_id, "product": product_id})
+
+
+def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_server, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAB_REGISTER_DIR", str(tmp_path))
+    monkeypatch.setenv("FAB_REGISTER_WRITE", "1")
+    workbook = Workbook()
+    workbook.active.append(["Date", "Désignation", "Montant à payer", "Versement", "Reste à payer"])
+    workbook.active.append(["01/01/2025", "Ancien solde", 1500, 0, 1500])
+    path = tmp_path / "Ferme.xlsx"
+    workbook.save(path)
+    original = path.read_bytes()
+    client_id, product_id, name = erp_client.portal.call(_seed_order)
+    try:
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(headless=True)
+            page = browser.new_page(service_workers="block")
+            page.set_default_timeout(6000)
+            _login(page, local_server, erp_credentials)
+            page.goto(local_server + "/bons/registre")
+            page.locator("#register-list a").first.click()
+            page.get_by_text("Nouvelle opération", exact=True).click()
+            page.locator("#client").select_option(str(client_id))
+            page.locator("form:has(#client) input[type=checkbox]").check()
+            page.locator("button[value=attach]").click()
+            page.locator("[data-field=name]").fill(name)
+            page.locator("[data-field=qty]").fill("3")
+            page.locator("[data-field=amount]").fill("12000")
+            expect(page.locator("[data-weight]")).to_contain_text("150 kg")
+            page.locator("button[value=review]").click()
+            check = page.locator("#confirmation")
+            expect(check).to_contain_text("reste 350 kg")
+            expect(check).to_contain_text("13500.00 DA")
+            assert erp_client.portal.call(_read_order, client_id, product_id) == (500, 1500)
+            assert path.read_bytes() == original
+            page.locator("button[value=confirm]").click()
+            expect(page.locator("main")).to_contain_text("Solde ERP : 13500.00 DA")
+            assert erp_client.portal.call(_read_order, client_id, product_id) == (350, 13500)
+            sheet = load_workbook(path, data_only=True).active
+            assert sheet["C3"].value == 12000 and sheet["E3"].value == 13500
+            browser.close()
+    finally:
+        erp_client.portal.call(_clear_order, client_id, product_id)

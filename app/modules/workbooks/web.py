@@ -22,8 +22,8 @@ from app.core.exceptions import BusinessError
 from app.core.models import Client, FinishedProduct
 from app.core.permissions import ROLE_ADMIN, normalize_role
 from app.core.uow import register_post_commit_hook, rollback_request
-from app.modules.workbooks.designation import PRODUCTS, normalize
-from app.modules.workbooks.preview import preview
+from app.modules.workbooks.designation import PRODUCTS
+from app.modules.workbooks.preview import form_rows, preview_form, product_aliases
 from app.modules.workbooks.reader import MissingPage, UnreadableWorkbook, list_books, read_page
 from app.modules.workbooks.sync import (
     approve_refresh, attach, debt, drain, inspect_history, last_active, link_for, money, pending, prior_rates, record,
@@ -34,13 +34,20 @@ from app.web.deps import csrf_protect, flash, get_current_user, template_context
 router = APIRouter()
 
 
-def _confirmation(key, form, catalog):
+def _confirmation(key, form, review, balance):
     fields = {name: value for name, value in form.items() if name not in {"action", "csrf_token"}}
-    payload = json.dumps([key, fields, catalog], sort_keys=True, default=str)
+    payload = json.dumps([key, fields, review, balance], sort_keys=True, default=str)
     return sha256(payload.encode()).hexdigest()
 
 
-def _review(form, catalog, latest):
+def proposed_balance(kind, current, review):
+    if kind == "cash":
+        return current
+    change = sum(row[2] for row in review)
+    return current - change if kind in {"versement", "avance"} else current + change
+
+
+def _review(form, catalog, latest, products):
     day = date.fromisoformat(form["day"])
     if day > date.today():
         raise Conflict("Une opération future n’est pas autorisée.")
@@ -58,14 +65,23 @@ def _review(form, catalog, latest):
     if kind not in {"cash", "credit"}:
         raise Conflict("Type d’opération inconnu.")
     rows = []
-    for line in preview(form["entries"], form).lines:
+    remaining = {item.id: item.stock_qty for item in products}
+    for line in preview_form(form, products).lines:
         if line.reason:
             raise Conflict(f"Vérifiez la désignation, le tarif et le conditionnement : {line.label}")
         code = next((code for code, name in PRODUCTS.items() if name == line.product), "custom")
-        product = catalog.get(int(form.get("item_" + code) or 0))
+        if not line.stock_id and not form.get("entries"):
+            raise Conflict(f"Associez « {line.label} » à un produit du stock.")
+        product_id = line.stock_id or int(form.get("item_" + code) or 0)
+        product = catalog.get(product_id)
         if not product:
             raise Conflict("Sélectionnez le produit du stock correspondant à " + line.product)
-        rows.append((product, f"{line.quantity} × {line.unit} · {line.kg} kg", line.total))
+        if line.kg > remaining[product_id]:
+            raise Conflict(f"Stock insuffisant pour {product} : il reste {remaining[product_id]:f} kg "
+                           f"avant la ligne {len(rows) + 1}, qui nécessite {line.kg:f} kg.")
+        remaining[product_id] -= line.kg
+        left = format(remaining[product_id].normalize(), "f")
+        rows.append((product, f"{line.quantity} × {line.unit} · {line.kg} kg · reste {left} kg", line.total))
     return rows
 
 
@@ -115,16 +131,10 @@ async def operations(request: Request, book: str, sheet: int = 0, db: AsyncSessi
     client_id = link["client_id"] if link else None
     clients = (await db.execute(select(Client.id, Client.name).order_by(Client.name))).all() if not link else []
     client = await db.get(Client, client_id) if link else None
-    products = (await db.execute(select(FinishedProduct.id, FinishedProduct.name, FinishedProduct.sale_price)
+    products = (await db.execute(select(FinishedProduct.id, FinishedProduct.name, FinishedProduct.sale_price,
+                                        FinishedProduct.stock_qty)
                                  .order_by(FinishedProduct.name))).all() if link else []
     catalog = {item.id: item.name for item in products}
-    defaults = {}
-    for code, name in PRODUCTS.items():
-        matches = [item for item in products if normalize(item.name) == normalize(name)]
-        if len(matches) == 1:
-            defaults["item_" + code] = str(matches[0].id)
-            if matches[0].sale_price > 0:
-                defaults[code] = str(matches[0].sale_price)
     changed = bool(link and history and link["digest"] != history.digest)
     changes = []
     if changed:
@@ -145,6 +155,8 @@ async def operations(request: Request, book: str, sheet: int = 0, db: AsyncSessi
         duplicates = [row for row, count in counts.items() if count > 1]
     review = []
     error = None
+    balance = await debt(db, client_id) if link else None
+    projected = None
     try:
         if action in {"attach", "refresh"}:
             if not history or form.get("digest") != history.digest or form.get("sheet_name") != title:
@@ -160,14 +172,17 @@ async def operations(request: Request, book: str, sheet: int = 0, db: AsyncSessi
                 raise Conflict("Rapprochez le classeur avant toute nouvelle opération.")
             if (form.get("external") or "") != (history.digest if appended else ""):
                 raise Conflict("Le fichier a changé depuis la consultation.")
-            review = _review(form, catalog, latest)
-            digest = _confirmation(key, form, catalog)
+            review = _review(form, catalog, latest, products)
+            projected = proposed_balance(form["kind"], balance, review)
+            if form["kind"] == "versement" and projected < 0:
+                raise Conflict("Le versement dépasse la dette. Enregistrez l’excédent comme avance.")
+            digest = _confirmation(key, form, review, balance)
             if action == "review":
                 request.session["register_review"] = digest
             else:
                 if request.session.pop("register_review", None) != digest:
                     raise Conflict("Recalculez l’aperçu avant de confirmer.")
-                await record(db, key, form, user["id"], external=history if appended else None)
+                await record(db, key, form, user["id"], external=history if appended else None, path=path)
         elif action and action != "retry":
             raise Conflict("Action inconnue.")
         if action in {"attach", "confirm", "retry", "refresh"}:
@@ -182,7 +197,7 @@ async def operations(request: Request, book: str, sheet: int = 0, db: AsyncSessi
         review = []
         if client_id:
             client = await db.get(Client, client_id)
-    values = form or {**defaults, "day": date.today().isoformat(), "token": str(uuid4())}
+    values = form or {"day": date.today().isoformat(), "token": str(uuid4())}
     try:
         reference_day = date.fromisoformat(values.get("day", ""))
     except ValueError:
@@ -194,6 +209,7 @@ async def operations(request: Request, book: str, sheet: int = 0, db: AsyncSessi
                          clients=clients, client=client, products=products, codes=PRODUCTS, values=values,
                          changed=changed, changes=changes, duplicates=duplicates, queue=queue, issue=issue,
                          latest=latest, appended=appended, hints=hints, catalog=catalog,
-                         error=error, review=review, balance=await debt(db, client_id) if link else None),
+                         line_rows=form_rows(form)[:50], product_aliases=product_aliases,
+                         error=error, review=review, balance=balance, projected=projected),
         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )

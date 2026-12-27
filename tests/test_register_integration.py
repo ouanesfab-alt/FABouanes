@@ -4,6 +4,7 @@ from datetime import date
 from hashlib import sha256
 from uuid import uuid4
 
+import pytest
 from openpyxl import Workbook, load_workbook
 from sqlalchemy import text
 
@@ -32,7 +33,8 @@ async def clean_client(client_id):
             await db.execute(text(query), {"id": client_id})
 
 
-def test_approved_import_payment_retry(erp_client, tmp_path, monkeypatch):
+@pytest.mark.parametrize("unavailable", ["locked", "missing"])
+def test_approved_import_payment_retry(erp_client, tmp_path, monkeypatch, unavailable):
     client_id = erp_client.portal.call(create_test_client)
     try:
         path = tmp_path / "test.xlsx"
@@ -59,14 +61,22 @@ def test_approved_import_payment_retry(erp_client, tmp_path, monkeypatch):
                     day="2026-01-02", token=re.search(r'name="token" value="([^"]+)"', page.text)[1])
         review = erp_client.post(url, data=form)
         assert 'id="confirmation"' in review.text
+        assert "Solde après validation<br><strong>75.00 DA" in review.text
         lock = tmp_path / "~$test.xlsx"
-        lock.touch()
+        if unavailable == "locked":
+            lock.touch()
+        else:
+            path.unlink()
         assert erp_client.post(url, data={**form, "action": "confirm"}).status_code == 303
         waiting = erp_client.get(url)
         assert "Solde ERP : <strong>75.00 DA" in waiting.text
         assert "1 opération(s) ERP en attente" in waiting.text
-        assert path.read_bytes() == original
-        lock.unlink()
+        if unavailable == "locked":
+            assert path.read_bytes() == original
+            lock.unlink()
+        else:
+            assert not path.exists()
+            path.write_bytes(original)
         for _ in range(2):
             assert erp_client.post(url, data={"csrf_token": csrf, "action": "retry"}).status_code == 303
         complete = erp_client.get(url)
@@ -88,6 +98,54 @@ def test_approved_import_payment_retry(erp_client, tmp_path, monkeypatch):
         assert erp_client.post(url, data={**form, "action": "confirm"}).status_code == 303
         assert "Solde ERP : <strong>65.00 DA" in erp_client.get(url).text
         assert path.read_bytes() == external
+    finally:
+        erp_client.portal.call(clean_client, client_id)
+
+
+@pytest.mark.parametrize("scenario", ["protected", "formula", "queued"])
+def test_incompatible_target_does_not_commit_payment(erp_client, tmp_path, monkeypatch, scenario):
+    client_id = erp_client.portal.call(create_test_client)
+    try:
+        path = tmp_path / "incompatible.xlsx"
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.append(["Date", "Designation", "Montant a Payer", "Versement", "Reste a Payer"])
+        sheet.append([date(2025, 1, 1), "Ancien solde", 100, None, 100])
+        if scenario == "protected":
+            sheet.protection.sheet = True
+        else:
+            sheet["E4" if scenario == "queued" else "E3"] = "=SUM(C2:C30)"
+        workbook.save(path)
+        original = path.read_bytes()
+        monkeypatch.setenv("FAB_REGISTER_DIR", str(tmp_path))
+        monkeypatch.setenv("FAB_REGISTER_WRITE", "1")
+        url = "/bons/registre/operations?book=" + sha256(path.name.encode()).hexdigest()
+        start = erp_client.get(url)
+        csrf = re.search(r'name="csrf_token" value="([^"]+)"', start.text)[1]
+        binding = dict(csrf_token=csrf, action="attach", client_id=client_id, sheet_name="Sheet",
+                       digest=sha256(original).hexdigest())
+        assert erp_client.post(url, data=binding).status_code == 303
+
+        def submit(amount):
+            page = erp_client.get(url)
+            form = dict(csrf_token=csrf, action="review", kind="versement", amount=amount,
+                        day="2026-01-02", token=re.search(r'name="token" value="([^"]+)"', page.text)[1])
+            review = erp_client.post(url, data=form)
+            if 'id="confirmation"' not in review.text:
+                return review
+            return erp_client.post(url, data={**form, "action": "confirm"})
+
+        if scenario == "queued":
+            (tmp_path / "~$incompatible.xlsx").touch()
+            assert submit("10").status_code == 303
+        refused = submit("25")
+        assert refused.status_code == 200
+        assert ("Feuille protégée" if scenario == "protected" else "Formule non reconnue") in refused.text
+        current = erp_client.get(url)
+        expected = "90.00" if scenario == "queued" else "100.00"
+        assert f"Solde ERP : <strong>{expected} DA" in current.text
+        assert ("ERP en attente" in current.text) == (scenario == "queued")
+        assert path.read_bytes() == original
     finally:
         erp_client.portal.call(clean_client, client_id)
 

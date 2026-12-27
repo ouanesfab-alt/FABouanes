@@ -7,7 +7,7 @@ Utiliser une base de test et un dossier dédié contenant des classeurs de test.
 1. Appliquer les migrations Alembic du projet jusqu’à `0023_register_sync` (démarrage avec migration ou `alembic upgrade head`).
 2. Définir dans le fichier local `.env` le chemin **absolu** du dossier, par exemple `FAB_REGISTER_DIR=C:/ERP/Registres-test`.
 3. Laisser `FAB_REGISTER_WRITE=0` pour la consultation seule. Pour tester la synchronisation, choisir `FAB_REGISTER_WRITE=1`, puis redémarrer le serveur.
-4. Avec le rôle administrateur, ouvrir **Registres clients**. La liste est recalculée à chaque consultation. Elle ne parcourt pas les sous-dossiers. Les liens symboliques et fichiers temporaires Excel sont ignorés.
+4. Avec le rôle administrateur, ouvrir **Outils → Bons et registres → Clients**. La liste est recalculée à chaque consultation. Elle ne parcourt pas les sous-dossiers. Les liens symboliques et fichiers temporaires Excel sont ignorés. L’onglet **Bons et PDF** reste accessible sans droits sur les classeurs.
 
 Le chemin est celui du serveur FABouanes, pas du navigateur. Ne pas partager le même dossier entre plusieurs installations indépendantes. Le dossier doit être privé et accessible au seul compte applicatif et aux personnes autorisées à utiliser Excel.
 
@@ -21,7 +21,11 @@ Vérifier le client et le solde avant confirmation. La reprise conserve les opé
 
 ## Opérations
 
-- Sélectionner la date, le type et les produits du stock. Chaque montant saisi est le **total de la ligne** : `1 bv 2400 et 3 croissance 12000` donne 14 400 DA. Un tarif est en DA/kg.
+- Ouvrir un client puis **Nouvelle opération**. En lecture seule, le bouton **Nouvelle opération · aperçu** permet uniquement de simuler le calcul.
+- Saisir une désignation, la quantité et le **total de la ligne** en DA. L’unité automatique utilise le prix au kg du catalogue. En cas de tarif négocié, sélectionner le conditionnement explicitement. Les lignes libres sans correspondance stock restent limitées à l’aperçu.
+- La désignation accepte aussi `3 croissance`, `2 sacs de 40 kg BV` ou `1 qtvl`. Quitter le champ pour répartir quantité et unité dans la grille. Si la quantité ou l’unité contredit une valeur déjà saisie, corriger la ligne avant de continuer.
+- Pour une vente ERP, la vérification déduit les quantités cumulées de chaque produit du stock disponible et affiche le solde client prévu. La confirmation reste nécessaire. Si le stock ou le solde a changé depuis la vérification, refaire le contrôle.
+- Pour coller plusieurs lignes, ouvrir **Saisir plusieurs produits en une phrase** : `1 bv 2400 et 3 croissance 12000` donne 14 400 DA. Entrée dans la colonne du montant ajoute une ligne. Pour une opération ERP, Ctrl+Entrée demande la vérification, jamais la validation définitive.
 - Une désignation supplémentaire peut être associée manuellement à un produit fini. Les suggestions reprennent les dernières ventes confirmées du client, hors annulations. Ne pas valider une correspondance incertaine.
 - Vérifier l’aperçu, puis confirmer. Les ventes au comptant portent débit et versement sur la même ligne. Le versement réduit la dette et l’avance constitue un crédit client. Les ventes enregistrées ailleurs dans l’ERP ne sont pas exportées automatiquement par cet écran.
 - L’annulation concerne la dernière opération synchronisée non annulée dans le registre. Elle ajoute des lignes de contrepassation dans Excel. Les opérations modifiées ou liées à un paiement doivent être vérifiées.
@@ -30,6 +34,8 @@ Vérifier le client et le solde avant confirmation. La reprise conserve les opé
 ## Reprise et incidents
 
 La transaction PostgreSQL conserve l’opération métier et la demande de synchronisation ensemble. Le fichier est modifié après validation en base. Il n’existe pas de transaction atomique commune à PostgreSQL et au système de fichiers.
+
+Quand le fichier est lisible, FABouanes simule l’ajout en mémoire avant de valider la transaction, y compris les lignes déjà en attente. Si une protection, une formule inconnue ou un manque de place empêche l’ajout, la nouvelle opération est refusée : elle ne modifie ni le solde ERP ni la file existante. Corriger le modèle, vérifier le rapprochement et refaire l’aperçu. Si le fichier est temporairement inaccessible, cette vérification est reportée à la synchronisation.
 
 Si Excel est verrouillé ou indisponible, **ne pas ressaisir la vente**. Fermer Excel, vérifier le dossier, puis cliquer sur **Réessayer la synchronisation**. Les demandes sont traitées dans l’ordre. Le remplacement utilise un fichier temporaire dans le même dossier. Les empreintes avant et après publication permettent la reprise après interruption.
 

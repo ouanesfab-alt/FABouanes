@@ -89,5 +89,18 @@ async def test_register_real_transaction(tmp_path):
             assert (await prior_rates(session, key, date(2026, 1, 6)))["fin"]["rate"] == "60"
             await session.refresh(product)
             assert product.stock_qty == 460
+            grid = {"token": str(uuid4()), "kind": "credit", "day": "2026-01-07",
+                    "line_0_name": "Article libre " + key, "line_0_qty": "2",
+                    "line_0_unit": "40", "line_0_amount": "4900"}
+            with pytest.raises(Conflict):
+                await record(session, key, grid, 1)
+            await session.refresh(product)
+            assert product.stock_qty == 460
+            await record(session, key, {**grid, "line_0_stock": str(product.id)}, 1, path=path)
+            await synchronize(session, key, path, stage_only=True)
+            await synchronize(session, key, path)
+            assert inspect_history(path, "Sheet").balance == 5000
+            await session.refresh(product)
+            assert product.stock_qty == 380
         finally:
             await session.rollback()

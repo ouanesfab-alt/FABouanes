@@ -5,7 +5,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app.modules.workbooks.designation import ALIASES, PRODUCTS, Suggestion, interpret, normalize, positive
+from app.modules.workbooks.designation import (
+    ALIASES, LINE, PRODUCTS, WEIGHTS, Suggestion, interpret, normalize, positive, unit_weights,
+)
 
 SEPARATOR = re.compile(r"\s*(?:\+|\bet\b|\n)\s*", re.IGNORECASE)
 ENTRY = re.compile(
@@ -81,4 +83,81 @@ def preview(text: str, rates: Mapping[str, str]) -> Preview:
         if result.product in prices:
             result = interpret(label, amount, [prices[result.product]], alias=alias)
         lines.append(result)
+    return Preview(tuple(lines))
+
+
+def form_rows(form):
+    indices = sorted({int(match[1]) for key in form if (match := re.fullmatch(r"line_([0-9]{1,2})_\w+", key))})
+    return [
+        {field: form.get(f"line_{index}_{field}", "").strip() for field in ("name", "qty", "unit", "amount", "stock")}
+        for index in indices
+    ]
+
+
+def product_aliases(name):
+    return [alias for alias, code in {**ALIASES, **{key: key for key in PRODUCTS}}.items()
+            if normalize(PRODUCTS[code]) == normalize(name) and alias != normalize(name)]
+
+
+def preview_form(form, products) -> Preview:
+    rows = form_rows(form)
+    if len(rows) > 50:
+        raise ValueError("Limite de 50 lignes par opération.")
+    if rows and form.get("entries"):
+        raise ValueError("Utilisez un seul mode de saisie par opération.")
+    if not rows:
+        return preview(form.get("entries", ""), form)
+    catalog = {str(item.id): item for item in products}
+    aliases = {}
+    for item in products:
+        for alias in {normalize(item.name), *product_aliases(item.name)}:
+            aliases.setdefault(alias, []).append(item)
+    lines = []
+    for index, row in enumerate(rows, 1):
+        label = row["name"]
+        amount = "".join(row["amount"].split())
+        if not label or len(label) > 150 or not re.fullmatch(r"[0-9]{1,12}(?:[.,][0-9]{1,2})?", amount):
+            raise ValueError(f"Ligne {index} : indiquez la désignation et le montant total en DA.")
+        if not re.fullmatch(r"[0-9]{1,9}(?:[.,][0-9]{1,4})?", row["qty"]):
+            raise ValueError(f"Ligne {index} : vérifiez la quantité.")
+        quantity, total = positive(row["qty"]), positive(amount)
+        allowed = WEIGHTS
+        parsed = LINE.fullmatch(normalize(label))
+        if parsed and normalize(label) not in aliases:
+            count = positive(parsed["count"])
+            if count >= 10**9 or count != round(count, 4) or quantity not in (1, count):
+                raise ValueError(f"Ligne {index} : vérifiez la quantité dans la désignation.")
+            unit = parsed["unit"] or ""
+            if parsed["bag"] and not unit.startswith("sac"):
+                raise ValueError(f"Ligne {index} : conditionnement incohérent.")
+            quantity = count
+            allowed = unit_weights(unit, parsed["bag"])
+            label = parsed["name"]
+        matches = aliases.get(normalize(label), [])
+        item = matches[0] if len(matches) == 1 else None
+        if row["stock"]:
+            chosen = catalog.get(row["stock"])
+            if not chosen or (matches and chosen not in matches):
+                raise ValueError(f"Ligne {index} : le produit ne correspond pas à la désignation.")
+            item = chosen
+        reason = None
+        if row["unit"]:
+            if row["unit"] not in {str(weight) for weight in allowed}:
+                raise ValueError(f"Ligne {index} : unité non reconnue.")
+            weights = (int(row["unit"]),)
+        elif len(allowed) == 1:
+            weights = allowed
+        elif item and item.sale_price > 0:
+            weights = tuple(weight for weight in allowed if quantity * weight * item.sale_price == total)
+            if not weights:
+                reason = "price_mismatch"
+        else:
+            weights = ()
+            reason = "missing_rate"
+        if not item and not weights:
+            reason = "unrecognized"
+        name = normalize(label)
+        product = item.name if item else PRODUCTS.get(ALIASES.get(name, name))
+        lines.append(Suggestion(label, total, product, quantity, weights, reason,
+                                item.id if item else None))
     return Preview(tuple(lines))

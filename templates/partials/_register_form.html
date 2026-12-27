@@ -1,33 +1,15 @@
-  <p>Aperçu uniquement : aucun changement dans Excel, les comptes ou le stock.</p>
   <form method="post" action="{{ form_action|default('/bons/saisie') }}" class="card p-3 mb-3">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <p class="small text-body-secondary"><i class="bi bi-lock"></i> Lecture seule · Cette simulation ne modifie ni Excel ni le compte client.</p>
     {% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
-    <label for="entries" class="form-label fw-bold">Opérations et montants en DA</label>
-    <textarea id="entries" name="entries" class="form-control" rows="4" required maxlength="4000"
-      aria-describedby="entryHelp" placeholder="1 bv 2400 et 3 croissance 12000">{{ entries }}</textarea>
-    <p id="entryHelp" class="form-text">Un montant total par produit. Séparez les lignes par Entrée, « + » ou « et ».
-      Exemples : 1 qt VL 6000, 2 sacs de 40 kg BV 4800, Livraison : 350.</p>
-    <fieldset>
-      <legend class="h6">Tarifs de référence en DA/kg</legend>
-      <p class="form-text">Les tarifs disponibles sont proposés à partir du catalogue actuel. Adaptez-les à la date et aux conditions de la vente.</p>
-      <div class="row g-2">
-        {% for code, product in products.items() %}
-        <div class="col-12 col-sm-6 col-lg-3">
-          <label for="rate-{{ code }}" class="form-label">{{ code|upper }} · {{ product }}</label>
-          <input id="rate-{{ code }}" name="{{ code }}" value="{{ rates.get(code, '') }}"
-            class="form-control" inputmode="decimal" maxlength="16" placeholder="Non renseigné">
-        </div>
-        {% endfor %}
-      </div>
-    </fieldset>
-    <div class="mt-3"><button class="btn btn-primary" type="submit">Calculer l’aperçu</button></div>
-  </form>
+    {% include "partials/_register_lines.html" %}
+    <div class="mt-3"><button class="btn btn-primary" type="submit">Vérifier le calcul</button></div>
   {% if draft %}
   {% set reasons = {'unrecognized': 'Désignation à vérifier', 'missing_rate': 'Indiquez le tarif ou l’unité',
                     'price_mismatch': 'Montant différent du tarif', 'ambiguous': 'Plusieurs unités possibles',
                     'confirm_history': 'Tarif historique à confirmer'} %}
-  <section class="card p-3">
-    <h2 class="h5">Total : {{ '%.2f'|format(draft.total) }} DA ·
+  <section class="mt-3" data-result>
+    <h2 class="h6">Calcul vérifié : {{ '%.2f'|format(draft.total) }} DA ·
       {% if draft.kg is not none %}{{ draft.kg }} kg{% else %}Poids à vérifier{% endif %}</h2>
     <div class="table-responsive">
       <table class="table align-middle">
@@ -35,7 +17,9 @@
         <tbody>
         {% for line in draft.lines %}
           <tr>
-            <td>{{ line.label }}</td><td>{{ line.product or '—' }}</td>
+            <td>{{ line.label }}</td><td>{{ line.product or 'Désignation libre' }}
+              {% if not line.stock_id %}<small class="d-block text-body-secondary">Non associé au stock</small>{% endif %}
+            </td>
             {% if line.reason %}
             <td colspan="2">{{ reasons[line.reason] }}</td>
             {% else %}
@@ -49,3 +33,4 @@
     </div>
   </section>
   {% endif %}
+  </form>

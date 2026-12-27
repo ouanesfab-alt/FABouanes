@@ -1,0 +1,19 @@
+<style nonce="{{ csp_nonce }}">
+  .book-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1.25rem }
+  .book-head h1 { font-size:clamp(1.25rem,2.4vw,1.65rem); font-weight:750; letter-spacing:-.03em; margin:0 }
+  .book-head nav { display:flex; padding:4px; background:var(--bs-tertiary-bg); border:1px solid var(--bs-border-color); border-radius:14px; max-width:100% }
+  .book-head a { flex:1 0 auto; white-space:nowrap; text-decoration:none; text-align:center; font-size:.9rem; font-weight:600; padding:.55rem .95rem; color:var(--bs-secondary-color); border-radius:10px }
+  .book-head a[aria-current] { color:var(--bs-emphasis-color); background:var(--bs-body-bg); box-shadow:0 1px 5px #14233420 }
+  .book-head i { margin-right:.4rem }
+  @media(max-width:600px){ .book-head nav{width:100%} .book-head a{padding:.55rem .15rem; font-size:.82rem} }
+  @media print { .book-head { display:none } }
+</style>
+<header class="book-head">
+  <h1>Bons et registres</h1>
+  <nav aria-label="Bons et registres">
+    {% if can_browse or register_tab == 'clients' %}
+    <a href="/bons/registre" {% if register_tab == 'clients' %}aria-current="page"{% endif %}><i class="bi bi-journal-text"></i>Clients</a>
+    {% endif %}
+    <a href="{{ url_for('bons_space') }}" {% if register_tab == 'documents' %}aria-current="page"{% endif %}><i class="bi bi-files"></i>Bons et PDF</a>
+  </nav>
+</header>

@@ -1,0 +1,91 @@
+<style nonce="{{ csp_nonce }}">
+  .order-editor { container-type:inline-size; min-width:0; --order-line:var(--bs-border-color,#d9e0eb) }
+  .order-editor .order-row { display:grid; grid-template-columns:minmax(0,2fr) minmax(65px,.6fr) minmax(130px,1fr) minmax(100px,1fr) 36px; gap:.65rem; align-items:end; padding:1rem 0; border-bottom:1px solid var(--order-line) }
+  .order-editor label { min-width:0; font-size:.8rem; font-weight:600; color:var(--bs-secondary-color) }
+  .order-editor :is(input,select) { margin-top:.3rem; min-width:0; font-variant-numeric:tabular-nums }
+  .order-editor [data-field="amount"] { text-align:right; font-weight:600 }
+  .order-editor .order-remove { height:38px; padding:0; width:36px }
+  .order-editor .order-info { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; font-size:.84rem; overflow-wrap:anywhere }
+  .order-editor .order-info select { max-width:min(100%,22rem); margin:0 }
+  .order-summary { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:1rem; margin-top:1rem }
+  .order-total { font-variant-numeric:tabular-nums; font-size:1.35rem; font-weight:750; letter-spacing:-.03em }
+  .order-editor details { padding:.7rem; border:1px solid var(--order-line); border-radius:10px }
+  .order-editor summary { font-size:.87rem; font-weight:600; cursor:pointer }
+  @container (max-width:680px) {
+    .order-editor .order-row { grid-template-columns:minmax(0,.6fr) minmax(0,1.3fr) minmax(0,1fr) }
+    .order-editor .order-name { grid-column:1/-1; padding-right:42px; grid-row:1 }
+    .order-editor .order-remove { grid-column:3; grid-row:1; justify-self:end }
+    .order-editor :is(input,select) { padding-left:.4rem; padding-right:.4rem; font-size:1rem }
+    .order-editor select { background-image:none }
+  }
+  @container (max-width:360px) {
+    .order-editor .order-row { grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) }
+    .order-editor .order-remove { grid-column:2 }
+    .order-editor .order-money { grid-column:1/-1 }
+  }
+</style>
+<div class="order-editor" data-order-editor>
+  <datalist id="order-products">
+    {% for item in products %}
+    <option value="{{ item.name }}" data-rate="{{ item.sale_price }}" data-id="{{ item.id }}"
+      data-aliases="{{ product_aliases(item.name)|join('|') }}">{{ item.sale_price }} DA/kg</option>
+    {% endfor %}
+  </datalist>
+  <details>
+    <summary>Saisir plusieurs produits en une phrase</summary>
+    <label class="d-block mt-2">Quantité, produit et montant total de chaque ligne
+      <textarea class="form-control mt-1" rows="2" data-paste maxlength="4000" placeholder="1 bv 2400 et 3 croissance 12000"></textarea>
+    </label>
+    <button class="btn btn-sm btn-outline-primary mt-2" type="button" data-parse>Ajouter ces lignes</button>
+    <span role="alert" class="small text-danger" data-error></span>
+  </details>
+  {% if hints %}
+  <div class="mt-2 small">Derniers produits de ce client</div>
+  {% for alias, hint in hints.items() if hint.product in catalog %}
+    <button type="button" class="btn btn-outline-secondary btn-sm mt-1" data-hint="{{ alias }}"
+      data-day="{{ hint.day }}" data-product="{{ hint.product }}">{{ catalog[hint.product] }} · {{ hint.rate }} DA/kg · {{ hint.day }}</button>
+  {% endfor %}
+  {% endif %}
+  <div data-rows>
+  {% for row in line_rows or [{}] %}
+    {% set prefix = 'line_' ~ loop.index0 ~ '_' %}
+    <div class="order-row" role="group" aria-label="Ligne {{ loop.index }}">
+      <label class="order-name">Désignation
+        <input class="form-control" data-field="name" name="{{ prefix }}name" value="{{ row.get('name','') }}"
+          placeholder="Produit du stock ou abréviation" list="order-products" autocomplete="off" maxlength="150" required>
+      </label>
+      <label>Qté
+        <input class="form-control" data-field="qty" name="{{ prefix }}qty" value="{{ row.get('qty','1') }}"
+          inputmode="decimal" maxlength="14" required>
+      </label>
+      <label>Unité
+        <select class="form-select" data-field="unit" name="{{ prefix }}unit">
+          {% for weight, text in [('', 'Auto'),('1','kg'),('25','Sac 25 kg'),('40','Sac 40 kg'),('50','Sac 50 kg'),('100','Quintal')] %}
+          <option value="{{ weight }}" {% if row.get('unit') == weight %}selected{% endif %}>{{ text }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="order-money">Total (DA)
+        <input class="form-control" data-field="amount" name="{{ prefix }}amount" value="{{ row.get('amount','') }}"
+          inputmode="decimal" maxlength="20" placeholder="0,00" required>
+      </label>
+      <button type="button" data-remove aria-label="Retirer la ligne" class="btn btn-outline-danger order-remove"><i class="bi bi-trash"></i></button>
+      <div class="order-info">
+        <span data-info></span>
+        <select class="form-select form-select-sm" aria-label="Associer au stock" data-field="stock" name="{{ prefix }}stock" hidden>
+          <option value="">Associer à un produit du stock…</option>
+          {% for item in products %}<option value="{{ item.id }}" {% if row.get('stock') == item.id|string %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+  <div class="order-summary">
+    <button class="btn btn-outline-primary btn-sm" type="button" data-add><i class="bi bi-plus-lg"></i> Ajouter une ligne</button>
+    <div class="text-end" aria-live="polite">
+      <div data-weight class="small text-body-secondary"></div>
+      <output class="order-total" data-total>0,00 DA</output>
+    </div>
+  </div>
+</div>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/register-lines.js') }}" defer></script>

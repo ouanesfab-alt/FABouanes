@@ -2,6 +2,23 @@
 {% block content %}
 <style nonce="{{ csp_nonce }}">
   .register-list { max-height: 65vh; overflow-y: auto; }
+  .register-list a { padding:.85rem 1rem; border-color:var(--bs-border-color); }
+  .register-list a small { opacity:.78; font-size:.8rem; }
+  .register-page #register-list a.active { color:var(--bs-emphasis-color) !important; background:var(--bs-body-bg) !important; border:1px solid var(--bs-primary) !important; box-shadow:inset 4px 0 var(--bs-primary) }
+  .register-page #register-list a.active i { color:var(--bs-success-text-emphasis) }
+  .register-page #operation form.card { background:var(--bs-body-bg) !important; border:1px solid var(--bs-border-color) !important; box-shadow:0 6px 24px #172a450d }
+  .register-page #classeur .btn-outline-secondary { color:var(--bs-emphasis-color) !important; background:var(--bs-body-bg) !important; border-color:var(--bs-border-color) !important }
+  .register-page #classeur .btn-outline-secondary:hover { border-color:var(--bs-primary) !important }
+  .register-page #classeur .order-editor .form-control, .register-page #classeur .order-editor .form-select { border:1px solid var(--bs-border-color) !important; background-color:var(--bs-tertiary-bg) !important }
+  .register-list strong { font-weight:650; }
+  .register-list a:not(.active) .bi { color:var(--bs-success-text-emphasis); }
+  .register-directory .register-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(255px,100%),1fr)); gap:.65rem; max-height:none; }
+  .register-directory .register-list a { border:1px solid var(--bs-border-color); border-radius:12px; }
+  .register-directory .register-list a:hover { border-color:var(--bs-primary); }
+  .register-directory #register-search { max-width:32rem }
+  #classeur { min-width:0; scroll-margin-top:7rem }
+  #operation { scroll-margin-top:9rem }
+  .register-grid { border-radius:10px; border:1px solid var(--bs-border-color); }
   #classeur:fullscreen { background: var(--bs-body-bg, white); padding: 1rem; overflow: auto; }
   #classeur:fullscreen .register-grid { max-height: 77vh; }
   @media print {
@@ -36,55 +53,58 @@
   @media (max-width: 991px) { .register-list { max-height: 24vh; } }
 </style>
 <div class="container-fluid py-3 register-page">
-  <a href="{{ url_for('bons_space') }}">← Espace bons</a>
-  <div class="d-flex align-items-center gap-3 flex-wrap my-3">
-    <h1 class="h3 mb-0">Classeurs Excel</h1>
-    <span class="badge text-bg-secondary">Aperçu en lecture seule</span>
-    <a class="btn btn-outline-secondary ms-auto" href="/bons/registre">Actualiser la liste</a>
-  </div>
+  {% set register_tab = 'clients' %}
+  {% include 'partials/_register_header.html' %}
   {% if message %}<p role="alert" class="alert alert-warning">{{ message }}</p>{% endif %}
   <div class="row g-3">
-    <aside class="col-lg-4 col-xl-3">
-      <label for="register-search" class="form-label">Rechercher un classeur</label>
-      <input type="search" class="form-control" id="register-search" placeholder="Nom du client" autocomplete="off">
-      <div class="small my-2" role="status"><span id="register-count">{{ files|length }}</span> / {{ files|length }} fichiers .xlsx</div>
+    <aside class="{{ 'col-lg-4 col-xl-3' if content else 'col-12 register-directory' }}">
+      <div class="d-flex align-items-center gap-2 mb-2">
+        <label for="register-search" class="fw-semibold">Dossiers clients</label>
+        <span class="badge rounded-pill text-bg-secondary" id="register-count" role="status">{{ files|length }}</span>
+        <a class="btn btn-sm btn-outline-secondary ms-auto" href="/bons/registre" aria-label="Actualiser les dossiers"><i class="bi bi-arrow-clockwise"></i></a>
+      </div>
+      <input type="search" class="form-control mb-3" id="register-search" placeholder="Rechercher un client…" autocomplete="off">
+      <p hidden id="no-results">Aucun client trouvé. Essayez une autre orthographe.</p>
       <nav class="list-group register-list" aria-label="Classeurs clients" id="register-list">
         {% for file in files %}
         <a href="?book={{ file.key }}#classeur"
            class="list-group-item list-group-item-action text-break{% if file == selected %} active{% endif %}"
            {% if file == selected %}aria-current="page"{% endif %}>
-          <strong>{{ file.name }}</strong>
-          <small class="d-block">Modifié le {{ file.modified.strftime('%d/%m/%Y à %H:%M') }}</small>
+          <div class="d-flex gap-2 align-items-center" title="{{ file.name }}">
+            <i class="bi bi-file-earmark-spreadsheet fs-4"></i>
+            <div><strong>{{ file.name[:-5] }}</strong>
+            <small class="d-block">Modifié le {{ file.modified.strftime('%d/%m/%Y à %H:%M') }}</small></div>
+          </div>
         </a>
         {% endfor %}
       </nav>
     </aside>
     <section class="col-lg-8 col-xl-9" id="classeur">
       {% if content %}
-      <h2 class="h5 text-break">{{ selected.name }}</h2>
-      <p class="d-none d-print-block print-sheet">{{ content.sheets[sheet] }} · Page {{ page }}</p>
-      <div class="d-flex gap-2 flex-wrap mb-2">
-        <button class="btn btn-outline-secondary btn-sm" type="button" id="register-print">Imprimer cette page / PDF</button>
-        <button class="btn btn-outline-secondary btn-sm" type="button" hidden id="register-fullscreen">Plein écran</button>
-      </div>
-      {% if write_enabled %}
-      <a class="btn btn-success mb-3" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}">
-        Rapprochement et opérations ERP
-      </a>
-      {% endif %}
       {% set position = '?book=' ~ selected.key ~ '&sheet=' ~ sheet ~ '&page=' ~ page %}
+      <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <h2 class="h5 text-break me-auto mb-0">{{ selected.name[:-5] }}</h2>
+        <a class="btn btn-sm btn-outline-secondary" href="/bons?q={{ selected.name[:-5]|urlencode }}">Bons du client</a>
+        <button class="btn btn-outline-secondary btn-sm" type="button" id="register-print">Imprimer / PDF</button>
+        <button class="btn btn-outline-secondary btn-sm" type="button" hidden id="register-fullscreen">Plein écran</button>
+        {% if write_enabled %}
+        <a class="btn btn-primary" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}">Nouvelle opération</a>
+        {% elif not compose %}
+        <a class="btn btn-primary" href="{{ position }}&amp;compose=1#operation">Nouvelle opération · aperçu</a>
+        {% endif %}
+      </div>
+      <p class="d-none d-print-block print-sheet">{{ content.sheets[sheet] }} · Page {{ page }}</p>
       {% if compose %}
       <div id="operation" class="mb-3">
-        <h3 class="h5">Nouvelle opération · {{ content.sheets[sheet] }}</h3>
-        {% set form_action = position ~ '&compose=1#operation' %}
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+          <h3 class="h6 mb-0">Nouvelle opération · {{ content.sheets[sheet] }}</h3>
+          <a href="{{ position }}#classeur">Fermer</a>
+        </div>
+        {% set form_action = position ~ '&compose=1' %}
         {% include "partials/_register_form.html" %}
-        <a href="{{ position }}#classeur">Fermer sans enregistrer</a>
       </div>
-      {% else %}
-      <a class="btn btn-primary mb-3" href="{{ position }}&amp;compose=1#operation">Nouvelle opération</a>
       {% endif %}
-      <p class="small">Valeurs enregistrées dans Excel, sans recalcul des formules ni import comptable.
-        {% if content.clipped %}Aperçu limité aux colonnes A à Z.{% endif %}</p>
+      {% if content.clipped %}<p>Aperçu limité aux colonnes A à Z.</p>{% endif %}
       <nav class="nav nav-pills mb-3" aria-label="Feuilles visibles">
         {% for title in content.sheets %}
         <a class="nav-link{% if loop.index0 == sheet %} active{% endif %}"
@@ -118,8 +138,8 @@
         <a href="?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;page={{ page + 1 }}#classeur">Suivante →</a>
         {% elif content.has_next %}Limite de l’aperçu atteinte.{% endif %}
       </nav>
-      {% elif not message %}
-      <p class="card p-4">{{ 'Sélectionnez un classeur pour consulter ses feuilles.' if files else 'Aucun fichier .xlsx trouvé dans ce dossier.' }}</p>
+      {% elif not message and not files %}
+      <p class="card p-4">Aucun fichier .xlsx trouvé dans ce dossier.</p>
       {% endif %}
     </section>
   </div>
@@ -145,6 +165,11 @@
     });
   }
   const registerLinks = document.querySelectorAll('#register-list a');
+  const activeBook = document.querySelector('#register-list a.active');
+  if (activeBook) {
+    const list = activeBook.parentElement;
+    list.scrollTop = activeBook.offsetTop - list.offsetTop - list.clientHeight / 2;
+  }
   const foldName = name => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   registerSearch.addEventListener('input', () => {
     const query = foldName(registerSearch.value.trim());
@@ -155,6 +180,7 @@
       if (match) count++;
     }
     document.getElementById('register-count').textContent = count;
+    document.getElementById('no-results').hidden = count !== 0;
   });
 </script>
 {% endblock %}

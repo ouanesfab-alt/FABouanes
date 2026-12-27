@@ -46,12 +46,8 @@
           </li>
           <li><a class="dropdown-item {{ 'active' if request.endpoint == 'notes_page' else '' }}"
               href="{{ url_for('notes_page') }}"><i class="bi bi-calendar3-event me-2"></i>Agenda</a></li>
-          <li><a
-              class="dropdown-item {{ 'active' if request.endpoint in ['bons_space','bons_pdf_file','pdf_reader','pdf_reader_file'] else '' }}"
-              href="{{ url_for('bons_space') }}"><i class="bi bi-receipt me-2"></i>Espace bons</a></li>
-          {% if g.user and g.user.role == 'admin' %}
-          <li><a class="dropdown-item" href="/bons/registre"><i class="bi bi-file-earmark-spreadsheet me-2"></i>Registres clients</a></li>
-          {% endif %}
+          <li><a class="dropdown-item {{ 'active' if request.endpoint in ['bons_space','bons_pdf_file','pdf_reader','pdf_reader_file','register_browser','register_draft','register_operations','register_operations_post'] else '' }}"
+              href="{{ '/bons/registre' if g.user and g.user.role == 'admin' else url_for('bons_space') }}"><i class="bi bi-folder2-open me-2"></i>Bons et registres</a></li>
           <li><a class="dropdown-item {{ 'active' if request.endpoint == 'mobile_connect' else '' }}"
               href="{{ url_for('mobile_connect') }}"><i class="bi bi-qr-code me-2"></i>Connexion mobile</a></li>
         </ul>

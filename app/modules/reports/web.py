@@ -21,15 +21,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.async_db import get_async_session
 from app.core.audit import _csv_safe
-from app.core.permissions import ROLE_ADMIN, has_permission, normalize_role
+from app.core.models import FinishedProduct
+from app.core.permissions import ROLE_ADMIN, normalize_role
+from sqlalchemy import select
 from app.infra.perf_cache import async_cached_result
 from app.core.rate_limit import limiter
 from app.core.runtime_paths import paths
 from app.modules.reports.bon_space_service import find_bon_space_document, list_bon_space_documents
 from app.modules.reports.service import ReportsService
-from app.modules.sales.repository import SaleRepository
-from app.modules.workbooks.designation import PRODUCTS
-from app.modules.workbooks.preview import catalog_rates, preview
+from app.modules.workbooks.preview import form_rows, preview_form, product_aliases
 from app.modules.workbooks.reader import PAGE_SIZE, MissingPage, UnreadableWorkbook, list_books, read_page
 from app.modules.workbooks.web import router as register_router
 from app.utils.tool_pages import (
@@ -525,6 +525,9 @@ async def register_preview(request: Request, db: AsyncSession = Depends(get_asyn
         denied = require_permission(request, permission)
         if denied:
             return denied
+    if request.method == "GET":
+        return RedirectResponse("/bons/registre" if normalize_role(get_current_user(request).get("role")) == ROLE_ADMIN
+                                else "/bons", status_code=303)
     return templates.TemplateResponse(
         "register_preview.html",
         template_context(request, **await _preview_context(request, db)),
@@ -533,21 +536,24 @@ async def register_preview(request: Request, db: AsyncSession = Depends(get_asyn
 
 
 async def _preview_context(request: Request, db: AsyncSession) -> dict:
-    text = ""
     draft = None
     error = None
+    form = {}
     if request.method == "POST":
         await csrf_protect(request)
         form = await request.form()
-        text = str(form.get("entries", ""))
-        rates = {code: str(form.get(code, "")) for code in PRODUCTS}
+    rows = form_rows(form)
+    products = []
+    if rows or request.method == "GET":
+        products = (await db.execute(select(FinishedProduct.id, FinishedProduct.name, FinishedProduct.sale_price)
+                                     .order_by(FinishedProduct.name))).all()
+    if request.method == "POST":
         try:
-            draft = preview(text, rates)
+            draft = preview_form(form, products)
         except ValueError as exc:
             error = str(exc)
-    else:
-        rates = catalog_rates(await SaleRepository(db).list_sellable_items())
-    return {"entries": text, "rates": rates, "products": PRODUCTS, "draft": draft, "error": error}
+    return {"line_rows": rows[:50], "product_aliases": product_aliases, "products": products,
+            "draft": draft, "error": error}
 
 
 @router.get("/pdf-reader", name="pdf_reader")
@@ -570,10 +576,6 @@ async def pdf_reader(request: Request, db: AsyncSession = Depends(get_async_sess
             request,
             files=list_pdf_reader_files(),
             can_browse=normalize_role(get_current_user(request).get("role")) == ROLE_ADMIN,
-            can_preview=all(
-                has_permission(get_current_user(request), permission)
-                for permission in ("operations.write", "catalog.read")
-            ),
             documents=documents,
             selected_doc=selected,
             missing_doc_key=missing_doc_key,

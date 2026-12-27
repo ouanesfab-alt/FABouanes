@@ -24,7 +24,7 @@ from app.modules.sales.repository import SaleDocumentRepository
 from app.modules.sales.schemas import SaleFormSchema
 from app.modules.sales.service import SalesService
 from app.modules.workbooks.designation import PRODUCTS, normalize
-from app.modules.workbooks.preview import preview
+from app.modules.workbooks.preview import preview_form
 from app.modules.workbooks.writer import Conflict, Entry, check_package, ledger_rows, prepare, publish, snapshot
 
 
@@ -129,7 +129,8 @@ async def pending(db, key):
 
 
 async def _sale(db, form, client_id, kind, day):
-    draft = preview(form["entries"], form)
+    products = (await db.execute(select(FinishedProduct.id, FinishedProduct.name, FinishedProduct.sale_price))).all()
+    draft = preview_form(form, products)
     lines = []
     entries = []
     suggestions = {}
@@ -137,11 +138,13 @@ async def _sale(db, form, client_id, kind, day):
         if line.reason or not line.kg or line.kg != round(line.kg, 4):
             raise Conflict("Confirmez chaque produit, unité et tarif avant la vente.")
         code = next((code for code, name in PRODUCTS.items() if name == line.product), "custom")
-        product_id = int(form.get("item_" + code) or 0)
+        if not line.stock_id and not form.get("entries"):
+            raise Conflict(f"Associez « {line.label} » à un produit du stock.")
+        product_id = line.stock_id or int(form.get("item_" + code) or 0)
         product = await load_for_update(db, FinishedProduct, product_id)
         if not product:
             raise Conflict(f"Choisissez le produit du stock pour {line.product}.")
-        alias = code if code != "custom" else normalize(form["alias"])
+        alias = normalize(line.label) if line.stock_id else (code if code != "custom" else normalize(form["alias"]))
         suggestions[alias] = {"product": product_id, "rate": str(round(line.total / line.kg, 6).normalize()),
                               "day": day.isoformat()}
         lines.append(dict(item_key=f"finished:{product_id}", quantity=line.quantity,
@@ -231,7 +234,24 @@ async def _cancel(db, key, event_id, client_id, day):
             for _, label, debit, credit, _ in rows], {"type": "cancel", "id": event_id}
 
 
-async def record(db, key, form, actor, *, external=None):
+def _event_entries(operation) -> list[Entry]:
+    return [Entry(date.fromisoformat(day), label, money(debit), money(credit))
+            for day, label, debit, credit, _ in operation["rows"]]
+
+
+def _preflight(path: Path, link, queue, entries: list[Entry], balance: Decimal) -> str | None:
+    planned = [entry for event in queue for entry in _event_entries(event["operation"])]
+    planned.extend(entries)
+    try:
+        result = prepare(path, link["sheet"], planned, link["balance"], link["digest"])
+    except OSError:
+        return None
+    if result.balance != balance:
+        raise Conflict("Le solde Excel prévu diffère du solde ERP.")
+    return None if queue else result.after
+
+
+async def record(db, key, form, actor, *, external=None, path: Path | None = None):
     link = await link_for(db, key, lock=True)
     if not link:
         raise Conflict("Associez ce classeur à un client.")
@@ -276,7 +296,17 @@ async def record(db, key, form, actor, *, external=None):
     await db.flush()
     if await debt(db, client_id) != balance:
         raise Conflict("Écart de solde après l’opération.")
+    operation = {"rows": rows, "balance": str(balance), "reference": reference, "signature": signature}
+    target = None
     if external:
+        target = external.digest
+        if path:
+            try:
+                current = await asyncio.to_thread(lambda: sha256(snapshot(path)).hexdigest())
+            except OSError as exc:
+                raise Conflict("Classeur indisponible : relancez le rapprochement.") from exc
+            if current != target:
+                raise Conflict("Le classeur a changé depuis le rapprochement.")
         added = external.rows[len(link["history"]):]
         if (external.balance != balance or len(added) != len(rows)
                 or any(old[0] != new[0] or old[2:] != new[2:] for old, new in zip(added, rows, strict=True))):
@@ -285,12 +315,13 @@ async def record(db, key, form, actor, *, external=None):
             UPDATE register_links SET digest=:digest, balance=:balance, history=CAST(:history AS jsonb)
             WHERE book_key=:key
         """), {"key": key, "digest": external.digest, "balance": balance, "history": json.dumps(external.rows)})
-    operation = {"rows": rows, "balance": str(balance), "reference": reference, "signature": signature}
+    elif path is not None:
+        target = await asyncio.to_thread(_preflight, path, link, queue, _event_entries(operation), balance)
     await db.execute(text("""
         INSERT INTO register_events(token, book_key, actor, operation, synced_at, expected_digest)
         VALUES (:token, :key, :actor, CAST(:operation AS jsonb), CASE WHEN :done THEN now() END, :digest)
     """), {"token": token, "key": key, "actor": actor, "operation": json.dumps(operation),
-           "done": external is not None, "digest": external.digest if external else None})
+           "done": external is not None, "digest": target})
     register_post_commit_hook(lambda: invalidate_cache_domains("sales_sellable_items", "sales", "client", "dashboard"))
 
 
@@ -308,8 +339,9 @@ async def synchronize(db, key, path, *, stage_only=False):
     if current != target:
         if current != link["digest"]:
             raise Conflict("Le fichier a changé : rapprochez les différences.")
-        entries = [Entry(date.fromisoformat(day), label, money(debit), money(credit))
-                   for day, label, debit, credit, _ in operation["rows"]]
+        if stage_only and target:
+            return True
+        entries = _event_entries(operation)
         result = await asyncio.to_thread(prepare, path, link["sheet"], entries, link["balance"], current)
         if result.balance != money(operation["balance"]) or (target and result.after != target):
             raise Conflict("La vérification de la reprise a échoué.")
