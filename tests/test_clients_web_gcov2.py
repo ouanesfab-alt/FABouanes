@@ -176,3 +176,175 @@ def test_clients_excel_import_preview_token_lifecycle(erp_client):
     # Clear preview token (bad JSON & valid)
     assert erp_client.post("/contacts/clients/import/clear-preview", content=b"{bad", headers={"Content-Type": "application/json", **headers}).status_code == 400
     assert erp_client.post("/contacts/clients/import/clear-preview", json={"token": token}, headers=headers).json() == {"success": True}
+
+
+def _make_client_xlsx_bytes(client_name: str, amount: float = 1500.0) -> bytes:
+    import io
+    from datetime import datetime
+
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Client:", client_name, "Tél:", "0550998877"])
+    ws.append([])
+    ws.append(["Date", "Désignation", "Montant à payer", "Versement", "Reste à payer"])
+    ws.append([datetime(2026, 6, 1), "Ancien solde", amount, 0, amount])
+    buf = io.BytesIO()
+    wb.save(buf)
+    wb.close()
+    return buf.getvalue()
+
+
+def test_clients_excel_real_upload_preview_confirm_and_single_row(erp_client):
+    csrf = _get_csrf(erp_client)
+    headers = {"X-CSRF-Token": csrf}
+    tag = secrets.token_hex(4)
+    mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    name_batch = f"ExcelBatch_{tag}"
+    name_single = f"ExcelSingle_{tag}"
+    name_row = f"ExcelRow_{tag}"
+    xlsx_batch = _make_client_xlsx_bytes(name_batch, 1200.0)
+    xlsx_single = _make_client_xlsx_bytes(name_single, 800.0)
+
+    async def _cleanup():
+        from sqlalchemy import delete
+
+        from app.core.models import ClientHistory
+
+        async with unit_of_work() as s:
+            ids = (
+                await s.execute(select(Client.id).where(Client.name.in_([name_batch, name_single, name_row])))
+            ).scalars().all()
+            if ids:
+                await s.execute(delete(ClientHistory).where(ClientHistory.client_id.in_(ids)))
+                await s.execute(delete(Client).where(Client.id.in_(ids)))
+
+    try:
+        # 1. Invalid preview-single-file & valid preview-single-file
+        bad_prev = erp_client.post(
+            "/contacts/clients/import/preview-single-file",
+            data={"csrf_token": csrf},
+            files={"excel_file": ("broken.txt", b"not-an-excel", "text/plain")},
+        )
+        assert bad_prev.status_code == 200 and bad_prev.json()["success"] is False
+
+        ok_prev = erp_client.post(
+            "/contacts/clients/import/preview-single-file",
+            data={"csrf_token": csrf},
+            files={"excel_file": (f"{name_batch}.xlsx", xlsx_batch, mime)},
+        )
+        assert ok_prev.status_code == 200 and ok_prev.json()["success"] is True
+        parsed_row = ok_prev.json()["row"]
+
+        # 2. Batch preview -> confirm_preview (invalid token then valid token using real parsed row)
+        r_prev = erp_client.post(
+            "/contacts/clients/import-excel",
+            data={"csrf_token": csrf, "action": "preview"},
+            files=[("excel_files", (f"{name_batch}.xlsx", xlsx_batch, mime))],
+        )
+        assert r_prev.status_code == 200
+
+        r_bad_confirm = erp_client.post(
+            "/contacts/clients/import-excel",
+            data={"csrf_token": csrf, "action": "confirm_preview", "preview_token": "expired-tok"},
+            follow_redirects=False,
+        )
+        assert r_bad_confirm.status_code == 200
+
+        save_res = erp_client.post(
+            "/contacts/clients/import/save-preview-token",
+            json={"rows": [parsed_row]},
+            headers=headers,
+        )
+        tok = save_res.json()["token"]
+        r_confirm = erp_client.post(
+            "/contacts/clients/import-excel",
+            data={"csrf_token": csrf, "action": "confirm_preview", "preview_token": tok},
+            follow_redirects=False,
+        )
+        assert r_confirm.status_code == 303
+
+        # 3. Direct batch import action=import
+        r_imp = erp_client.post(
+            "/contacts/clients/import-excel",
+            data={"csrf_token": csrf, "action": "import"},
+            files=[("excel_files", (f"{name_batch}.xlsx", xlsx_batch, mime))],
+            follow_redirects=False,
+        )
+        assert r_imp.status_code == 303
+
+        # 4. import-single-file (invalid + valid)
+        bad_sf = erp_client.post(
+            "/contacts/clients/import/import-single-file",
+            data={"csrf_token": csrf},
+            files={"excel_file": ("broken.txt", b"bad", "text/plain")},
+        )
+        assert bad_sf.status_code == 200 and bad_sf.json()["success"] is False
+
+        ok_sf = erp_client.post(
+            "/contacts/clients/import/import-single-file",
+            data={"csrf_token": csrf},
+            files={"excel_file": (f"{name_single}.xlsx", xlsx_single, mime)},
+        )
+        assert ok_sf.status_code == 200 and ok_sf.json()["success"] is True
+
+        # 5. import-preview-single-row (valid token + index 0 using real parsed row)
+        row_for_single = {**parsed_row, "name": name_row}
+        tok_row = erp_client.post(
+            "/contacts/clients/import/save-preview-token",
+            json={"rows": [row_for_single]},
+            headers=headers,
+        ).json()["token"]
+        ok_row = erp_client.post(
+            "/contacts/clients/import/import-preview-single-row",
+            json={"token": tok_row, "index": 0},
+            headers=headers,
+        )
+        assert ok_row.status_code == 200 and ok_row.json()["success"] is True
+        assert ok_row.json()["client_name"] == name_row
+    finally:
+        erp_client.portal.call(_cleanup)
+
+
+def test_clients_web_readonly_permission_denied(erp_client):
+    from unittest.mock import patch
+
+    readonly_user = {"id": 999, "username": "viewer", "role": "readonly"}
+    with patch("app.web.deps.get_current_user", return_value=readonly_user):
+        assert erp_client.get("/contacts/clients/import/import-single-file").status_code in (403, 405)
+        for path in (
+            "/contacts/clients/import/import-single-file",
+            "/contacts/clients/import/import-preview-single-row",
+            "/contacts/clients/import/clear-preview",
+            "/contacts/clients/import/preview-single-file",
+            "/contacts/clients/import/save-preview-token",
+        ):
+            r = erp_client.post(path, json={"token": "x"})
+            assert r.status_code in (403, 400)
+        for path in (
+            "/contacts?type=client",
+            "/clients",
+            "/clients/new",
+            "/contacts/clients/new",
+            "/clients/import-excel",
+            "/contacts/clients/import-excel",
+            "/contacts/clients/import/preview-client?token=x&index=0",
+            "/clients/1",
+            "/contacts/clients/1",
+            "/clients/1/edit",
+            "/contacts/clients/1/edit",
+            "/contacts/clients/1/history",
+            "/clients/1/print-history",
+            "/contacts/clients/1/print-history",
+            "/suppliers",
+            "/suppliers/new",
+            "/contacts/suppliers/new",
+            "/suppliers/1",
+            "/contacts/suppliers/1",
+            "/suppliers/1/edit",
+            "/contacts/suppliers/1/edit",
+        ):
+            r = erp_client.get(path, follow_redirects=False)
+            assert r.status_code in (303, 403), f"Expected denied for {path}, got {r.status_code}"
