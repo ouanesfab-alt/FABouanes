@@ -1,19 +1,109 @@
 <style nonce="{{ csp_nonce }}">
-  .book-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1.25rem }
-  .book-head h1 { font-size:clamp(1.25rem,2.4vw,1.65rem); font-weight:750; letter-spacing:-.03em; margin:0 }
-  .book-head nav { display:flex; padding:4px; background:var(--bs-tertiary-bg); border:1px solid var(--bs-border-color); border-radius:14px; max-width:100% }
-  .book-head a { flex:1 0 auto; white-space:nowrap; text-decoration:none; text-align:center; font-size:.9rem; font-weight:600; padding:.55rem .95rem; color:var(--bs-secondary-color); border-radius:10px }
-  .book-head a[aria-current] { color:var(--bs-emphasis-color); background:var(--bs-body-bg); box-shadow:0 1px 5px #14233420 }
-  .book-head i { margin-right:.4rem }
-  @media(max-width:600px){ .book-head nav{width:100%} .book-head a{padding:.55rem .15rem; font-size:.82rem} }
-  @media print { .book-head { display:none } }
+  .book-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem 1.25rem;
+    margin-bottom: 1.15rem;
+  }
+  .book-head-title {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-width: 0;
+  }
+  .book-head-icon {
+    width: 2.35rem;
+    height: 2.35rem;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 1.15rem;
+    color: var(--bs-primary, #2563eb);
+    background: rgba(37, 99, 235, 0.12);
+    border: 1px solid rgba(37, 99, 235, 0.2);
+  }
+  .book-head h1 {
+    font-size: clamp(1.25rem, 2.2vw, 1.6rem);
+    font-weight: 750;
+    letter-spacing: -0.025em;
+    margin: 0;
+    line-height: 1.2;
+  }
+  .book-head nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 4px;
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.06));
+    border: 1px solid var(--bs-border-color, rgba(15, 23, 42, 0.12));
+    border-radius: 14px;
+    max-width: 100%;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .book-head a {
+    flex: 1 0 auto;
+    white-space: nowrap;
+    text-decoration: none;
+    text-align: center;
+    font-size: 0.9rem;
+    font-weight: 600;
+    padding: 0.5rem 0.95rem;
+    color: var(--bs-secondary-color);
+    border-radius: 10px;
+    transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .book-head a:hover:not([aria-current]) {
+    color: var(--bs-emphasis-color);
+    background: rgba(128, 128, 128, 0.08);
+  }
+  .book-head a:focus-visible {
+    outline: 2px solid var(--bs-primary, #2563eb);
+    outline-offset: 2px;
+  }
+  .book-head a[aria-current] {
+    color: var(--bs-emphasis-color);
+    background: var(--bs-body-bg);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+  }
+  .book-head i {
+    margin-right: 0.4rem;
+  }
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) .book-head-icon {
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.18);
+    border-color: rgba(96, 165, 250, 0.28);
+  }
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) .book-head nav {
+    background: rgba(15, 23, 42, 0.65);
+    border-color: rgba(148, 163, 184, 0.2);
+  }
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) .book-head a[aria-current] {
+    color: #f8fafc;
+    background: rgba(30, 41, 59, 0.95);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  }
+  @media (max-width: 600px) {
+    .book-head nav { width: 100%; }
+    .book-head a { padding: 0.5rem 0.5rem; font-size: 0.85rem; }
+  }
+  @media print {
+    .book-head { display: none !important; }
+  }
 </style>
 <header class="book-head">
-  <h1>Bons et registres</h1>
+  <div class="book-head-title">
+    <span class="book-head-icon" aria-hidden="true"><i class="bi bi-journal-richtext"></i></span>
+    <h1>Bons et registres</h1>
+  </div>
   <nav aria-label="Bons et registres">
     {% if can_browse or register_tab == 'clients' %}
-    <a href="/bons/registre" {% if register_tab == 'clients' %}aria-current="page"{% endif %}><i class="bi bi-journal-text"></i>Clients</a>
+    <a href="/bons/registre" {% if register_tab == 'clients' %}aria-current="page"{% endif %}><i class="bi bi-journal-text" aria-hidden="true"></i>Clients</a>
     {% endif %}
-    <a href="{{ url_for('bons_space') }}" {% if register_tab == 'documents' %}aria-current="page"{% endif %}><i class="bi bi-files"></i>Bons et PDF</a>
+    <a href="{{ url_for('bons_space') }}" {% if register_tab == 'documents' %}aria-current="page"{% endif %}><i class="bi bi-files" aria-hidden="true"></i>Bons et PDF</a>
   </nav>
 </header>

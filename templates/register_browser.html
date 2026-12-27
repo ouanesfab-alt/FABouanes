@@ -1,66 +1,550 @@
 {% extends "base.html" %}
 {% block content %}
 <style nonce="{{ csp_nonce }}">
-  .register-list { max-height: 65vh; overflow-y: auto; }
-  .register-list a { padding:.85rem 1rem; border-color:var(--bs-border-color); }
-  .register-list a small { opacity:.78; font-size:.8rem; }
-  .register-page #register-list a.active { color:var(--bs-emphasis-color) !important; background:var(--bs-body-bg) !important; border:1px solid var(--bs-primary) !important; box-shadow:inset 4px 0 var(--bs-primary) }
-  .register-page #register-list a.active i { color:var(--bs-success-text-emphasis) }
-  .register-page #operation form.card { background:var(--bs-body-bg) !important; border:1px solid var(--bs-border-color) !important; box-shadow:0 6px 24px #172a450d }
-  .register-page #classeur .btn-outline-secondary { color:var(--bs-emphasis-color) !important; background:var(--bs-body-bg) !important; border-color:var(--bs-border-color) !important }
-  .register-page #classeur .btn-outline-secondary:hover { border-color:var(--bs-primary) !important }
-  .register-page #classeur .order-editor .form-control, .register-page #classeur .order-editor .form-select { border:1px solid var(--bs-border-color) !important; background-color:var(--bs-tertiary-bg) !important }
-  .register-list strong { font-weight:650; }
-  .register-list a:not(.active) .bi { color:var(--bs-success-text-emphasis); }
-  .register-directory .register-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(255px,100%),1fr)); gap:.65rem; max-height:none; }
-  .register-directory .register-list a { border:1px solid var(--bs-border-color); border-radius:12px; }
-  .register-directory .register-list a:hover { border-color:var(--bs-primary); }
-  .register-directory #register-search { max-width:32rem }
-  #classeur { min-width:0; scroll-margin-top:7rem }
-  #operation { scroll-margin-top:9rem }
-  .register-page { max-width:1680px; margin:auto }
-  .register-folders, .register-inline { border:1px solid var(--bs-border-color); background:var(--bs-body-bg); border-radius:16px; padding:clamp(1rem,2vw,1.5rem) }
-  .register-folders { display:flex; flex-wrap:wrap; align-items:center; gap:1rem; margin-bottom:1.5rem }
-  .register-folders form { display:flex; gap:.75rem; flex-wrap:wrap; min-width:0 }
-  .register-folders select { width:auto; max-width:100%; min-width:0 }
-  .register-inline { margin-top:1rem; border-top:4px solid var(--bs-success) }
-  .register-inline .sale-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:1rem; margin:1.25rem 0 }
-  .register-page .register-directory .register-list { gap:1.15rem; grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr)) }
-  .register-page .register-directory .register-list a { padding:1.25rem; background:var(--bs-body-bg); border-radius:16px }
-  .register-page .register-list strong { display:block; margin-bottom:.3rem }
-  .register-page #classeur:not(:empty), .register-page aside:not(.register-directory) { padding:clamp(.85rem,2vw,1.8rem); border:1px solid var(--bs-border-color); background:var(--bs-body-bg); border-radius:18px }
-  .register-page .register-workspace { display:grid; grid-template-columns:minmax(0,1fr); gap:1.5rem }
-  .register-workspace > * { min-width:0 }
-  @media(min-width:1200px) { .register-page .register-workspace { grid-template-columns: minmax(280px,22%) minmax(0,1fr) } }
-  @media(max-width:1199px) {
-    .register-workspace .register-list { max-height:12rem }
-    .register-sidebar:not(:focus-within) #register-list, .register-sidebar:not(:focus-within) #no-results { display:none }
-    .register-sidebar #register-search { margin-bottom:0 !important }
-    .register-sidebar:focus-within #register-list { margin-top:1rem }
+  .register-page {
+    max-width: 1680px;
+    margin: auto;
+    --reg-surface: var(--bs-body-bg, #ffffff);
+    --reg-surface-soft: var(--bs-tertiary-bg, #f8fafc);
+    --reg-border: var(--bs-border-color, #e2e8f0);
+    --reg-accent: var(--bs-primary, #2563eb);
+    --reg-excel: #15803d;
+    --reg-excel-soft: rgba(21, 128, 61, 0.1);
+    --reg-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
   }
-  #classeur:fullscreen { background: var(--bs-body-bg, white); padding: 1rem; overflow: auto; }
-  #classeur:fullscreen .register-grid { max-height: 77vh; }
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) .register-page {
+    --reg-surface: rgba(15, 23, 42, 0.76);
+    --reg-surface-soft: rgba(30, 41, 59, 0.72);
+    --reg-border: rgba(148, 163, 184, 0.22);
+    --reg-excel: #4ade80;
+    --reg-excel-soft: rgba(74, 222, 128, 0.14);
+    --reg-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  }
+
+  /* Folder bar */
+  .register-folders {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.85rem 1.1rem;
+    margin-bottom: 1.25rem;
+    padding: clamp(0.9rem, 1.8vw, 1.2rem) clamp(1rem, 2vw, 1.35rem);
+    border: 1px solid var(--reg-border);
+    background: var(--reg-surface);
+    border-radius: 16px;
+    box-shadow: var(--reg-shadow);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .register-folders-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .register-folder-badge {
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: rgba(37, 99, 235, 0.12);
+    color: var(--reg-accent);
+    font-size: 1.05rem;
+  }
+  .register-folders form {
+    display: flex;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    align-items: center;
+    min-width: 0;
+  }
+  .register-folders select {
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* Directory & Sidebar surface */
+  .register-directory-card,
+  .register-page #classeur:not(:empty),
+  .register-page aside.register-sidebar {
+    border: 1px solid var(--reg-border);
+    background: var(--reg-surface);
+    border-radius: 18px;
+    box-shadow: var(--reg-shadow);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .register-directory-card {
+    padding: clamp(0.95rem, 2vw, 1.35rem);
+  }
+  .register-page aside.register-sidebar {
+    padding: clamp(0.85rem, 1.4vw, 1.1rem);
+  }
+  .register-page #classeur:not(:empty) {
+    padding: clamp(0.9rem, 2vw, 1.5rem);
+  }
+
+  /* Search toolbar */
+  .register-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+    margin-bottom: 0.9rem;
+  }
+  .register-toolbar-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .register-search-wrap {
+    position: relative;
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+  .register-directory .register-search-wrap {
+    max-width: 30rem;
+  }
+  .register-search-icon {
+    position: absolute;
+    left: 0.85rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--bs-secondary-color);
+    pointer-events: none;
+    font-size: 0.9rem;
+  }
+  #register-search {
+    padding-left: 2.5rem !important;
+    padding-right: 2.45rem !important;
+    min-height: 40px;
+    border-radius: 11px;
+    border-color: var(--reg-border);
+    background-color: var(--reg-surface-soft);
+  }
+  #register-search:focus {
+    border-color: var(--reg-accent);
+    box-shadow: 0 0 0 0.2rem rgba(37, 99, 235, 0.16);
+  }
+  /* !important overrides global `button { position: relative; }` in app.css */
+  .register-search-clear {
+    position: absolute !important;
+    right: 0.4rem;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1.85rem;
+    height: 1.85rem;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--bs-secondary-color);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .register-search-clear[hidden] {
+    display: none !important;
+  }
+  .register-search-clear:hover {
+    color: var(--bs-emphasis-color);
+    background: rgba(128, 128, 128, 0.16);
+  }
+  .register-sort-select {
+    width: auto;
+    min-height: 40px;
+    border-radius: 11px;
+    border-color: var(--reg-border);
+    background-color: var(--reg-surface-soft);
+    font-size: 0.86rem;
+    font-weight: 500;
+  }
+  .register-refresh-btn {
+    min-height: 40px;
+    min-width: 40px;
+    border-radius: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .register-toggle-list {
+    display: none !important;
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    border-radius: 11px;
+    font-weight: 600;
+  }
+
+  /* Vertical list for both directory and workspace sidebar (fixes FE-REG-15-A & FE-REG-15-B) */
+  #register-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    overscroll-behavior-y: auto !important;
+  }
+  #register-list a {
+    flex: 0 0 auto;
+    flex-shrink: 0 !important;
+    min-height: max-content;
+    padding: 0.72rem 0.9rem;
+    border: 1px solid var(--reg-border);
+    border-radius: 12px;
+    background: var(--reg-surface-soft);
+    color: var(--bs-emphasis-color);
+    text-decoration: none;
+    overflow: visible;
+    transition: border-color 0.15s ease;
+  }
+  #register-list a:hover {
+    border-color: var(--reg-accent);
+    background: var(--reg-surface);
+  }
+  #register-list a:focus-visible {
+    outline: 2px solid var(--reg-accent);
+    outline-offset: 1px;
+  }
+  body:not(.print-route) .register-page #register-list a.active {
+    color: #0f172a !important;
+    background: #eff6ff !important;
+    border-color: var(--reg-accent) !important;
+    box-shadow: inset 4px 0 0 var(--reg-accent), 0 4px 12px rgba(37, 99, 235, 0.14);
+  }
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) body:not(.print-route) .register-page #register-list a.active {
+    color: #f8fafc !important;
+    background: #1e3a5f !important;
+    border-color: #60a5fa !important;
+    box-shadow: inset 4px 0 0 #60a5fa, 0 4px 14px rgba(0, 0, 0, 0.35);
+  }
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) body:not(.print-route) .register-page #register-list a.active .register-row-meta {
+    color: #cbd5e1 !important;
+  }
+  :is([data-theme="dark"], [data-theme="windows-dark"], [data-bs-theme="dark"]) body:not(.print-route) .register-page #register-list a.active .register-row-chevron {
+    color: #93c5fd !important;
+  }
+  .register-row-inner {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .register-file-icon {
+    width: 2.15rem;
+    height: 2.15rem;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: var(--reg-excel-soft);
+    color: var(--reg-excel);
+    font-size: 1.05rem;
+  }
+  .register-row-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+  .register-row-body strong {
+    display: block;
+    font-weight: 650;
+    font-size: 0.94rem;
+    line-height: 1.32;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .register-row-meta {
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color);
+    line-height: 1.25;
+  }
+  .register-row-chevron {
+    color: var(--bs-secondary-color);
+    opacity: 0.55;
+    flex-shrink: 0;
+    font-size: 0.85rem;
+  }
+  #register-list a:hover .register-row-chevron,
+  #register-list a.active .register-row-chevron {
+    color: var(--reg-accent);
+    opacity: 1;
+  }
+
+  /* Put search input cleanly inline and avoid awkward wrapping of clear icon */
+  .register-search-wrap .register-search-icon {
+    z-index: 2;
+  }
+  .register-directory #register-list {
+    gap: 0.5rem;
+    max-height: none;
+    overflow-y: visible;
+  }
+  @media (min-width: 768px) {
+    .register-directory .register-row-body {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .register-directory .register-row-meta {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+  }
+
+  /* Workspace layout */
+  .register-page .register-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.15rem;
+    align-items: start;
+  }
+  .register-workspace > * {
+    min-width: 0;
+  }
+  .register-workspace #register-list {
+    max-height: 66vh;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+    scrollbar-width: thin;
+  }
+  @media (min-width: 1200px) {
+    .register-page .register-workspace {
+      grid-template-columns: minmax(290px, 24%) minmax(0, 1fr);
+    }
+    .register-page aside.register-sidebar {
+      position: sticky;
+      top: 5.2rem;
+    }
+  }
+  @media (max-width: 1199px) {
+    .register-workspace .register-toggle-list {
+      display: inline-flex !important;
+      margin-top: 0.65rem;
+    }
+    .register-workspace #register-list {
+      max-height: 15rem;
+      margin-top: 0.75rem;
+    }
+    .register-sidebar:not(:focus-within):not(.is-expanded) #register-list,
+    .register-sidebar:not(:focus-within):not(.is-expanded) #no-results {
+      display: none;
+    }
+  }
+
+  /* Empty state */
+  #no-results {
+    margin: 0.75rem 0 0;
+    padding: 1.25rem;
+    text-align: center;
+    border: 1px dashed var(--reg-border);
+    border-radius: 12px;
+    color: var(--bs-secondary-color);
+    background: var(--reg-surface-soft);
+  }
+
+  /* Workbook viewer header & tabs */
+  #classeur {
+    min-width: 0;
+    scroll-margin-top: 6.5rem;
+  }
+  #operation {
+    scroll-margin-top: 8.5rem;
+  }
+  .register-sheet-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    margin-bottom: 0.85rem;
+    padding-bottom: 0.85rem;
+    border-bottom: 1px solid var(--reg-border);
+  }
+  .register-sheet-title {
+    min-width: 0;
+    flex: 1 1 240px;
+  }
+  .register-sheet-title h2 {
+    font-size: clamp(1.05rem, 1.8vw, 1.3rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .register-sheet-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: center;
+  }
+  .register-mode-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.35rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--bs-secondary-color);
+    background: var(--reg-surface-soft);
+    border: 1px solid var(--reg-border);
+  }
+  .register-sheet-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    margin-bottom: 0.9rem;
+    border-radius: 12px;
+    background: var(--reg-surface-soft);
+    border: 1px solid var(--reg-border);
+    max-width: 100%;
+  }
+  .register-sheet-tabs .nav-link {
+    padding: 0.38rem 0.85rem;
+    border-radius: 9px;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--bs-secondary-color);
+  }
+  .register-sheet-tabs .nav-link.active {
+    background: var(--reg-accent);
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+  }
+  .register-page #classeur .btn-outline-secondary {
+    color: var(--bs-emphasis-color) !important;
+    background: var(--reg-surface-soft) !important;
+    border-color: var(--reg-border) !important;
+  }
+  .register-page #classeur .btn-outline-secondary:hover {
+    border-color: var(--reg-accent) !important;
+  }
+  .register-page #classeur .order-editor .form-control,
+  .register-page #classeur .order-editor .form-select {
+    border: 1px solid var(--reg-border) !important;
+    background-color: var(--reg-surface-soft) !important;
+  }
+  .register-page #operation form.card {
+    background: var(--reg-surface) !important;
+    border: 1px solid var(--reg-border) !important;
+    box-shadow: var(--reg-shadow);
+    border-radius: 14px;
+  }
+  .register-inline {
+    margin-top: 1rem;
+    padding: clamp(1rem, 2vw, 1.4rem);
+    border: 1px solid var(--reg-border);
+    border-top: 4px solid var(--bs-success);
+    background: var(--reg-surface);
+    border-radius: 16px;
+  }
+  .register-inline .sale-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 1rem;
+    margin: 1rem 0;
+  }
+  .register-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-top: 0.9rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--reg-border);
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  #classeur:fullscreen {
+    background: var(--bs-body-bg, #fff);
+    padding: 1rem;
+    overflow: auto;
+  }
+  #classeur:fullscreen .register-grid {
+    max-height: 78vh;
+  }
+
+  /* Responsive polish on narrow phones */
+  @media (max-width: 576px) {
+    .register-folders form {
+      width: 100%;
+    }
+    .register-folders #register-choose {
+      flex: 1 1 auto;
+      justify-content: center;
+    }
+    .register-sheet-actions {
+      width: 100%;
+    }
+    .register-sheet-actions .btn {
+      flex: 1 1 auto;
+    }
+    .register-directory .register-sort-select {
+      flex: 1 1 130px;
+    }
+    .register-row-body strong {
+      font-size: 0.87rem;
+    }
+  }
+
+  /* Print layout preserved for clean landscape PDF export */
   @media print {
     @page { size: landscape; margin: 10mm; }
-    body > :not(main), main > :not(.register-page), .register-page > :not(.register-workspace), .register-page aside,
-    #classeur > :not(.register-grid):not(h2):not(.print-sheet) { display: none !important; }
-    .register-page .register-workspace { display:block }
-    #classeur, .register-page, .register-page .row { width: 100% !important; padding: 0 !important; margin: 0 !important; }
-    #classeur .register-grid { max-height: none; overflow: visible; }
+    body > :not(main),
+    main > :not(.register-page),
+    .register-page > :not(.register-workspace),
+    .register-page aside,
+    #classeur > :not(.register-grid):not(.register-sheet-head):not(.print-sheet),
+    .register-sheet-head > :not(.register-sheet-title),
+    .register-mode-badge {
+      display: none !important;
+    }
+    .register-page .register-workspace { display: block !important; }
+    .register-sheet-head { border: 0; padding: 0; margin-bottom: 0.4rem; }
+    #classeur, .register-page, .register-page .row {
+      width: 100% !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      border: 0 !important;
+      box-shadow: none !important;
+      background: transparent !important;
+    }
+    #classeur .register-grid {
+      max-height: none !important;
+      overflow: visible !important;
+      border-radius: 0;
+    }
     #classeur .register-grid table { width: 100%; print-color-adjust: exact; }
     #classeur .register-grid col { width: auto !important; }
     #classeur .register-grid thead { position: static; }
     #classeur .register-grid tr { break-inside: avoid; }
   }
-  @media (max-width: 991px) { .register-list { max-height: 24vh; } }
 </style>
+
 <div class="container-fluid py-3 register-page">
   {% set register_tab = 'clients' %}
   {% include 'partials/_register_header.html' %}
+
   <section class="register-folders" aria-label="Dossier des registres">
-    <div class="me-auto text-break">
-      <small class="d-block text-body-secondary">Dossier des registres</small>
-      <strong><i class="bi bi-folder2-open me-2"></i>{{ active_folder.name if active_folder else 'Aucun dossier sélectionné' }}</strong>
+    <div class="register-folders-meta me-auto">
+      <span class="register-folder-badge" aria-hidden="true"><i class="bi bi-folder2-open"></i></span>
+      <div class="text-break">
+        <small class="d-block text-body-secondary">Dossier des registres</small>
+        <strong>{{ active_folder.name if active_folder else 'Aucun dossier sélectionné' }}</strong>
+      </div>
     </div>
     <form method="post" action="/bons/registre/dossier" id="register-folder-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -72,59 +556,109 @@
       </select>
       <button class="btn btn-outline-primary">Ouvrir</button>
       {% endif %}
-      <button type="button" class="btn btn-primary" id="register-choose"><i class="bi bi-folder-plus me-2"></i>Choisir un dossier</button>
+      <button type="button" class="btn btn-primary" id="register-choose"><i class="bi bi-folder-plus me-2" aria-hidden="true"></i>Choisir un dossier</button>
     </form>
-    <span id="folder-status" class="small" role="status"></span>
+    <span id="folder-status" class="small text-body-secondary" role="status"></span>
   </section>
+
   {% if message %}<p role="alert" class="alert alert-warning">{{ message }}</p>{% endif %}
+
   <div class="{{ 'register-workspace' if content else 'row g-3' }}">
     <aside class="{{ 'register-sidebar' if content else 'col-12 register-directory' }}">
-      <div class="d-flex align-items-center gap-2 mb-2">
-        <label for="register-search" class="fw-semibold">Dossiers clients</label>
-        <span class="badge rounded-pill text-bg-secondary" id="register-count" role="status">{{ files|length }}</span>
-        <a class="btn btn-sm btn-outline-secondary ms-auto" href="/bons/registre" aria-label="Actualiser les dossiers"><i class="bi bi-arrow-clockwise"></i></a>
-      </div>
-      <input type="search" class="form-control mb-3" id="register-search" placeholder="Rechercher un client…" autocomplete="off">
-      <p hidden id="no-results">Aucun client trouvé. Essayez une autre orthographe.</p>
-      <nav class="list-group register-list" aria-label="Classeurs clients" id="register-list">
-        {% for file in files %}
-        <a href="?book={{ file.key }}#classeur"
-           class="list-group-item list-group-item-action text-break{% if file == selected %} active{% endif %}"
-           {% if file == selected %}aria-current="page"{% endif %}>
-          <div class="d-flex gap-2 align-items-center" title="{{ file.name }}">
-            <i class="bi bi-file-earmark-spreadsheet fs-4"></i>
-            <div><strong>{{ file.name[:-5] }}</strong>
-            <small class="d-block">Modifié le {{ file.modified.strftime('%d/%m/%Y à %H:%M') }}</small></div>
+      <div class="{{ '' if content else 'register-directory-card' }}">
+        <div class="register-toolbar">
+          <div class="register-toolbar-head me-auto">
+            <label for="register-search" class="fw-semibold mb-0">Dossiers clients</label>
+            <span class="badge rounded-pill text-bg-secondary" id="register-count" role="status">{{ files|length }}</span>
           </div>
-        </a>
-        {% endfor %}
-      </nav>
+          {% if not content and files %}
+          <select class="form-select form-select-sm register-sort-select" id="register-sort" aria-label="Trier les classeurs">
+            <option value="name_asc">Nom (A → Z)</option>
+            <option value="name_desc">Nom (Z → A)</option>
+            <option value="recent">Plus récents</option>
+          </select>
+          {% endif %}
+          <a class="btn btn-sm btn-outline-secondary register-refresh-btn" href="/bons/registre" aria-label="Actualiser les dossiers" title="Actualiser">
+            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+          </a>
+        </div>
+
+        <div class="register-search-wrap">
+          <i class="bi bi-search register-search-icon" aria-hidden="true"></i>
+          <input type="search" class="form-control" id="register-search" placeholder="Rechercher un client…" autocomplete="off">
+          <button type="button" class="register-search-clear" id="register-search-clear" aria-label="Effacer la recherche" hidden>
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+          </button>
+        </div>
+
+        {% if content and files %}
+        <button type="button" class="btn btn-outline-secondary btn-sm register-toggle-list" id="register-toggle-list" aria-expanded="false" aria-controls="register-list">
+          <span><i class="bi bi-people me-2" aria-hidden="true"></i>Changer de client</span>
+          <i class="bi bi-chevron-down" aria-hidden="true"></i>
+        </button>
+        {% endif %}
+
+        <p hidden id="no-results">
+          <i class="bi bi-search me-1" aria-hidden="true"></i>Aucun client trouvé. Essayez une autre orthographe.
+        </p>
+
+        <nav class="list-group register-list mt-2" aria-label="Classeurs clients" id="register-list">
+          {% for file in files %}
+          <a href="?book={{ file.key }}#classeur"
+             data-modified="{{ file.modified.isoformat() }}"
+             class="list-group-item list-group-item-action text-break{% if file == selected %} active{% endif %}"
+             {% if file == selected %}aria-current="page"{% endif %}>
+            <div class="register-row-inner" title="{{ file.name }}">
+              <span class="register-file-icon" aria-hidden="true"><i class="bi bi-file-earmark-spreadsheet"></i></span>
+              <div class="register-row-body">
+                <strong>{{ file.name[:-5] }}</strong>
+                <small class="register-row-meta">Modifié le {{ file.modified.strftime('%d/%m/%Y à %H:%M') }}</small>
+              </div>
+              <i class="bi bi-chevron-right register-row-chevron" aria-hidden="true"></i>
+            </div>
+          </a>
+          {% endfor %}
+        </nav>
+      </div>
     </aside>
+
     <section id="classeur">
       {% if content %}
       {% set position = '?book=' ~ selected.key ~ '&sheet=' ~ sheet ~ '&page=' ~ page %}
-      <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-        <h2 class="h5 text-break me-auto mb-0">{{ selected.name[:-5] }}</h2>
-        <a class="btn btn-sm btn-outline-secondary" href="/bons?q={{ selected.name[:-5]|urlencode }}">Bons du client</a>
-        <button class="btn btn-outline-secondary btn-sm" type="button" id="register-print">Imprimer / PDF</button>
-        <button class="btn btn-outline-secondary btn-sm" type="button" hidden id="register-fullscreen">Plein écran</button>
-        {% if write_enabled %}
-        <a class="btn btn-primary" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}">Nouvelle opération</a>
-        {% elif not compose %}
-        <a class="btn btn-primary" href="{{ position }}&amp;compose=1#operation">Nouvelle opération · aperçu</a>
-        {% endif %}
+      <div class="register-sheet-head">
+        <div class="register-sheet-title">
+          <h2>{{ selected.name[:-5] }}</h2>
+          {% if not write_enabled %}
+          <span class="register-mode-badge"><i class="bi bi-eye" aria-hidden="true"></i>Lecture seule · Simulation sans modifier le fichier</span>
+          {% else %}
+          <span class="register-mode-badge"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Synchronisation ERP active</span>
+          {% endif %}
+        </div>
+        <div class="register-sheet-actions">
+          <a class="btn btn-sm btn-outline-secondary" href="/bons?q={{ selected.name[:-5]|urlencode }}"><i class="bi bi-receipt me-1" aria-hidden="true"></i>Bons du client</a>
+          <button class="btn btn-outline-secondary btn-sm" type="button" id="register-print"><i class="bi bi-printer me-1" aria-hidden="true"></i>Imprimer / PDF</button>
+          <button class="btn btn-outline-secondary btn-sm" type="button" hidden id="register-fullscreen"><i class="bi bi-arrows-fullscreen me-1" aria-hidden="true"></i>Plein écran</button>
+          {% if write_enabled %}
+          <a class="btn btn-primary btn-sm" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nouvelle opération</a>
+          {% elif not compose %}
+          <a class="btn btn-primary btn-sm" href="{{ position }}&amp;compose=1#operation"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nouvelle opération · aperçu</a>
+          {% endif %}
+        </div>
       </div>
-      {% if not write_enabled %}<p class="text-body-secondary small">Lecture seule · Vous pouvez simuler une vente sans modifier ce fichier.</p>{% endif %}
+
       <p class="d-none d-print-block print-sheet">{{ content.sheets[sheet] }} · Page {{ page }}</p>
-      {% if content.clipped %}<p>Aperçu limité aux colonnes A à Z.</p>{% endif %}
-      <nav class="nav nav-pills mb-3" aria-label="Feuilles visibles">
+      {% if content.clipped %}<p class="small text-body-secondary">Aperçu limité aux colonnes A à Z.</p>{% endif %}
+
+      <nav class="nav nav-pills register-sheet-tabs" aria-label="Feuilles visibles">
         {% for title in content.sheets %}
         <a class="nav-link{% if loop.index0 == sheet %} active{% endif %}"
            {% if loop.index0 == sheet %}aria-current="page"{% endif %}
            href="?book={{ selected.key }}&amp;sheet={{ loop.index0 }}#classeur">{{ title }}</a>
         {% endfor %}
       </nav>
+
       {% include "partials/_register_grid.html" %}
+
       {% if inline_sale %}
       <form class="register-inline" id="operation" method="post" action="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -141,31 +675,40 @@
         <p class="small text-body-secondary mt-2 mb-0">Après confirmation, la vente met à jour le stock, le compte client et ce classeur.</p>
       </form>
       {% elif write_enabled %}
-      <a class="btn btn-outline-success w-100 py-3 mt-2" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}">
-        <i class="bi bi-plus-lg"></i> Ajouter à la fin de cette feuille
+      <a class="btn btn-outline-success w-100 py-3 mt-3" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}">
+        <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Ajouter à la fin de cette feuille
       </a>
       {% endif %}
+
       {% if compose %}
       <div id="operation" class="my-4">
         <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
           <h3 class="h6 mb-0">Nouvelle opération · {{ content.sheets[sheet] }}</h3>
-          <a href="{{ position }}#classeur">Fermer</a>
+          <a href="{{ position }}#classeur" class="btn btn-sm btn-outline-secondary">Fermer</a>
         </div>
         {% set form_action = position ~ '&compose=1' %}
         {% include "partials/_register_form.html" %}
       </div>
       {% endif %}
-      <nav class="d-flex align-items-center gap-3 flex-wrap mt-3" aria-label="Pages de la feuille">
-        {% if page > 1 %}
-        <a href="?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;page={{ page - 1 }}#classeur">← Précédente</a>
-        {% endif %}
-        Page {{ page }}
-        {% if content.has_next and page < 1000 %}
-        <a href="?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;page={{ page + 1 }}#classeur">Suivante →</a>
-        {% elif content.has_next %}Limite de l’aperçu atteinte.{% endif %}
+
+      <nav class="register-pager" aria-label="Pages de la feuille">
+        <div>
+          {% if page > 1 %}
+          <a class="btn btn-sm btn-outline-secondary" href="?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;page={{ page - 1 }}#classeur">← Précédente</a>
+          {% endif %}
+        </div>
+        <span>Page {{ page }}</span>
+        <div>
+          {% if content.has_next and page < 1000 %}
+          <a class="btn btn-sm btn-outline-secondary" href="?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;page={{ page + 1 }}#classeur">Suivante →</a>
+          {% elif content.has_next %}<span class="small text-body-secondary">Limite de l’aperçu atteinte.</span>{% endif %}
+        </div>
       </nav>
       {% elif not message and not files %}
-      <p class="card p-4">Aucun fichier .xlsx trouvé dans ce dossier.</p>
+      <div class="register-directory-card text-center py-5">
+        <i class="bi bi-folder-x fs-1 text-body-secondary d-block mb-2" aria-hidden="true"></i>
+        <p class="mb-0 fw-medium">Aucun fichier .xlsx trouvé dans ce dossier.</p>
+      </div>
       {% endif %}
     </section>
   </div>
@@ -174,8 +717,16 @@
 {% block scripts %}
 <script nonce="{{ csp_nonce }}">
   const registerSearch = document.getElementById('register-search');
+  const clearSearchBtn = document.getElementById('register-search-clear');
   const chooseRegister = document.getElementById('register-choose');
-  chooseRegister.addEventListener('click', async () => {
+  const registerListEl = document.getElementById('register-list');
+  const registerCountEl = document.getElementById('register-count');
+  const noResultsEl = document.getElementById('no-results');
+  const registerSort = document.getElementById('register-sort');
+  const toggleListBtn = document.getElementById('register-toggle-list');
+  const sidebarEl = document.querySelector('aside.register-sidebar');
+
+  chooseRegister?.addEventListener('click', async () => {
     const status = document.getElementById('folder-status');
     const api = window.pywebview?.api;
     if (!api?.choose_register_folder) {
@@ -205,7 +756,9 @@
       chooseRegister.disabled = false;
     }
   });
+
   document.getElementById('register-print')?.addEventListener('click', () => window.print());
+
   const fullscreen = document.getElementById('register-fullscreen');
   if (fullscreen && document.fullscreenEnabled) {
     fullscreen.hidden = false;
@@ -221,23 +774,61 @@
       fullscreen.textContent = document.fullscreenElement ? 'Quitter le plein écran' : 'Plein écran';
     });
   }
-  const registerLinks = document.querySelectorAll('#register-list a');
+
+  toggleListBtn?.addEventListener('click', () => {
+    const expanded = sidebarEl.classList.toggle('is-expanded');
+    toggleListBtn.setAttribute('aria-expanded', String(expanded));
+  });
+
   const activeBook = document.querySelector('#register-list a.active');
-  if (activeBook) {
-    const list = activeBook.parentElement;
-    list.scrollTop = activeBook.offsetTop - list.offsetTop - list.clientHeight / 2;
+  if (activeBook && registerListEl) {
+    registerListEl.scrollTop = activeBook.offsetTop - registerListEl.offsetTop - registerListEl.clientHeight / 2;
   }
+
   const foldName = name => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  registerSearch.addEventListener('input', () => {
-    const query = foldName(registerSearch.value.trim());
+  const applyFilter = () => {
+    const raw = registerSearch?.value || '';
+    const query = foldName(raw.trim());
+    if (clearSearchBtn) clearSearchBtn.hidden = raw.length === 0;
     let count = 0;
-    for (const link of registerLinks) {
+    for (const link of registerListEl ? registerListEl.querySelectorAll('a') : []) {
       const match = foldName(link.querySelector('strong').textContent).includes(query);
       link.classList.toggle('d-none', !match);
       if (match) count++;
     }
-    document.getElementById('register-count').textContent = count;
-    document.getElementById('no-results').hidden = count !== 0;
+    if (registerCountEl) registerCountEl.textContent = count;
+    if (noResultsEl) noResultsEl.hidden = count !== 0;
+  };
+
+  registerSearch?.addEventListener('input', applyFilter);
+  registerSearch?.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && registerSearch.value) {
+      event.preventDefault();
+      registerSearch.value = '';
+      applyFilter();
+    }
+  });
+  clearSearchBtn?.addEventListener('click', () => {
+    registerSearch.value = '';
+    applyFilter();
+    registerSearch.focus();
+  });
+
+  registerSort?.addEventListener('change', () => {
+    if (!registerListEl) return;
+    const items = [...registerListEl.querySelectorAll('a')];
+    const mode = registerSort.value;
+    items.sort((a, b) => {
+      if (mode === 'recent') {
+        return (b.dataset.modified || '').localeCompare(a.dataset.modified || '');
+      }
+      const na = foldName(a.querySelector('strong').textContent);
+      const nb = foldName(b.querySelector('strong').textContent);
+      return mode === 'name_desc' ? nb.localeCompare(na) : na.localeCompare(nb);
+    });
+    const frag = document.createDocumentFragment();
+    for (const item of items) frag.appendChild(item);
+    registerListEl.appendChild(frag);
   });
 </script>
 {% endblock %}
