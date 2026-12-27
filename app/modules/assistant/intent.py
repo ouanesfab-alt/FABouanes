@@ -277,8 +277,10 @@ DOMAIN_KEYWORD_MAPPING: dict[str, list[str]] = {
         "maintenance", "fichier", "fichiers", "code",
     ],
     "notes": [
-        "note", "notes", "bloc-note", "bloc note", "memo", "mémo", "ecris", "écris",
-        "noter", "epingle", "épingle", "rappel",
+        "agenda", "calendrier", "planning", "rdv", "rendez-vous",
+        "événement", "evenement", "rappel", "tache", "tâche", "taches", "tâches",
+        "todo", "tasks", "à faire", "sous-tâche", "sous-tache",
+        "note", "notes", "memo", "mémo", "noter", "epingle", "épingle",
     ],
     "insights": [
         "rapport", "rapports", "bilan", "analyse", "analyser", "tendance", "tendances",

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fabouanes-v2.53';
+const CACHE_NAME = 'fabouanes-v2.61';
 
 const STATIC_ASSETS = [
   '/static/offline.html',
@@ -24,6 +24,7 @@ const STATIC_ASSETS = [
   '/static/js/modules/ripple.js',
   '/static/js/modules/audio.js',
   '/static/js/modules/shortcuts.js',
+  '/static/js/modules/agenda.js',
   '/static/js/modules/instantNav.js',
   '/static/js/modules/dashboard-fonts.js',
   '/static/js/modules/dashboard.js',

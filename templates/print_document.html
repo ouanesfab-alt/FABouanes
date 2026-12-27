@@ -102,6 +102,19 @@
   @media screen and (min-width:768px){
     .print-doc-shell{zoom:var(--print-screen-scale);}
   }
+  @media screen and (max-width:767px){
+    body.print-route .app-content{min-width:0 !important;width:100%;padding:12px !important;}
+    .print-doc-shell{width:100%;min-width:0;max-width:100%;}
+    .print-doc-paper{min-height:0;}
+    .print-doc-header{padding:14px !important;}
+    .print-doc-top-grid,.print-doc-client-meta-row,.print-doc-bottom-grid,.print-doc-signatures{grid-template-columns:minmax(0,1fr);gap:12px;}
+    .print-doc-client-meta-cell.is-prepared{justify-self:start;}
+    .print-doc-table-wrap{padding:14px 12px 0;overflow-x:auto;-webkit-overflow-scrolling:touch;}
+    .print-doc-table{min-width:480px;}
+    .print-doc-bottom-grid,.print-doc-signatures,.print-doc-footer{padding-left:12px !important;padding-right:12px !important;}
+    .print-doc-signature-line{width:100%;max-width:180px;}
+    .print-doc-actions > *{flex:1 1 100%;justify-content:center;}
+  }
   @media print{
     *, *::before, *::after {
       animation: none !important;

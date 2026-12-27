@@ -54,7 +54,21 @@ def _get_tailscale_ips() -> list[str]:
         try:
             import subprocess
 
-            proc = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=0.5)
+            sub_kwargs: dict = {
+                "capture_output": True,
+                "text": True,
+                "timeout": 0.5,
+                "stdin": subprocess.DEVNULL,
+            }
+            if os.name == "nt":
+                sub_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+                startupinfo_cls = getattr(subprocess, "STARTUPINFO", None)
+                if startupinfo_cls is not None:
+                    si = startupinfo_cls()
+                    si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0)
+                    si.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
+                    sub_kwargs["startupinfo"] = si
+            proc = subprocess.run(["tailscale", "ip", "-4"], **sub_kwargs)
             if proc.returncode == 0:
                 for line in proc.stdout.splitlines():
                     ip = line.strip()

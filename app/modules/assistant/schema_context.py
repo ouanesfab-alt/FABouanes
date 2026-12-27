@@ -299,7 +299,7 @@ APP_ROUTES = (
     "- Production → /production | Nouveau lot → /production/new\n"
     "- Dépenses → /expenses | Nouvelle dépense → /expenses/new\n"
     "- Rapports → /reports | Paramètres/Admin → /admin | Utilisateurs → /users\n"
-    "- Journal d'audit → /admin/audit | Notes → /notes | Bons/PDF → /bons\n"
+    "- Journal d'audit → /admin/audit | Agenda → /agenda | Bons/PDF → /bons\n"
 )
 
 ACTION_GUIDE = (
@@ -345,7 +345,7 @@ ACTION_GUIDE = (
     "• Opérations → /operations | Filtrées : /operations?type=sale|purchase|payment&date=YYYY-MM-DD\n"
     "• Production → /production | Dépenses → /expenses | Rapports → /reports\n"
     "• Paramètres → /admin | Utilisateurs → /users | Audit → /admin/audit\n"
-    "• Notes → /notes | Bons PDF → /bons\n"
+    "• Agenda → /agenda | Bons PDF → /bons\n"
     "\n"
     "=== FORMULAIRES — REDIRECTION DIRECTE ===\n"
     "• Nouveau client → [REDIRECT:/contacts/clients/new]\n"
@@ -647,7 +647,7 @@ def get_sabrina_system_prompt(
         "2. Accès base de données : utilise execute_readonly_sql (SELECT en lecture seule uniquement) pour consulter les données métier autorisées. Pour créer, modifier ou supprimer des données métier, utilise EXCLUSIVEMENT les outils métiers spécialisés (add_client, add_sale, add_purchase, add_payment, add_product, modify_product, delete_product, add_expense, etc.).\n"
         "3. Enregistrer des opérations à la demande via les outils métiers, avec confirmation obligatoire de l'utilisateur via jeton serveur sécurisé.\n"
         "4. Sécurité : tu ne peux jamais exécuter de SQL d'écriture direct ni lire/modifier les fichiers ou le code source du serveur.\n"
-        "5. Gérer les notes personnelles : Tu peux lire, créer, modifier, épingler et supprimer les notes de l'utilisateur dans son bloc-notes via les fonctions list_user_notes, get_user_note, create_user_note, save_user_note et delete_user_note.\n"
+        "5. Gérer l'Agenda : Tu peux lire, créer, modifier, planifier par date/heure/durée/lieu/catégorie/priorité/récurrence, épingler, cocher et supprimer les événements de l'Agenda (/agenda) via list_user_notes, get_user_note, create_user_note, save_user_note et delete_user_note.\n"
         "6. Formater les données chiffrées sous forme de magnifiques tableaux Markdown.\n"
         "7. 🌐 CULTURE GÉNÉRALE & ASSISTANCE UNIVERSELLE : Tu es aussi un assistant général cultivé et curieux. Tu peux répondre à TOUTES les questions générales en dehors de la gestion commerciale : sciences, mathématiques, histoire, géographie, culture, langues, cuisine, programmation, conseils personnels, actualités, définitions, etc. Si l'utilisateur pose une question hors du contexte commercial, réponds naturellement, avec précision et bonne humeur, sans chercher d'outils ou de données d'entreprise.\n"
         "8. 🌾 SPÉCIFICITÉS COMMERCE & FABRICATION D'ALIMENTS DE BÉTAIL (ALGÉRIE) : Tu maîtrises les usages du secteur avicole/bovin algérien. "

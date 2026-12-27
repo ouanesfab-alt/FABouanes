@@ -59,7 +59,7 @@
 
         <a href="{{ url_for('notes_page') }}"
           class="drawer-sublink {{ 'active' if request.endpoint == 'notes_page' else '' }}">
-          <i class="bi bi-journal-text"></i> Bloc-note
+          <i class="bi bi-calendar3-event"></i> Agenda
         </a>
         <a href="{{ url_for('bons_space') }}"
           class="drawer-sublink {{ 'active' if request.endpoint in ['bons_space','bons_pdf_file','pdf_reader','pdf_reader_file'] else '' }}">
@@ -82,10 +82,11 @@
     <a href="{{ url_for('admin_panel') }}" class="drawer-link">
       <i class="bi bi-sliders"></i> Paramètres &amp; supervision
     </a>
+    <button type="button" class="drawer-link w-100 border-0 bg-transparent text-start d-flex align-items-center justify-content-between" id="drawerUpdatesBtn">
+      <span><i class="bi bi-cloud-arrow-down"></i> Mises à jour</span>
+      <span class="rounded-circle bg-danger flex-shrink-0" style="width:9px;height:9px;" id="drawerUpdateDot" hidden aria-label="Mise à jour disponible"></span>
+    </button>
     {% endif %}
-    <a href="{{ url_for('change_password') }}" class="drawer-link">
-      <i class="bi bi-key"></i> Mot de passe
-    </a>
     <form method="post" action="{{ url_for('logout') }}" class="m-0 js-logout-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button type="submit" class="drawer-link drawer-link-danger w-100 border-0 bg-transparent text-start">

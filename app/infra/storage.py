@@ -253,12 +253,19 @@ def capture_local_backup_snapshot(reason: str = "manual") -> Path:
         sub_kwargs = {
             "env": env,
             "check": True,
+            "stdin": subprocess.DEVNULL,
             "stdout": subprocess.PIPE,
             "stderr": subprocess.PIPE,
             "timeout": 180,
         }
         if os.name == "nt":
             sub_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            startupinfo_cls = getattr(subprocess, "STARTUPINFO", None)
+            if startupinfo_cls is not None:
+                si = startupinfo_cls()
+                si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0)
+                si.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
+                sub_kwargs["startupinfo"] = si
         subprocess.run(cmd, **sub_kwargs)
         # Compression
         gz_tmp = tmp_sql.with_name(tmp_sql.stem + ".sql.gz")

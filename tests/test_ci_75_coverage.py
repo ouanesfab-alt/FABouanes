@@ -347,7 +347,7 @@ def test_assistant_ollama_agent_and_429_retry():
         "/accounting/balance/export",
         "/accounting/scf/export-excel",
         "/admin",
-        "/notes",
+        "/agenda",
         "/bons",
         "/mobile-connect",
         "/manual/chapter/1-1",

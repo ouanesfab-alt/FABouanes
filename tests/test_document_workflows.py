@@ -18,13 +18,10 @@ def library(tmp_path, monkeypatch):
     return folders
 
 
-def test_legacy_note_migrates_once_and_stays_deleted(library):
-    legacy = library.notes_dir / "bloc_note.txt"
-    legacy.write_text("Ancienne note", encoding="utf-8")
-    note, = tool_pages.list_user_notes()
-    assert note["content"] == "Ancienne note"
-    assert legacy.with_suffix(".txt.bak").read_text(encoding="utf-8") == note["content"]
-    assert tool_pages.delete_user_note(note["id"])
+def test_welcome_event_creates_once_and_stays_deleted(library):
+    event, = tool_pages.list_user_notes()
+    assert "Agenda" in event["title"]
+    assert tool_pages.delete_user_note(event["id"])
     assert tool_pages.list_user_notes() == []
 
 
@@ -76,18 +73,18 @@ def test_interrupted_upload_keeps_original_pdf(library):
 
 @pytest.mark.integration
 def test_note_and_pdf_http_lifecycle(erp_client, library):
-    page = erp_client.get("/notes")
+    page = erp_client.get("/agenda")
     assert page.status_code == 200
     token = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
     form = {"csrf_token": token}
     for operation in ("save", "delete"):
-        assert erp_client.post("/notes/api/" + operation, data=form).status_code == 400
-    note = erp_client.post("/notes/api/create", data={**form, "title": "Bon", "content": "A"}).json()["note"]
+        assert erp_client.post("/agenda/api/" + operation, data=form).status_code == 400
+    note = erp_client.post("/agenda/api/create", data={**form, "title": "Bon", "content": "A"}).json()["note"]
     update = {**form, "id": note["id"], "title": "Réception", "content": "B", "pinned": "on"}
-    saved = erp_client.post("/notes/api/save", data=update).json()["note"]
+    saved = erp_client.post("/agenda/api/save", data=update).json()["note"]
     assert saved["pinned"] is True
     assert tool_pages.get_user_note(note["id"]) == saved
-    assert erp_client.post("/notes/api/delete", data=update).json()["success"]
+    assert erp_client.post("/agenda/api/delete", data=update).json()["success"]
     assert tool_pages.get_user_note(note["id"]) is None
     data = b"%PDF-1.4\n%%EOF"
     uploaded = erp_client.post("/bons", data=form, files={"pdf_file": ("Bon.PDF", data, "application/pdf")})

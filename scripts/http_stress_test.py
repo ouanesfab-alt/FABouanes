@@ -905,19 +905,18 @@ async def test_module12_import_export(client: FABClient, report: TestReport, rep
 # MODULE 13 — Notes
 # =============================================================================
 async def test_module13_notes(client: FABClient, report: TestReport, repeat: int):
-    logger.info("\n📝 MODULE 13 : Bloc-notes")
+    logger.info("\n📅 MODULE 13 : Agenda")
     for i in range(1, min(repeat, 5) + 1):
-        await check(client, "M13-Notes", "Consulter notes (GET)", i, "GET",
-                    "/notes", report=report)
+        await check(client, "M13-Agenda", "Consulter agenda (GET)", i, "GET",
+                    "/agenda", report=report)
 
-        # Créer une note
-        await check(client, "M13-Notes", "Créer une note", i, "POST",
-                    "/notes/api/create",
-                    data={"title": f"Note Stress #{i}", "content": f"Contenu de test #{i}",
-                          "color": "yellow"},
+        # Créer un événement
+        await check(client, "M13-Agenda", "Créer un événement", i, "POST",
+                    "/agenda/api/create",
+                    data={"title": f"RDV Stress #{i}", "content": f"Contenu de test #{i}",
+                          "date": "2026-12-28", "time": "10:00", "color": "blue"},
                     report=report)
 
-        # Retrouver l'ID de la note créée et la modifier/supprimer
         try:
             from app.core.runtime_paths import paths
             import json
@@ -926,19 +925,18 @@ async def test_module13_notes(client: FABClient, report: TestReport, repeat: int
                 note_data = json.loads(note_files[0].read_text(encoding="utf-8"))
                 note_id = note_data.get("id", "")
                 if note_id:
-                    # L'API attend le champ 'id' (sans préfixe 'note_')
                     clean_id = note_id.replace("note_", "")
-                    await check(client, "M13-Notes", "Épingler une note", i, "POST",
-                                "/notes/api/save",
-                                data={"id": clean_id, "title": f"Note Stress #{i}",
-                                      "content": "Épinglée", "color": "green", "pinned": "1"},
+                    await check(client, "M13-Agenda", "Modifier un événement", i, "POST",
+                                "/agenda/api/save",
+                                data={"id": clean_id, "title": f"RDV Stress #{i}",
+                                      "content": "Épinglé", "color": "mint", "pinned": "1"},
                                 report=report)
-                    await check(client, "M13-Notes", "Supprimer une note", i, "POST",
-                                "/notes/api/delete",
+                    await check(client, "M13-Agenda", "Supprimer un événement", i, "POST",
+                                "/agenda/api/delete",
                                 data={"id": clean_id},
                                 report=report)
         except Exception as e:
-            logger.warning(f"  ⚠️ Notes test exception: {e}")
+            logger.warning(f"  ⚠️ Agenda test exception: {e}")
 
         await asyncio.sleep(0.1)
 

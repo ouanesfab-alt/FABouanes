@@ -80,7 +80,7 @@ export function initShortcutsModule() {
     // Ctrl + S or Ctrl + Enter: Submit the active form directly
     if (isCmdOrCtrl && (e.key === 'Enter' || e.key.toLowerCase() === 's')) {
       if (e.defaultPrevented) return;
-      if (e.key.toLowerCase() === 's' && window.location.pathname.startsWith('/notes')) return;
+      if (e.key.toLowerCase() === 's' && window.location.pathname.startsWith('/agenda')) return;
       const isVisibleForm = (f) => f && f.offsetParent !== null && !f.closest('[hidden]') && !f.classList.contains('js-logout-form') && !f.hidden && f.style.display !== 'none';
       const focusedForm = document.activeElement?.closest('form');
       const validFocusedForm = isVisibleForm(focusedForm) ? focusedForm : null;
@@ -112,7 +112,7 @@ export function initShortcutsModule() {
 
     // Ctrl + B: Shortcut to Bons Space
     if (isCmdOrCtrl && e.key.toLowerCase() === 'b') {
-      if (e.defaultPrevented || isInput || window.location.pathname.startsWith('/notes')) return;
+      if (e.defaultPrevented || isInput || window.location.pathname.startsWith('/agenda')) return;
       e.preventDefault();
       window.location.href = '/bons';
       return;

@@ -50,6 +50,7 @@
   {% include 'partials/_bottom_nav.html' %}
   {% include 'partials/_mobile_actions_sheet.html' %}
   {% include 'partials/_shortcuts_modal.html' %}
+  {% if g.user.role == 'admin' %}{% include 'partials/_updates_modal.html' %}{% endif %}
   {% endif %}
 
   <!-- -- Main Content -- -->

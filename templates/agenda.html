@@ -1,0 +1,1560 @@
+{% extends "base.html" %}
+{% block page_title %}Agenda{% endblock %}
+{% block content %}
+<style nonce="{{ csp_nonce }}">
+  /* ── FABouanes Google Agenda — Full Calendar UI (Dark & Light) ── */
+  .gcal-app {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--nav-h, 70px) - 22px);
+    min-height: 540px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--vf-border-outer);
+    border-radius: 18px;
+    box-shadow: var(--vf-shadow);
+    overflow: hidden;
+    color: var(--text);
+  }
+
+  [data-theme="dark"] .gcal-app,
+  [data-theme="windows-dark"] .gcal-app {
+    background: #131314;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  /* ── Google Calendar Top Header Bar ── */
+  .gcal-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    min-height: 58px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-secondary);
+    flex-shrink: 0;
+  }
+
+  [data-theme="dark"] .gcal-topbar,
+  [data-theme="windows-dark"] .gcal-topbar {
+    background: #1b1b1d;
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .gcal-top-left,
+  .gcal-top-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .gcal-icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.14s ease;
+  }
+  .gcal-icon-btn:hover { background: rgba(120, 120, 128, 0.14); }
+
+  .gcal-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-right: 10px;
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .gcal-brand-badge {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: #1a73e8;
+    color: #fff;
+    display: grid;
+    place-items: center;
+    font-size: 0.95rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .gcal-pill-btn {
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    font-size: 0.84rem;
+    font-weight: 600;
+    padding: 6px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+  .gcal-pill-btn:hover { background: rgba(120, 120, 128, 0.12); }
+
+  .gcal-period-title {
+    margin: 0 0 0 6px;
+    font-size: 1.2rem;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .gcal-search-wrap {
+    position: relative;
+    width: 210px;
+  }
+  .gcal-search-wrap i {
+    position: absolute;
+    left: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted);
+    font-size: 0.85rem;
+    pointer-events: none;
+  }
+  .gcal-search-input {
+    width: 100%;
+    padding: 6px 12px 6px 32px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--bg-tertiary);
+    color: var(--text);
+    font-size: 0.84rem;
+    outline: none;
+  }
+  [data-theme="dark"] .gcal-search-input,
+  [data-theme="windows-dark"] .gcal-search-input {
+    background: #28292c;
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+  .gcal-search-input:focus { border-color: #1a73e8; }
+
+  .gcal-view-select {
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    font-size: 0.84rem;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    outline: none;
+  }
+  [data-theme="dark"] .gcal-view-select,
+  [data-theme="windows-dark"] .gcal-view-select {
+    background: #28292c;
+    color: #e3e3e3;
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+
+  /* ── Body Shell: Left Sidebar + Main Grid + Optional Google Tasks Rail ── */
+  .gcal-shell {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 256px minmax(0, 1fr);
+    min-height: 0;
+    overflow: hidden;
+  }
+  .gcal-shell.tasks-open { grid-template-columns: 256px minmax(0, 1fr) 310px; }
+  .gcal-shell.sidebar-collapsed { grid-template-columns: 0 minmax(0, 1fr); }
+  .gcal-shell.sidebar-collapsed.tasks-open { grid-template-columns: 0 minmax(0, 1fr) 310px; }
+  .gcal-shell.sidebar-collapsed .gcal-sidebar { opacity: 0; pointer-events: none; padding: 0; border-right: none; overflow: hidden; }
+  .gcal-shell.mode-tasks { grid-template-columns: minmax(0, 1fr) !important; }
+  .gcal-shell.mode-tasks .gcal-sidebar,
+  .gcal-shell.mode-tasks .gcal-stage,
+  .gcal-shell.mode-tasks .gcal-tasks-panel { display: none !important; }
+
+  /* Segmented mode toggle (Calendrier / Tâches) */
+  .gcal-mode-switch {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .gcal-mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--text);
+    padding: 5px 11px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .gcal-mode-btn.active {
+    background: rgba(26, 115, 232, 0.16);
+    color: #1a73e8;
+  }
+  [data-theme="dark"] .gcal-mode-btn.active,
+  [data-theme="windows-dark"] .gcal-mode-btn.active {
+    background: rgba(138, 180, 248, 0.22);
+    color: #8ab4f8;
+  }
+
+  .gcal-tasks-toggle-btn {
+    position: relative;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .gcal-tasks-toggle-btn.active {
+    border-color: #1a73e8;
+    background: rgba(26, 115, 232, 0.14);
+    color: #1a73e8;
+  }
+  [data-theme="dark"] .gcal-tasks-toggle-btn.active,
+  [data-theme="windows-dark"] .gcal-tasks-toggle-btn.active {
+    color: #8ab4f8;
+    border-color: #8ab4f8;
+  }
+  .gcal-tasks-badge {
+    min-width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: #1a73e8;
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: 700;
+    display: inline-grid;
+    place-items: center;
+    padding: 0 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .gcal-tasks-badge[hidden] { display: none !important; }
+
+  .gcal-create-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  .gcal-create-task-btn {
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    border-radius: 14px;
+    padding: 11px 12px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .gcal-create-task-btn:hover { background: rgba(26, 115, 232, 0.1); border-color: #1a73e8; }
+
+  /* ── Google Tasks Right Side Panel ── */
+  .gcal-tasks-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+    background: var(--bg-secondary);
+    overflow: hidden;
+  }
+  .gcal-tasks-panel[hidden] { display: none !important; }
+  [data-theme="dark"] .gcal-tasks-panel,
+  [data-theme="windows-dark"] .gcal-tasks-panel {
+    background: #1b1b1d;
+    border-left-color: rgba(255, 255, 255, 0.08);
+  }
+  .gcal-tasks-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 10px 12px 8px;
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .gcal-tasks-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    margin: 0;
+  }
+  .gcal-tasks-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 8px 12px;
+    flex-shrink: 0;
+  }
+  .gcal-tasks-quick-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 12px 10px;
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .gcal-tasks-quick-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .gcal-tasks-scroll {
+    flex: 1;
+    overflow-y: auto;
+    min-height: 0;
+    padding: 8px 10px 18px;
+    overscroll-behavior-y: auto !important;
+  }
+  .gcal-task-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 8px;
+    border-radius: 10px;
+    transition: background 0.12s ease;
+    cursor: grab;
+  }
+  .gcal-task-item:hover { background: rgba(120, 120, 128, 0.1); }
+  .gcal-task-item.is-done { opacity: 0.62; }
+  .gcal-task-main-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .gcal-task-check {
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    border-radius: 50%;
+    border: 2px solid var(--muted);
+    background: transparent;
+    color: transparent;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    font-size: 0.72rem;
+    transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+  }
+  .gcal-task-check:hover { border-color: #1a73e8; color: #1a73e8; }
+  .gcal-task-check.checked { background: #1a73e8; border-color: #1a73e8; color: #fff; }
+  .gcal-task-body {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    padding: 0;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .gcal-task-text {
+    font-size: 0.84rem;
+    font-weight: 600;
+    line-height: 1.3;
+    word-break: break-word;
+  }
+  .gcal-task-item.is-done .gcal-task-text { text-decoration: line-through; }
+  .gcal-task-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .gcal-task-chip {
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .gcal-task-chip.is-overdue { color: #d93025; border-color: rgba(217, 48, 37, 0.38); background: rgba(217, 48, 37, 0.1); }
+  .gcal-task-chip.is-today { color: #1a73e8; border-color: rgba(26, 115, 232, 0.35); background: rgba(26, 115, 232, 0.1); }
+  [data-theme="dark"] .gcal-task-chip.is-overdue,
+  [data-theme="windows-dark"] .gcal-task-chip.is-overdue { color: #f28b82; border-color: rgba(242, 139, 130, 0.42); background: rgba(242, 139, 130, 0.14); }
+  [data-theme="dark"] .gcal-task-chip.is-today,
+  [data-theme="windows-dark"] .gcal-task-chip.is-today { color: #8ab4f8; border-color: rgba(138, 180, 248, 0.42); background: rgba(138, 180, 248, 0.14); }
+  .gcal-task-star {
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .gcal-task-star:hover { background: rgba(120, 120, 128, 0.14); }
+  .gcal-task-star.is-starred { color: #f4b400; }
+  .gcal-subtask-list {
+    margin-left: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .gcal-subtask-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+  .gcal-subtask-row input[type="checkbox"] { accent-color: #1a73e8; cursor: pointer; }
+  .gcal-subtask-row.is-done span { text-decoration: line-through; opacity: 0.65; }
+  .gcal-tasks-done-toggle {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 8px 6px;
+    margin-top: 8px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+  .gcal-tasks-empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 26px 10px;
+    font-size: 0.82rem;
+  }
+
+  /* ── Full-page Google Tasks Board ── */
+  .gcal-tasks-board {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg-secondary);
+  }
+  .gcal-tasks-board[hidden] { display: none !important; }
+  [data-theme="dark"] .gcal-tasks-board,
+  [data-theme="windows-dark"] .gcal-tasks-board { background: #131314; }
+  .gcal-board-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .gcal-board-pills {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .gcal-board-pill {
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .gcal-board-pill.active {
+    background: rgba(26, 115, 232, 0.16);
+    border-color: #1a73e8;
+    color: #1a73e8;
+  }
+  [data-theme="dark"] .gcal-board-pill.active,
+  [data-theme="windows-dark"] .gcal-board-pill.active {
+    background: rgba(138, 180, 248, 0.2);
+    border-color: #8ab4f8;
+    color: #8ab4f8;
+  }
+  .gcal-board-columns {
+    flex: 1;
+    overflow-x: auto;
+    overflow-y: auto;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(290px, 340px);
+    gap: 14px;
+    padding: 14px 16px 24px;
+    align-content: start;
+    overscroll-behavior-y: auto !important;
+  }
+  .gcal-board-card {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--bg-secondary);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  }
+  [data-theme="dark"] .gcal-board-card,
+  [data-theme="windows-dark"] .gcal-board-card {
+    background: #1b1b1d;
+    border-color: rgba(255, 255, 255, 0.09);
+  }
+  .gcal-board-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 4px;
+  }
+  .gcal-board-card-title { font-size: 0.94rem; font-weight: 700; margin: 0; }
+  .gcal-board-add-form {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+
+  /* Task chips inside calendar grid */
+  .gcal-allday-chip.is-task,
+  .gcal-time-event.is-task {
+    border-style: dashed;
+  }
+  .gcal-ev-task-icon { margin-right: 3px; }
+  .gcal-kind-tabs {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .gcal-kind-tab {
+    border: none;
+    background: transparent;
+    color: var(--text);
+    padding: 5px 14px;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .gcal-kind-tab.active {
+    background: rgba(26, 115, 232, 0.16);
+    color: #1a73e8;
+  }
+  [data-theme="dark"] .gcal-kind-tab.active,
+  [data-theme="windows-dark"] .gcal-kind-tab.active {
+    background: rgba(138, 180, 248, 0.2);
+    color: #8ab4f8;
+  }
+  .gcal-subtask-editor-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .gcal-subtask-edit-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .gcal-subtask-edit-row span { flex: 1; font-size: 0.84rem; }
+
+  .gcal-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 14px 14px 18px;
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+    min-height: 0;
+    background: var(--bg-secondary);
+  }
+
+  [data-theme="dark"] .gcal-sidebar,
+  [data-theme="windows-dark"] .gcal-sidebar {
+    background: #1b1b1d;
+    border-right-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .gcal-create-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    width: fit-content;
+    flex-shrink: 0;
+    padding: 12px 22px;
+    border-radius: 16px;
+    border: 1px solid rgba(0, 0, 0, 0.06);
+    background: #fff;
+    color: #1f1f1f;
+    font-size: 0.9rem;
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.08);
+    cursor: pointer;
+    transition: box-shadow 0.15s ease, transform 0.15s ease;
+  }
+  .gcal-create-btn:hover {
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.22), 0 6px 18px rgba(0, 0, 0, 0.1);
+    transform: translateY(-1px);
+  }
+  [data-theme="dark"] .gcal-create-btn,
+  [data-theme="windows-dark"] .gcal-create-btn {
+    background: #2f3136;
+    color: #f1f3f4;
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  /* Mini Calendar */
+  .gcal-mini-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px 6px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .gcal-mini-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 1px;
+    text-align: center;
+  }
+  .gcal-mini-wd {
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--muted);
+    padding: 4px 0;
+  }
+  .gcal-mini-day {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    margin: 0 auto;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text);
+    font-size: 0.74rem;
+    font-weight: 500;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .gcal-mini-day:hover { background: rgba(120, 120, 128, 0.16); }
+  .gcal-mini-day.is-outside { opacity: 0.38; }
+  .gcal-mini-day.is-selected { background: rgba(26, 115, 232, 0.22); color: #1a73e8; font-weight: 700; }
+  [data-theme="dark"] .gcal-mini-day.is-selected,
+  [data-theme="windows-dark"] .gcal-mini-day.is-selected { color: #8ab4f8; }
+  .gcal-mini-day.is-today { background: #1a73e8; color: #fff; font-weight: 700; }
+  .gcal-mini-day.has-event::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: #1a73e8;
+  }
+  .gcal-mini-day.is-today.has-event::after { background: #fff; }
+
+  /* My Calendars (Category checkboxes) */
+  .gcal-side-heading {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--text);
+    margin: 0 0 8px;
+    padding: 0 4px;
+  }
+  .gcal-cal-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    cursor: pointer;
+    user-select: none;
+  }
+  .gcal-cal-item:hover { background: rgba(120, 120, 128, 0.12); }
+  .gcal-cal-item input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--cat-color, #1a73e8);
+    cursor: pointer;
+  }
+
+  .gcal-status-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .gcal-status-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 0.82rem;
+    cursor: pointer;
+  }
+  .gcal-status-btn:hover { background: rgba(120, 120, 128, 0.12); }
+  .gcal-status-btn.active { background: rgba(26, 115, 232, 0.16); color: #1a73e8; font-weight: 700; }
+  [data-theme="dark"] .gcal-status-btn.active,
+  [data-theme="windows-dark"] .gcal-status-btn.active { color: #8ab4f8; }
+  .gcal-stat-count { font-size: 0.74rem; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .gcal-status-btn.is-overdue .gcal-stat-count { color: #d93025; }
+
+  /* ── Main Stage ── */
+  .gcal-stage {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg-secondary);
+  }
+  [data-theme="dark"] .gcal-stage,
+  [data-theme="windows-dark"] .gcal-stage { background: #131314; }
+
+  /* ── Day / Week 24-Hour Time Grid ── */
+  .gcal-time-view {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .gcal-time-view[hidden] { display: none !important; }
+
+  .gcal-time-header,
+  .gcal-allday-row,
+  .gcal-time-body {
+    display: grid;
+    grid-template-columns: 56px repeat(var(--gcal-cols, 7), minmax(0, 1fr));
+  }
+
+  .gcal-time-header {
+    border-bottom: 1px solid var(--line);
+    padding-right: 6px;
+    flex-shrink: 0;
+  }
+
+  .gcal-gutter-head {
+    font-size: 0.65rem;
+    color: var(--muted);
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding: 4px 6px 6px 0;
+  }
+
+  .gcal-time-day-head {
+    border: none;
+    background: transparent;
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 2px;
+    cursor: pointer;
+    gap: 2px;
+  }
+  .gcal-time-wd { font-size: 0.7rem; font-weight: 600; color: var(--muted); letter-spacing: 0.04em; }
+  .gcal-time-num {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 1.3rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .gcal-time-day-head:hover .gcal-time-num { background: rgba(120, 120, 128, 0.14); }
+  .gcal-time-day-head.is-today .gcal-time-wd { color: #1a73e8; }
+  .gcal-time-day-head.is-today .gcal-time-num { background: #1a73e8; color: #fff; font-weight: 600; }
+
+  .gcal-allday-row {
+    border-bottom: 1px solid var(--line);
+    min-height: 28px;
+    padding-right: 6px;
+    flex-shrink: 0;
+  }
+  .gcal-allday-label {
+    font-size: 0.66rem;
+    color: var(--muted);
+    text-align: right;
+    padding: 5px 6px 0 0;
+  }
+  .gcal-allday-cell {
+    border-left: 1px solid var(--line);
+    padding: 3px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .gcal-allday-cell.is-drag-over,
+  .gcal-hour-slot.is-drag-over,
+  .gcal-month-cell.is-drag-over {
+    background: rgba(26, 115, 232, 0.16) !important;
+  }
+
+  .gcal-allday-chip {
+    border: none;
+    border-radius: 5px;
+    padding: 2px 6px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #fff;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    background: #1a73e8;
+  }
+
+  .gcal-time-scroll {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: auto;
+    min-height: 0;
+    overscroll-behavior-y: auto !important;
+  }
+
+  .gcal-time-body { position: relative; }
+  .gcal-time-axis { display: flex; flex-direction: column; }
+  .gcal-hour-label {
+    height: 48px;
+    font-size: 0.68rem;
+    color: var(--muted);
+    text-align: right;
+    padding-right: 8px;
+    transform: translateY(-7px);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .gcal-day-col {
+    position: relative;
+    border-left: 1px solid var(--line);
+  }
+  .gcal-hour-slot {
+    height: 48px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+    transition: background 0.1s ease;
+  }
+  .gcal-hour-slot:hover { background: rgba(26, 115, 232, 0.06); }
+
+  .gcal-time-event {
+    position: absolute !important;
+    z-index: 2;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 6px;
+    padding: 3px 5px;
+    color: #fff;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+    background: #1a73e8;
+    transition: box-shadow 0.12s ease, transform 0.12s ease;
+  }
+  .gcal-time-event:hover,
+  .gcal-time-event:focus-visible {
+    z-index: 6;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    outline: 2px solid rgba(255, 255, 255, 0.7);
+  }
+  .gcal-time-event.is-done,
+  .gcal-allday-chip.is-done,
+  .gcal-month-pill.is-done { opacity: 0.5; text-decoration: line-through; }
+
+  .gcal-ev-title { font-size: 0.72rem; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gcal-ev-time { font-size: 0.63rem; opacity: 0.94; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .gcal-ev-loc { font-size: 0.62rem; opacity: 0.88; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .color-blue { background: #1a73e8 !important; }
+  .color-mint { background: #0f9d58 !important; }
+  .color-yellow { background: #d97706 !important; }
+  .color-rose { background: #d93025 !important; }
+  .color-lavender { background: #8e24aa !important; }
+  .color-black { background: #475569 !important; }
+
+  .gcal-now-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: #ea4335;
+    z-index: 4;
+    pointer-events: none;
+  }
+  .gcal-now-dot {
+    position: absolute;
+    left: -5px;
+    top: -4px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #ea4335;
+  }
+
+  /* ── Month View ── */
+  .gcal-month-view {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .gcal-month-view[hidden] { display: none !important; }
+
+  .gcal-month-grid {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-rows: auto repeat(6, minmax(92px, 1fr));
+    gap: 1px;
+    background: var(--line);
+  }
+  .gcal-month-wd {
+    background: var(--bg-secondary);
+    text-align: center;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    padding: 8px 4px;
+  }
+  [data-theme="dark"] .gcal-month-wd,
+  [data-theme="windows-dark"] .gcal-month-wd { background: #131314; }
+
+  .gcal-month-cell {
+    background: var(--bg-secondary);
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    cursor: pointer;
+  }
+  [data-theme="dark"] .gcal-month-cell,
+  [data-theme="windows-dark"] .gcal-month-cell { background: #131314; }
+  .gcal-month-cell.is-outside { opacity: 0.48; }
+  .gcal-month-num-row { display: flex; justify-content: center; }
+  .gcal-month-num {
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text);
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+  .gcal-month-num:hover { background: rgba(120, 120, 128, 0.16); }
+  .gcal-month-cell.is-today .gcal-month-num { background: #1a73e8; color: #fff; }
+  .gcal-month-pills { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .gcal-month-pill {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 2px 5px;
+    border-radius: 4px;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .gcal-month-pill:hover { background: rgba(120, 120, 128, 0.14); }
+  .gcal-month-pill.is-solid { color: #fff; }
+  .gcal-month-pill.is-solid .gcal-mpill-dot { display: none; }
+  .gcal-mpill-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .gcal-mpill-time { font-weight: 500; opacity: 0.85; flex-shrink: 0; }
+  .gcal-mpill-text { overflow: hidden; text-overflow: ellipsis; }
+  .gcal-month-more { border: none; background: transparent; color: var(--muted); font-size: 0.68rem; font-weight: 700; text-align: left; padding: 1px 5px; cursor: pointer; }
+
+  /* ── Schedule (Planning) View ── */
+  .gcal-schedule-view {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 18px;
+    min-height: 0;
+  }
+  .gcal-schedule-view[hidden] { display: none !important; }
+  .gcal-sched-day {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .gcal-sched-date { display: flex; align-items: baseline; gap: 8px; }
+  .gcal-sched-dnum { font-size: 1.25rem; font-weight: 600; width: 32px; height: 32px; border-radius: 50%; display: inline-grid; place-items: center; }
+  .gcal-sched-day.is-today .gcal-sched-dnum { background: #1a73e8; color: #fff; }
+  .gcal-sched-dmeta { font-size: 0.72rem; font-weight: 700; color: var(--muted); }
+  .gcal-sched-list { display: flex; flex-direction: column; gap: 4px; }
+  .gcal-sched-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    transition: background 0.12s ease;
+  }
+  .gcal-sched-row:hover { background: rgba(120, 120, 128, 0.1); }
+  .gcal-sched-row.is-done .gcal-sched-title { text-decoration: line-through; opacity: 0.55; }
+  .gcal-sched-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .gcal-sched-time { font-size: 0.8rem; color: var(--muted); min-width: 112px; font-variant-numeric: tabular-nums; }
+  .gcal-sched-main { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text); text-align: left; cursor: pointer; display: flex; flex-direction: column; }
+  .gcal-sched-title { font-size: 0.86rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gcal-sched-sub { font-size: 0.72rem; color: var(--muted); }
+  .gcal-sched-check { border: none; background: transparent; color: var(--muted); font-size: 1.05rem; cursor: pointer; }
+  .gcal-sched-check.checked { color: #0f9d58; }
+  .gcal-empty { text-align: center; color: var(--muted); padding: 60px 16px; }
+  .gcal-empty i { font-size: 2.2rem; opacity: 0.45; display: block; margin-bottom: 8px; }
+
+  /* ── Event Detail Popover & Editor Modal ── */
+  body.gcal-modal-open { overflow: hidden; }
+  .gcal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1060;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, 0.52);
+    backdrop-filter: blur(4px);
+  }
+  .gcal-overlay[hidden] { display: none !important; }
+
+  .gcal-popover-card {
+    width: min(410px, 100%);
+    border-radius: 18px;
+    overflow: hidden;
+    background: var(--bg-secondary);
+    color: var(--text);
+    box-shadow: var(--shadow-xl);
+    border: 1px solid var(--line);
+  }
+  [data-theme="dark"] .gcal-popover-card,
+  [data-theme="windows-dark"] .gcal-popover-card,
+  [data-theme="dark"] .gcal-modal-card,
+  [data-theme="windows-dark"] .gcal-modal-card { background: #1e1f22; border-color: rgba(255, 255, 255, 0.12); }
+
+  .gcal-popover-bar { height: 6px; width: 100%; background: #1a73e8; }
+  .gcal-popover-body { padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; }
+  .gcal-popover-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); }
+
+  .gcal-modal-card {
+    width: min(540px, 100%);
+    max-height: 90dvh;
+    display: flex;
+    flex-direction: column;
+    border-radius: 20px;
+    background: var(--bg-secondary);
+    color: var(--text);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-xl);
+    overflow: hidden;
+  }
+  .gcal-modal-card.modal-sm { width: min(400px, 100%); }
+  .gcal-modal-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+  .gcal-modal-form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .gcal-modal-body { padding: 14px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .gcal-modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); }
+  .gcal-time-fields.is-allday { opacity: 0.45; }
+
+  .gcal-color-row { display: flex; align-items: center; gap: 8px; }
+  .gcal-color-dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+  .gcal-color-dot.active { border-color: var(--text); transform: scale(1.15); }
+
+  /* Responsive */
+  @media (max-width: 991px) {
+    .gcal-app { height: auto; min-height: calc(100dvh - 140px); }
+    .gcal-shell { position: relative; grid-template-columns: 1fr !important; }
+    .gcal-sidebar {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 280px;
+      z-index: 1055;
+      padding-top: 18px;
+      padding-bottom: 84px;
+      box-shadow: var(--shadow-xl);
+    }
+    .gcal-shell.sidebar-collapsed .gcal-sidebar { display: none; }
+    .gcal-tasks-panel {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      right: 0;
+      width: min(320px, 100vw);
+      z-index: 1055;
+      padding-top: 12px;
+      padding-bottom: 84px;
+      box-shadow: var(--shadow-xl);
+    }
+    .gcal-board-columns {
+      grid-auto-flow: row;
+      grid-auto-columns: auto;
+      grid-template-columns: 1fr;
+    }
+    .gcal-search-wrap { width: 150px; }
+  }
+
+  @media (max-width: 767px) {
+    .gcal-app { padding-bottom: 84px; border-radius: 14px; }
+    .gcal-topbar { padding: 8px 10px; gap: 6px; }
+    .gcal-top-left { flex-wrap: wrap; width: 100%; gap: 4px; }
+    .gcal-pill-btn { padding: 5px 10px; font-size: 0.78rem; }
+    .gcal-period-title { font-size: 0.96rem; margin-left: 2px; flex-basis: 100%; }
+    .gcal-search-wrap { width: 100%; order: 3; }
+    .gcal-top-right { width: 100%; flex-wrap: wrap; justify-content: space-between; }
+    .gcal-time-header,
+    .gcal-allday-row,
+    .gcal-time-body { min-width: 680px; }
+    .gcal-time-view { overflow-x: auto; }
+    .gcal-month-grid { grid-template-rows: auto repeat(6, minmax(60px, 1fr)); }
+    .gcal-mpill-time { display: none; }
+    .gcal-sched-day { grid-template-columns: 1fr; gap: 6px; }
+    .gcal-sched-time { min-width: 0; }
+  }
+
+  .gcal-print-row { border-bottom: 1px solid #cbd5e1; padding: 8px 0; font-size: 0.9rem; page-break-inside: avoid; }
+  .gcal-print-row strong { margin-right: 10px; }
+  @media print {
+    body * { visibility: hidden; }
+    #gcalPrintArea, #gcalPrintArea * { visibility: visible; }
+    #gcalPrintArea { position: absolute; left: 0; top: 0; width: 100%; padding: 18px; color: #111 !important; background: #fff !important; }
+    .no-print { display: none !important; }
+  }
+</style>
+
+<div class="gcal-app no-print" id="gcalApp">
+  <!-- Google Calendar Top Bar -->
+  <header class="gcal-topbar">
+    <div class="gcal-top-left">
+      <button type="button" class="gcal-icon-btn" id="gcalMenuToggle" aria-label="Afficher ou masquer le panneau latéral">
+        <i class="bi bi-list fs-5"></i>
+      </button>
+      <div class="gcal-brand">
+        <span class="gcal-brand-badge" aria-hidden="true">{{ today_iso[-2:] if today_iso else '27' }}</span>
+        <span class="d-none d-sm-inline">Agenda</span>
+      </div>
+      <button type="button" class="gcal-pill-btn" id="gcalTodayBtn">Aujourd'hui</button>
+      <button type="button" class="gcal-icon-btn" id="gcalPrevBtn" aria-label="Période précédente">
+        <i class="bi bi-chevron-left"></i>
+      </button>
+      <button type="button" class="gcal-icon-btn" id="gcalNextBtn" aria-label="Période suivante">
+        <i class="bi bi-chevron-right"></i>
+      </button>
+      <h1 class="gcal-period-title" id="gcalPeriodTitle">Agenda</h1>
+    </div>
+
+    <div class="gcal-top-right">
+      <div class="gcal-search-wrap">
+        <i class="bi bi-search"></i>
+        <label for="gcalSearchInput" class="visually-hidden">Rechercher dans l'agenda</label>
+        <input type="search" class="gcal-search-input" id="gcalSearchInput" placeholder="Rechercher...">
+      </div>
+      <div class="gcal-mode-switch" role="group" aria-label="Mode Agenda ou Tâches">
+        <button type="button" class="gcal-mode-btn active" id="gcalModeCalendar" aria-pressed="true"><i class="bi bi-calendar3"></i><span>Agenda</span></button>
+        <button type="button" class="gcal-mode-btn" id="gcalModeTasks" aria-pressed="false"><i class="bi bi-check2-circle"></i><span>Tâches</span></button>
+      </div>
+      <label for="gcalViewSelect" class="visually-hidden">Vue du calendrier</label>
+      <select class="gcal-view-select" id="gcalViewSelect" aria-label="Vue du calendrier">
+        <option value="day">Jour</option>
+        <option value="week" selected>Semaine</option>
+        <option value="month">Mois</option>
+        <option value="schedule">Planning</option>
+      </select>
+      <button type="button" class="gcal-tasks-toggle-btn" id="gcalTasksPanelBtn" aria-expanded="false" aria-controls="gcalTasksPanel" title="Ouvrir le panneau Google Tasks">
+        <i class="bi bi-check2-square"></i>
+        <span class="gcal-tasks-badge" id="gcalTasksBadge" {% if not agenda_summary or not agenda_summary.tasks_open %}hidden{% endif %}>{{ agenda_summary.tasks_open if agenda_summary else 0 }}</span>
+      </button>
+      <div class="dropdown">
+        <button type="button" class="gcal-icon-btn" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Options export et impression">
+          <i class="bi bi-three-dots-vertical"></i>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end">
+          <li><button type="button" class="dropdown-item" id="gcalExportIcsBtn"><i class="bi bi-calendar-plus me-2"></i>Exporter (.ics)</button></li>
+          <li><button type="button" class="dropdown-item" id="gcalImportIcsBtn"><i class="bi bi-calendar-event me-2"></i>Importer (.ics)</button></li>
+          <li><button type="button" class="dropdown-item" id="gcalExportCsvBtn"><i class="bi bi-filetype-csv me-2"></i>Exporter Excel (.csv)</button></li>
+          <li><hr class="dropdown-divider"></li>
+          <li><button type="button" class="dropdown-item" id="gcalPrintBtn"><i class="bi bi-printer me-2"></i>Imprimer</button></li>
+        </ul>
+      </div>
+      <input type="file" id="gcalImportIcsInput" accept=".ics,text/calendar" hidden aria-label="Importer un fichier iCalendar">
+    </div>
+  </header>
+
+  <!-- Main Shell -->
+  <div class="gcal-shell" id="gcalShell">
+    <!-- Left Google Calendar Rail -->
+    <aside class="gcal-sidebar" id="gcalSidebar" aria-label="Navigation et filtres agenda">
+      <div class="gcal-create-row">
+        <button type="button" class="gcal-create-btn" id="gcalCreateBtn">
+          <i class="bi bi-plus-lg fs-5 text-primary"></i>
+          <span>Créer</span>
+        </button>
+        <button type="button" class="gcal-create-task-btn" id="gcalQuickTaskModalBtn" title="Nouvelle tâche (Maj+T)">
+          <i class="bi bi-check2-circle text-primary"></i>
+          <span>Tâche</span>
+        </button>
+      </div>
+
+      <section aria-label="Mini-calendrier">
+        <div class="gcal-mini-head">
+          <span id="gcalMiniTitle">Mois</span>
+          <div class="d-flex gap-1">
+            <button type="button" class="gcal-icon-btn" style="width:26px;height:26px;" id="gcalMiniPrev" aria-label="Mois précédent"><i class="bi bi-chevron-left"></i></button>
+            <button type="button" class="gcal-icon-btn" style="width:26px;height:26px;" id="gcalMiniNext" aria-label="Mois suivant"><i class="bi bi-chevron-right"></i></button>
+          </div>
+        </div>
+        <div class="gcal-mini-grid" id="gcalMiniGrid"></div>
+      </section>
+
+      <section aria-label="Mes agendas" id="gcalMyCalendars">
+        <h2 class="gcal-side-heading">Mes agendas</h2>
+        <label class="gcal-cal-item" style="--cat-color:#1a73e8;"><input type="checkbox" data-cal-cat="general" checked><span>Général</span></label>
+        <label class="gcal-cal-item" style="--cat-color:#0f9d58;"><input type="checkbox" data-cal-cat="client" checked><span>Client</span></label>
+        <label class="gcal-cal-item" style="--cat-color:#8e24aa;"><input type="checkbox" data-cal-cat="fournisseur" checked><span>Fournisseur</span></label>
+        <label class="gcal-cal-item" style="--cat-color:#d97706;"><input type="checkbox" data-cal-cat="livraison" checked><span>Livraison</span></label>
+        <label class="gcal-cal-item" style="--cat-color:#00897b;"><input type="checkbox" data-cal-cat="paiement" checked><span>Paiement</span></label>
+        <label class="gcal-cal-item" style="--cat-color:#ef6c00;"><input type="checkbox" data-cal-cat="rappel" checked><span>Rappel</span></label>
+        <label class="gcal-cal-item" style="--cat-color:#d93025;"><input type="checkbox" data-cal-cat="urgent" checked><span>Urgent</span></label>
+        <label class="gcal-cal-item" style="--cat-color:#1a73e8;"><input type="checkbox" id="gcalShowTasksToggle" data-show-tasks checked><span><i class="bi bi-check2-circle me-1"></i>Tâches</span></label>
+      </section>
+
+      <section aria-label="Suivi rapide">
+        <h2 class="gcal-side-heading">Suivi rapide</h2>
+        <div class="gcal-status-list">
+          <button type="button" class="gcal-status-btn" data-status-filter="today" aria-pressed="false"><span>Aujourd'hui</span><span class="gcal-stat-count" id="gcalStatToday">{{ agenda_summary.today if agenda_summary else 0 }}</span></button>
+          <button type="button" class="gcal-status-btn is-overdue" data-status-filter="overdue" aria-pressed="false"><span>En retard</span><span class="gcal-stat-count" id="gcalStatOverdue">{{ agenda_summary.overdue if agenda_summary else 0 }}</span></button>
+          <button type="button" class="gcal-status-btn" data-status-filter="upcoming" aria-pressed="false"><span>À venir</span><span class="gcal-stat-count" id="gcalStatUpcoming">{{ agenda_summary.upcoming if agenda_summary else 0 }}</span></button>
+          <button type="button" class="gcal-status-btn" data-status-filter="done" aria-pressed="false"><span>Terminées</span><span class="gcal-stat-count" id="gcalStatDone">{{ agenda_summary.done if agenda_summary else 0 }}</span></button>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Main Calendar Stage -->
+    <main class="gcal-stage" id="gcalStage" aria-label="Grille calendrier">
+      <div id="gcalTimeView" class="gcal-time-view"></div>
+      <div id="gcalMonthView" class="gcal-month-view" hidden></div>
+      <div id="gcalScheduleView" class="gcal-schedule-view" hidden></div>
+    </main>
+
+    <!-- Right Google Tasks Side Panel -->
+    <aside class="gcal-tasks-panel" id="gcalTasksPanel" aria-label="Panneau Tâches" hidden>
+      <div class="gcal-tasks-head">
+        <h2 class="gcal-tasks-title"><i class="bi bi-check2-circle text-primary"></i><span>Tâches</span></h2>
+        <div class="d-flex align-items-center gap-1">
+          <button type="button" class="gcal-icon-btn" style="width:28px;height:28px;" id="gcalTasksExpandBtn" title="Ouvrir en plein écran" aria-label="Ouvrir les tâches en plein écran"><i class="bi bi-arrows-angle-expand"></i></button>
+          <button type="button" class="gcal-icon-btn" style="width:28px;height:28px;" id="gcalTasksCloseBtn" aria-label="Fermer le panneau Tâches"><i class="bi bi-x-lg"></i></button>
+        </div>
+      </div>
+      <div class="gcal-tasks-controls">
+        <label for="gcalTaskListFilter" class="visually-hidden">Filtrer par liste de tâches</label>
+        <select class="form-select form-select-sm" id="gcalTaskListFilter" aria-label="Liste de tâches">
+          <option value="all">Toutes les tâches</option>
+          <option value="__starred__">★ Suivies</option>
+        </select>
+        <label for="gcalTaskSortSelect" class="visually-hidden">Trier les tâches</label>
+        <select class="form-select form-select-sm" id="gcalTaskSortSelect" aria-label="Trier les tâches">
+          <option value="date">Date</option>
+          <option value="priority">Priorité</option>
+          <option value="starred">Étoilées</option>
+          <option value="title">Titre</option>
+        </select>
+      </div>
+      <form class="gcal-tasks-quick-form" id="gcalTaskQuickForm" novalidate>
+        <label for="gcalTaskQuickTitle" class="visually-hidden">Ajouter une tâche</label>
+        <input type="text" class="form-control form-control-sm" id="gcalTaskQuickTitle" maxlength="200" placeholder="Ajouter une tâche..." autocomplete="off">
+        <div class="gcal-tasks-quick-row">
+          <label for="gcalTaskQuickDate" class="visually-hidden">Échéance</label>
+          <input type="date" class="form-control form-control-sm" id="gcalTaskQuickDate">
+          <button type="button" class="gcal-task-star" id="gcalTaskQuickStar" aria-pressed="false" aria-label="Marquer comme suivie" title="Suivie"><i class="bi bi-star"></i></button>
+          <button type="submit" class="btn btn-sm btn-primary text-nowrap" id="gcalTaskQuickAddBtn"><i class="bi bi-plus-lg"></i></button>
+        </div>
+      </form>
+      <div class="gcal-tasks-scroll">
+        <div id="gcalTasksList"></div>
+        <button type="button" class="gcal-tasks-done-toggle" id="gcalTasksDoneToggle" aria-expanded="false">
+          <span id="gcalTasksDoneLabel">Terminées (0)</span>
+          <i class="bi bi-chevron-down"></i>
+        </button>
+        <div id="gcalTasksDoneList" hidden></div>
+      </div>
+    </aside>
+
+    <!-- Full-page Google Tasks Board -->
+    <section class="gcal-tasks-board" id="gcalTasksBoard" aria-label="Tableau Google Tasks" hidden>
+      <div class="gcal-board-toolbar">
+        <div class="gcal-board-pills" id="gcalBoardListPills"></div>
+        <form class="d-flex align-items-center gap-2" id="gcalNewListForm" novalidate>
+          <label for="gcalNewListInput" class="visually-hidden">Nouvelle liste de tâches</label>
+          <input type="text" class="form-control form-control-sm" id="gcalNewListInput" maxlength="60" placeholder="Nouvelle liste..." style="width:170px;">
+          <button type="submit" class="btn btn-sm btn-outline-primary text-nowrap" id="gcalNewListBtn"><i class="bi bi-plus-lg me-1"></i>Liste</button>
+        </form>
+      </div>
+      <div class="gcal-board-columns" id="gcalBoardColumns"></div>
+    </section>
+  </div>
+</div>
+
+<!-- Event Detail Popover -->
+<div class="gcal-overlay no-print" id="gcalPopover" role="dialog" aria-modal="true" aria-labelledby="gcalPopoverTitle" hidden>
+  <div class="gcal-popover-card">
+    <div class="gcal-popover-bar" id="gcalPopoverBar"></div>
+    <div class="gcal-popover-body">
+      <div class="d-flex justify-content-between align-items-start gap-2">
+        <h2 class="h5 m-0 fw-bold" id="gcalPopoverTitle"></h2>
+        <button type="button" class="gcal-icon-btn" style="width:28px;height:28px;" id="gcalPopoverClose" aria-label="Fermer"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <div class="small text-muted" id="gcalPopoverWhen"></div>
+      <div class="small fw-semibold" id="gcalPopoverMeta"></div>
+      <div class="small" id="gcalPopoverLocation" hidden><i class="bi bi-geo-alt me-1"></i></div>
+      <p class="small mb-0" id="gcalPopoverDesc" hidden style="white-space:pre-wrap;"></p>
+    </div>
+    <div class="gcal-popover-actions">
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="gcalPopoverDoneBtn"><i class="bi bi-check2 me-1"></i>Terminer</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="gcalPopoverDupBtn"><i class="bi bi-copy me-1"></i>Dupliquer</button>
+      <button type="button" class="btn btn-sm btn-outline-danger" id="gcalPopoverDelBtn"><i class="bi bi-trash3 me-1"></i>Supprimer</button>
+      <button type="button" class="btn btn-sm btn-primary" id="gcalPopoverEditBtn"><i class="bi bi-pencil me-1"></i>Modifier</button>
+    </div>
+  </div>
+</div>
+
+<!-- Create / Edit Event Modal -->
+<div class="gcal-overlay no-print" id="gcalEventModal" role="dialog" aria-modal="true" aria-labelledby="gcalModalTitle" hidden>
+  <div class="gcal-modal-card">
+    <div class="gcal-modal-head">
+      <div class="d-flex align-items-center gap-3 flex-wrap">
+        <h2 class="h5 m-0 fw-bold" id="gcalModalTitle">Nouvel événement</h2>
+        <div class="gcal-kind-tabs" role="tablist" aria-label="Type d'élément">
+          <button type="button" class="gcal-kind-tab active" role="tab" data-kind-tab="event" aria-selected="true"><i class="bi bi-calendar-event me-1"></i>Événement</button>
+          <button type="button" class="gcal-kind-tab" role="tab" data-kind-tab="task" aria-selected="false"><i class="bi bi-check2-circle me-1"></i>Tâche</button>
+        </div>
+      </div>
+      <button type="button" class="gcal-icon-btn" data-close-editor aria-label="Fermer"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <form id="gcalEventForm" class="gcal-modal-form" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="gcal-modal-body">
+        <div class="alert alert-danger py-2 px-3 mb-0 small" id="gcalFormError" role="alert" tabindex="-1" hidden></div>
+        <div>
+          <label for="gcalTitleInput" class="form-label small fw-semibold mb-1">Titre *</label>
+          <input type="text" class="form-control" id="gcalTitleInput" maxlength="200" required placeholder="Ajouter un titre">
+        </div>
+        <div class="row g-2 align-items-end">
+          <div class="col-12 col-sm-6">
+            <label for="gcalDateInput" class="form-label small fw-semibold mb-1">Date *</label>
+            <input type="date" class="form-control form-control-sm" id="gcalDateInput" required>
+          </div>
+          <div class="col-12 col-sm-6">
+            <div class="form-check mb-1">
+              <input class="form-check-input" type="checkbox" id="gcalAllDayInput">
+              <label class="form-check-label small" for="gcalAllDayInput">Toute la journée</label>
+            </div>
+          </div>
+        </div>
+        <div class="row g-2 gcal-time-fields" id="gcalTimeFields">
+          <div class="col-6">
+            <label for="gcalTimeInput" class="form-label small fw-semibold mb-1">Heure de début</label>
+            <input type="time" class="form-control form-control-sm" id="gcalTimeInput" value="09:00">
+          </div>
+          <div class="col-6">
+            <label for="gcalDurationInput" class="form-label small fw-semibold mb-1">Durée</label>
+            <select class="form-select form-select-sm" id="gcalDurationInput">
+              <option value="15">15 min</option>
+              <option value="30">30 min</option>
+              <option value="45">45 min</option>
+              <option value="60" selected>1 heure</option>
+              <option value="90">1 h 30</option>
+              <option value="120">2 heures</option>
+              <option value="180">3 heures</option>
+              <option value="240">4 heures</option>
+              <option value="480">8 heures</option>
+            </select>
+          </div>
+        </div>
+        <div class="row g-2">
+          <div class="col-6 col-sm-4">
+            <label for="gcalCategoryInput" class="form-label small fw-semibold mb-1">Agenda</label>
+            <select class="form-select form-select-sm" id="gcalCategoryInput">
+              <option value="general">Général</option>
+              <option value="client">Client</option>
+              <option value="fournisseur">Fournisseur</option>
+              <option value="livraison">Livraison</option>
+              <option value="paiement">Paiement</option>
+              <option value="rappel">Rappel</option>
+              <option value="urgent">Urgent</option>
+            </select>
+          </div>
+          <div class="col-6 col-sm-4">
+            <label for="gcalPriorityInput" class="form-label small fw-semibold mb-1">Priorité</label>
+            <select class="form-select form-select-sm" id="gcalPriorityInput">
+              <option value="low">Basse</option>
+              <option value="normal" selected>Normale</option>
+              <option value="high">Haute</option>
+            </select>
+          </div>
+          <div class="col-12 col-sm-4">
+            <label for="gcalRecurrenceInput" class="form-label small fw-semibold mb-1">Récurrence</label>
+            <select class="form-select form-select-sm" id="gcalRecurrenceInput">
+              <option value="none">Aucune</option>
+              <option value="daily">Tous les jours</option>
+              <option value="weekly">Chaque semaine</option>
+              <option value="monthly">Chaque mois</option>
+              <option value="yearly">Chaque année</option>
+            </select>
+          </div>
+        </div>
+        <div id="gcalLocationField">
+          <label for="gcalLocationInput" class="form-label small fw-semibold mb-1">Lieu</label>
+          <input type="text" class="form-control form-control-sm" id="gcalLocationInput" maxlength="200" placeholder="Ex : Entrepôt, Adresse client...">
+        </div>
+        <div id="gcalTaskFields" hidden>
+          <div class="row g-2 align-items-end mb-2">
+            <div class="col-8">
+              <label for="gcalTaskListInput" class="form-label small fw-semibold mb-1">Liste de tâches</label>
+              <input type="text" class="form-control form-control-sm" id="gcalTaskListInput" list="gcalTaskListsData" maxlength="60" placeholder="Mes tâches">
+              <datalist id="gcalTaskListsData"></datalist>
+            </div>
+            <div class="col-4">
+              <div class="form-check mb-1">
+                <input class="form-check-input" type="checkbox" id="gcalStarredInput">
+                <label class="form-check-label small" for="gcalStarredInput"><i class="bi bi-star-fill text-warning me-1"></i>Suivie</label>
+              </div>
+            </div>
+          </div>
+          <div>
+            <label for="gcalSubtaskNewInput" class="form-label small fw-semibold mb-1">Sous-tâches</label>
+            <div class="d-flex gap-2 mb-2">
+              <input type="text" class="form-control form-control-sm" id="gcalSubtaskNewInput" maxlength="200" placeholder="Ajouter une sous-tâche...">
+              <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" id="gcalSubtaskAddBtn"><i class="bi bi-plus-lg"></i></button>
+            </div>
+            <div class="gcal-subtask-editor-list" id="gcalSubtaskEditorList"></div>
+          </div>
+        </div>
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <div class="gcal-color-row" role="group" aria-label="Couleur">
+            <button type="button" class="gcal-color-dot color-blue active" data-color="blue" aria-label="Bleu" aria-pressed="true"></button>
+            <button type="button" class="gcal-color-dot color-mint" data-color="mint" aria-label="Vert" aria-pressed="false"></button>
+            <button type="button" class="gcal-color-dot color-yellow" data-color="yellow" aria-label="Jaune" aria-pressed="false"></button>
+            <button type="button" class="gcal-color-dot color-rose" data-color="rose" aria-label="Rouge" aria-pressed="false"></button>
+            <button type="button" class="gcal-color-dot color-lavender" data-color="lavender" aria-label="Violet" aria-pressed="false"></button>
+            <button type="button" class="gcal-color-dot color-black" data-color="black" aria-label="Ardoise" aria-pressed="false"></button>
+          </div>
+          <div class="d-flex gap-3">
+            <div class="form-check m-0"><input class="form-check-input" type="checkbox" id="gcalPinnedInput"><label class="form-check-label small" for="gcalPinnedInput">Épingler</label></div>
+            <div class="form-check m-0"><input class="form-check-input" type="checkbox" id="gcalDoneInput"><label class="form-check-label small" for="gcalDoneInput">Terminé</label></div>
+          </div>
+        </div>
+        <div>
+          <label for="gcalContentInput" class="form-label small fw-semibold mb-1">Description</label>
+          <textarea class="form-control form-control-sm" id="gcalContentInput" rows="3" maxlength="50000" placeholder="Ajouter des détails..."></textarea>
+        </div>
+      </div>
+      <div class="gcal-modal-foot">
+        <button type="button" class="btn btn-sm btn-outline-danger" id="gcalDeleteBtn" hidden><i class="bi bi-trash3 me-1"></i>Supprimer</button>
+        <div class="d-flex gap-2 ms-auto">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-close-editor>Annuler</button>
+          <button type="submit" class="btn btn-sm btn-primary" id="gcalSaveBtn">Enregistrer</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+<div class="gcal-overlay no-print" id="gcalDeleteModal" role="dialog" aria-modal="true" aria-labelledby="gcalDeleteHeading" hidden>
+  <div class="gcal-modal-card modal-sm">
+    <div class="gcal-modal-head">
+      <h2 class="h6 m-0 fw-bold" id="gcalDeleteHeading">Supprimer l'événement</h2>
+      <button type="button" class="gcal-icon-btn" data-close-delete aria-label="Fermer"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="gcal-modal-body">
+      <p class="small mb-0">Supprimer définitivement <strong id="gcalDeleteTargetTitle"></strong> ?</p>
+    </div>
+    <div class="gcal-modal-foot justify-content-end">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-close-delete>Annuler</button>
+      <button type="button" class="btn btn-sm btn-danger" id="gcalConfirmDeleteBtn">Supprimer</button>
+    </div>
+  </div>
+</div>
+
+<!-- Print Container -->
+<div id="gcalPrintArea" class="d-none">
+  <h1 id="gcalPrintTitle" style="font-size:1.5rem;font-weight:800;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:14px;"></h1>
+  <div id="gcalPrintBody"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" nonce="{{ csp_nonce }}">
+  import { initAgendaApp } from "{{ url_for('static', filename='js/modules/agenda.js') }}";
+
+  const initialEvents = {{ events|tojson|safe if events else '[]' }};
+  const todayISO = {{ (today_iso or '')|tojson|safe }};
+  const csrfToken = {{ (csrf_token or '')|tojson|safe }};
+
+  initAgendaApp({ initialEvents, todayISO, csrfToken });
+</script>
+{% endblock %}
