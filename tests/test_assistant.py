@@ -712,7 +712,7 @@ async def test_delete_operation_tool_action():
                 mock_sales_service.delete_sale_by_id.assert_called_with("raw", 456)
 
                 # 3. Test generic sale fallback mapping when it doesn't exist in finished (so it queries)
-                mock_sales_service.sale_repo.get_sale_detail = AsyncMock(return_value=None)
+                mock_sales_service.queries.matching_sale_kinds = AsyncMock(return_value=["raw"])
                 res_generic_raw = await execute_tool_action("delete_operation", {"tx_kind": "sale", "tx_id": 789})
                 assert res_generic_raw["success"] is True
                 mock_sales_service.delete_sale_by_id.assert_called_with("raw", 789)

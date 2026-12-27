@@ -12,7 +12,7 @@ from app.modules.catalog.schemas import parse_decimal
 
 class PaymentCreate(BaseModel):
     client_id: int = Field(..., gt=0)
-    amount: Decimal = Field(..., gt=0, le=Decimal("99999999.99"))
+    amount: Decimal = Field(..., gt=0, le=Decimal("99999999.99"), decimal_places=2)
     payment_type: str = Field("versement", pattern=r"^(versement|avance)$")
     payment_date: str = Field(..., description="Format YYYY-MM-DD")
     sale_id: int | None = Field(None, gt=0)
@@ -25,7 +25,27 @@ class PaymentCreate(BaseModel):
     def validate_date(cls, v: str) -> str:
         if not re.match(r"^\d{4}-\d{2}-\d{2}$", v):
             raise ValueError("Format de date invalide. Attendu: YYYY-MM-DD")
+        if date.fromisoformat(v) > date.today():
+            raise ValueError("La date de versement ne peut pas être dans le futur.")
         return v
+
+    @model_validator(mode="after")
+    def validate_sale(self) -> PaymentCreate:
+        if self.sale_id is not None and self.raw_sale_id is not None:
+            raise ValueError("Une seule créance peut être ciblée.")
+        if self.payment_type == "avance" and self.sale_link:
+            raise ValueError("Une avance ne peut pas cibler une vente.")
+        if self.sale_kind and not self.sale_link.startswith(self.sale_kind + ":"):
+            raise ValueError("Type de créance incohérent.")
+        return self
+
+    @property
+    def sale_link(self) -> str:
+        if self.sale_id is not None:
+            return f"finished:{self.sale_id}"
+        if self.raw_sale_id is not None:
+            return f"raw:{self.raw_sale_id}"
+        return ""
 
 
 class PaymentUpdate(BaseModel):

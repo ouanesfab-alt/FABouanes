@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from sqlalchemy import Numeric, case, cast, delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from app.core.events import DomainEvent, emit
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
@@ -134,10 +135,10 @@ async def record_stock_movement(
     item_kind: str,
     item_id: int,
     direction: str,
-    quantity: float,
+    quantity: Decimal | float,
     unit: str,
-    stock_before: float,
-    stock_after: float,
+    stock_before: Decimal | float,
+    stock_after: Decimal | float,
     reason: str,
     reference_type: str,
     reference_id: int | None,
@@ -487,6 +488,8 @@ async def _create_purchase_record_impl(
         db.add(p)
         await db.flush()
         purchase_id = p.id
+        if purchase_id is None or p.avg_cost_after is None:
+            raise RuntimeError("Achat sans identifiant ou valorisation.")
 
         stock_before = Decimal(str(material.stock_qty or 0))
         stock_after = round(stock_before + qty_kg, 4)
@@ -534,6 +537,8 @@ async def _create_purchase_record_impl(
         db.add(p)
         await db.flush()
         purchase_id = p.id
+        if purchase_id is None or p.avg_cost_after is None:
+            raise RuntimeError("Achat sans identifiant ou valorisation.")
 
         stock_before = Decimal(str(product.stock_qty or 0))
         stock_after = round(stock_before + qty_kg, 4)
@@ -558,7 +563,8 @@ async def _create_purchase_record_impl(
             db=db,
         )
 
-    await _recalc_purchase_document_totals_impl(document_id, db)
+    if document_id is not None:
+        await _recalc_purchase_document_totals_impl(document_id, db)
     invalidate_cache_domains("purchases", "catalog", "sales_sellable_items", "productions_context", "dashboard")
     emit(DomainEvent("create", "purchase", purchase_id, f"Achat #{purchase_id}", after=None))
     return purchase_id
@@ -669,6 +675,8 @@ async def _create_sale_record_impl(
         db.add(s)
         await db.flush()
         row_id = s.id
+        if row_id is None:
+            raise RuntimeError("Vente sans identifiant.")
 
         stock_after = stock_before - qty_kg
         item.stock_qty = Decimal(str(stock_after))
@@ -691,7 +699,8 @@ async def _create_sale_record_impl(
             db.add(p)
             await db.flush()
 
-        await _recalc_sale_document_totals_impl(document_id, db)
+        if document_id is not None:
+            await _recalc_sale_document_totals_impl(document_id, db)
         invalidate_cache_domains("sales", "sales_sellable_items", "client", "dashboard")
         if client_id:
             invalidate_client_cache(client_id)
@@ -743,6 +752,8 @@ async def _create_sale_record_impl(
     db.add(rs)
     await db.flush()
     row_id = rs.id
+    if row_id is None:
+        raise RuntimeError("Vente sans identifiant.")
 
     stock_after = stock_before - qty_kg
     item.stock_qty = Decimal(str(stock_after))
@@ -765,7 +776,8 @@ async def _create_sale_record_impl(
         db.add(p)
         await db.flush()
 
-    await _recalc_sale_document_totals_impl(document_id, db)
+    if document_id is not None:
+        await _recalc_sale_document_totals_impl(document_id, db)
     invalidate_cache_domains("sales", "sales_sellable_items", "client", "dashboard")
     if client_id:
         invalidate_client_cache(client_id)
@@ -793,17 +805,32 @@ async def load_reversible_purchase(db: AsyncSession, purchase_id: int) -> Purcha
     return row
 
 
+async def lock_purchase_item(
+    db: AsyncSession, row: Purchase
+) -> tuple[int, RawMaterial | FinishedProduct] | None:
+    if row.finished_product_id is not None:
+        item_id = row.finished_product_id
+        item: RawMaterial | FinishedProduct | None = await load_for_update(db, FinishedProduct, item_id)
+    elif row.raw_material_id is not None:
+        item_id = row.raw_material_id
+        item = await load_for_update(db, RawMaterial, item_id)
+    else:
+        return None
+    return (item_id, item) if item is not None else None
+
+
 async def _reverse_purchase_impl(purchase_id: int, db: AsyncSession) -> bool:
     row = await load_reversible_purchase(db, purchase_id)
     if not row:
         return False
 
     finished = row.finished_product_id is not None
-    model = FinishedProduct if finished else RawMaterial
-    item_id = row.finished_product_id if finished else row.raw_material_id
-    item = await load_for_update(db, model, item_id)
+    locked = await lock_purchase_item(db, row)
+    if locked is None:
+        return False
+    item_id, item = locked
     qty_kg = qty_to_kg(row.quantity, row.unit)
-    if not item or Decimal(str(item.stock_qty)) < qty_kg:
+    if Decimal(str(item.stock_qty)) < qty_kg:
         return False
     stock_before = Decimal(str(item.stock_qty))
     stock_after = stock_before - qty_kg
@@ -904,9 +931,16 @@ async def _reverse_sale_impl(kind: str, row_id: int, db: AsyncSession) -> bool:
     return True
 
 
+def _production_quantity(value: Decimal | float) -> Decimal:
+    quantity = Decimal(str(value))
+    if not quantity.is_finite() or quantity <= 0 or quantity != round(quantity, 4):
+        raise ValidationError("La quantité doit être positive avec quatre décimales maximum.")
+    return quantity
+
+
 async def apply_raw_material_consumption(
     material,
-    qty: float,
+    qty: Decimal | float,
     reference_type: str,
     reference_id: int,
     reason: str = "production",
@@ -920,12 +954,11 @@ async def _apply_raw_material_consumption_impl(
     material, qty: Decimal | float, reference_type: str, reference_id: int, reason: str, db: AsyncSession
 ) -> None:
     material_id = int(material["id"] if isinstance(material, dict) else getattr(material, "id", material))
-    db_material_res = await db.execute(select(RawMaterial).where(RawMaterial.id == material_id).with_for_update())
-    db_material = db_material_res.scalar_one_or_none()
+    qty_dec = _production_quantity(qty)
+    db_material = await load_for_update(db, RawMaterial, material_id)
     if not db_material:
         raise ValueError(f"Matière première introuvable: {material_id}")
     stock_before = Decimal(str(db_material.stock_qty or 0))
-    qty_dec = Decimal(str(qty or 0))
     stock_diff = stock_before - qty_dec
     if stock_diff < -Decimal("1e-9"):
         raise ValueError(f"Stock insuffisant pour {db_material.name}.")
@@ -960,26 +993,35 @@ async def _apply_finished_production_impl(
     batch: ProductionBatch | None = None,
 ) -> None:
     product_id = int(product["id"] if isinstance(product, dict) else getattr(product, "id", product))
+    out_qty_dec = _production_quantity(output_qty)
+    total_cost_dec = Decimal(str(total_cost))
+    if not total_cost_dec.is_finite() or total_cost_dec < 0:
+        raise ValidationError("Coût de production invalide.")
+    if batch is not None:
+        if batch.id != reference_id:
+            raise ValidationError("Référence de lot incorrecte.")
+        batch = await load_for_update(db, ProductionBatch, reference_id)
+        if batch is None or batch.finished_product_id != product_id:
+            raise ValidationError("Le lot ne correspond pas au produit fabriqué.")
+        if batch.stock_qty_before is not None:
+            raise ValidationError("Ce lot a déjà été ajouté au stock.")
+        if batch.output_quantity != out_qty_dec or batch.production_cost != total_cost_dec:
+            raise ValidationError("Quantité ou coût différent du lot enregistré.")
     db_product = await load_for_update(db, FinishedProduct, product_id)
     if not db_product:
         raise ValueError(f"Produit fini introuvable: {product_id}")
     stock_before = Decimal(str(db_product.stock_qty or 0))
-    out_qty_dec = Decimal(str(output_qty or 0))
-    total_cost_dec = Decimal(str(total_cost or 0))
     stock_after = round(stock_before + out_qty_dec, 4)
-    batch_unit_cost = total_cost_dec / out_qty_dec if out_qty_dec > Decimal("0") else Decimal("0.0")
     if stock_before <= Decimal("0"):
-        new_avg = round(batch_unit_cost, 4)
+        new_avg = round(total_cost_dec / out_qty_dec, 4)
     else:
         current_value = stock_before * Decimal(str(db_product.avg_cost or 0))
         new_value = current_value + total_cost_dec
-        new_avg = round(new_value / stock_after, 4) if stock_after > Decimal("0") else batch_unit_cost
+        new_avg = round(new_value / stock_after, 4)
     current_sale_price = Decimal(str(db_product.sale_price or 0))
     sale_price = round(current_sale_price if current_sale_price > Decimal("0") else new_avg * Decimal("1.15"), 2)
 
     if batch is not None:
-        if batch.id != reference_id or batch.finished_product_id != product_id:
-            raise ValidationError("Le lot ne correspond pas au produit fabriqué.")
         batch.stock_qty_before = stock_before
         batch.avg_cost_before = Decimal(str(db_product.avg_cost or 0))
         batch.avg_cost_after = new_avg
@@ -1022,7 +1064,7 @@ async def _reverse_production_impl(batch_id: int, db: AsyncSession) -> bool:
     items = items_res.scalars().all()
     material_ids = {item.raw_material_id for item in items}
     material_res = await db.execute(
-        select(RawMaterial).where(RawMaterial.id.in_(material_ids)).order_by(RawMaterial.id).with_for_update()
+        select(RawMaterial).where(col(RawMaterial.id).in_(material_ids)).order_by(RawMaterial.id).with_for_update()
         .execution_options(populate_existing=True)
     )
     materials = {material.id: material for material in material_res.scalars().all()}

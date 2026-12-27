@@ -205,6 +205,8 @@ async def mobile_record_payment(
             payment_date=payload.payment_date,
             notes=payload.notes or "",
             recorded_by=int(user["id"]),
+            payment_type=payload.payment_type,
+            sale_link=payload.sale_link,
         )
         return result
     except Exception as e:

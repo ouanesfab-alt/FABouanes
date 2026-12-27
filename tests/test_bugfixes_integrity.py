@@ -250,51 +250,31 @@ async def test_purchase_service_empty_lines_validation():
 
 
 @pytest.mark.asyncio
+@pytest.mark.integration
 async def test_create_production_accepts_dict_with_items():
-    """Verify ProductionService.create_production handles dict with items (schema format)."""
     from datetime import date
+    from uuid import uuid4
+    from app.core.uow import unit_of_work
+    from app.core.models import FinishedProduct, ProductionBatch, RawMaterial
     from app.modules.production.service import ProductionService
 
-    session = AsyncMock()
-    service = ProductionService(session)
-
-    mock_prod = MagicMock()
-    mock_prod.model_dump.return_value = {"id": 1, "name": "Aliment Bovin", "stock_qty": 100.0, "avg_cost": 20.0}
-    mock_mat = MagicMock()
-    mock_mat.model_dump.return_value = {"id": 10, "name": "Mais", "stock_qty": 500.0, "avg_cost": 15.0}
-
-    async def mock_execute(stmt):
-        m = MagicMock()
-        sql_str = str(stmt)
-        if "finished_products" in sql_str:
-            m.scalar_one_or_none.return_value = mock_prod
-        elif "raw_materials" in sql_str:
-            m.scalars.return_value.all.return_value = [mock_mat]
-        return m
-
-    session.execute = mock_execute
-    session.add = MagicMock()
-    session.flush = AsyncMock()
-
-    payload = {
-        "finished_product_id": 1,
-        "output_quantity": 50.0,
-        "production_date": date.today().isoformat(),
-        "notes": "Test batch",
-        "save_recipe": False,
-        "items": [{"raw_material_id": 10, "quantity": 40.0}],
-    }
-
-    with patch("app.modules.production.service.apply_raw_material_consumption", new=AsyncMock()), \
-         patch("app.modules.production.service.apply_finished_production", new=AsyncMock()), \
-         patch("app.modules.production.service.log_activity"), \
-         patch("app.modules.production.service.audit_event"), \
-         patch("app.modules.production.service.mark_backup_needed"), \
-         patch("app.modules.production.service.invalidate_sellable_items_cache"):
-        res = await service.create_production(payload)
-
-    assert "batch_id" in res
-    assert res["remainder"] == 10.0
+    async with unit_of_work(auto_commit=False) as session:
+        product = FinishedProduct(name=uuid4().hex, stock_qty=100, avg_cost=20)
+        raw = RawMaterial(name=uuid4().hex, stock_qty=500, avg_cost=15)
+        session.add_all([product, raw])
+        await session.flush()
+        result = await ProductionService(session).create_production({
+            "finished_product_id": product.id,
+            "output_quantity": 50,
+            "production_date": date.today().isoformat(),
+            "notes": "Test batch",
+            "save_recipe": False,
+            "items": [{"raw_material_id": raw.id, "quantity": 40}],
+        })
+        batch = await session.get(ProductionBatch, result["batch_id"])
+        assert result["remainder"] == 10
+        assert batch.production_cost == 600
+        assert (product.stock_qty, raw.stock_qty) == (150, 460)
 
 
 @pytest.mark.asyncio

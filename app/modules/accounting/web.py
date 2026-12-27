@@ -418,7 +418,7 @@ async def operations_page(request: Request, db: AsyncSession = Depends(get_async
                 "due",
             ]
             for row in data:
-                ws.append([str(row.get(f) or "") if row.get(f) is not None else "" for f in fieldnames])
+                ws.append([row.get(field) for field in fieldnames])
 
             ws.freeze_panes = "A2"
             bold_font = Font(bold=True)
@@ -426,9 +426,11 @@ async def operations_page(request: Request, db: AsyncSession = Depends(get_async
                 cell.font = bold_font
 
             for col in ws.columns:
-                max_len = max(len(str(cell.value or "")) for cell in col)
-                col_letter = openpyxl.utils.get_column_letter(col[0].column)
-                ws.column_dimensions[col_letter].width = max(max_len + 3, 10)
+                for cell in col:
+                    if cell.data_type == "f":
+                        cell.data_type = "s"
+                max_len = max(len(str(cell.value)) for cell in col if cell.value is not None)
+                ws.column_dimensions[col[0].column_letter].width = min(80, max(max_len + 3, 10))
 
             filename = f"transactions_{date.today().isoformat()}.xlsx"
             out_buf = io.BytesIO()

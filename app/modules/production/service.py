@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, TypedDict
 
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from app.modules.admin.activity_service import log_activity
 from app.core.audit import audit_event
@@ -37,6 +39,13 @@ from app.modules.catalog.schemas import parse_decimal
 from app.modules.catalog.stock_service import apply_finished_production, apply_raw_material_consumption, reverse_production
 
 logger = logging.getLogger("fabouanes.production")
+
+
+class RecipeLine(TypedDict):
+    material: dict[str, Any]
+    qty: Decimal
+    unit_cost: Decimal
+    line_cost: Decimal
 
 
 class ProductionService:
@@ -164,21 +173,21 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
             raise ValueError("Chaque quantité doit être positive avec quatre décimales maximum.")
         valid_inputs.append((int(raw_id), qty))
 
-    recipe_lines = []
+    recipe_lines: list[RecipeLine] = []
     total_cost = Decimal("0.00")
     total_recipe_qty = Decimal("0.00")
 
     if valid_inputs:
         ids_to_query = sorted({x[0] for x in valid_inputs})
         materials_res = await db.execute(
-            select(RawMaterial).where(RawMaterial.id.in_(ids_to_query)).order_by(RawMaterial.id).with_for_update()
+            select(RawMaterial).where(col(RawMaterial.id).in_(ids_to_query)).order_by(RawMaterial.id).with_for_update()
             .execution_options(populate_existing=True)
         )
         materials_rows = [m.model_dump() for m in materials_res.scalars().all()]
         materials_map = {m["id"]: m for m in materials_rows}
 
         from collections import defaultdict
-        needed_by_raw = defaultdict(Decimal)
+        needed_by_raw: defaultdict[int, Decimal] = defaultdict(Decimal)
         for raw_id, qty in valid_inputs:
             needed_by_raw[raw_id] += qty
 
@@ -190,7 +199,7 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
                 raise ValueError(f"Stock insuffisant pour {material['name']}.")
 
         for raw_id, qty in valid_inputs:
-            material = materials_map.get(raw_id)
+            material = materials_map[raw_id]
             unit_cost = Decimal(str(material["avg_cost"]))
             line_cost = qty * unit_cost
             recipe_lines.append(
@@ -225,6 +234,8 @@ async def _create_production_from_form_impl(form, db: AsyncSession):
     db.add(batch)
     await db.flush()
     batch_id = batch.id
+    if batch_id is None:
+        raise RuntimeError("Lot de production sans identifiant.")
 
     for line in recipe_lines:
         item = ProductionBatchItem(
@@ -334,7 +345,7 @@ async def _update_production_notes_impl(
         raise ValueError("Production introuvable.")
     before = dict(before_row._mapping)
 
-    updates = {}
+    updates: dict[str, date | str] = {}
     if production_date:
         parsed_date = (
             production_date if isinstance(production_date, date) else date.fromisoformat(str(production_date).strip())
@@ -375,7 +386,7 @@ async def save_recipe_definition(
     finished_id: int,
     recipe_name: str,
     notes: str,
-    recipe_lines: list[dict[str, Any]],
+    recipe_lines: Sequence[Mapping[str, Any]],
     user_id: int | None = None,
     db: AsyncSession | None = None,
 ) -> int | None:
@@ -389,7 +400,7 @@ async def _save_recipe_definition_impl(
     finished_id: int,
     recipe_name: str,
     notes: str,
-    recipe_lines: list[dict[str, Any]],
+    recipe_lines: Sequence[Mapping[str, Any]],
     user_id: int | None,
     db: AsyncSession,
 ) -> int | None:

@@ -94,7 +94,7 @@ async def handle_operations(
         async with unit_of_work(session_factory=lambda: session_maker) as session:
             service = PurchaseService(session)
             res = await service.create_purchase_from_form(schema)
-        return {"success": True, "purchase_id": res.get("purchase_id") or res.get("document_id")}
+        return {"success": True, "purchase_id": res.get("first_purchase_id") or res.get("purchase_id") or res.get("document_id")}
 
     elif func_name == "add_payment":
         client_id = int(func_args.get("client_id"))
@@ -122,15 +122,15 @@ async def handle_operations(
                 from app.modules.sales.service import SalesService
 
                 service = SalesService(session)
-                kind = "finished"
-                if tx_kind == "sale_raw":
-                    kind = "raw"
-                elif tx_kind == "sale_finished":
-                    kind = "finished"
+                if tx_kind == "sale":
+                    kinds = await service.queries.matching_sale_kinds(tx_id)
+                    if not kinds:
+                        return {"error": f"Vente {tx_id} introuvable."}
+                    if len(kinds) > 1:
+                        return {"error": "Numéro de vente ambigu. Précisez sale_finished ou sale_raw."}
+                    kind = kinds[0]
                 else:
-                    before_finished = await service.sale_repo.get_sale_detail("finished", tx_id)
-                    if not before_finished:
-                        kind = "raw"
+                    kind = "raw" if tx_kind == "sale_raw" else "finished"
                 success = await service.delete_sale_by_id(kind, tx_id)
             elif tx_kind == "purchase":
                 from app.modules.purchases.service import PurchaseService
@@ -446,7 +446,7 @@ async def handle_operations(
         product_type = str(func_args.get("product_type", "all")).strip().lower()
         product_name = str(func_args.get("product_name", "")).strip().lower()
 
-        from sqlmodel import select
+        from sqlmodel import col, select
 
         from app.core.models import FinishedProduct, RawMaterial
 
@@ -457,7 +457,7 @@ async def handle_operations(
             if product_type in ("finished", "all"):
                 stmt = select(FinishedProduct)
                 if product_name:
-                    stmt = stmt.where(FinishedProduct.name.like(f"%{product_name}%"))
+                    stmt = stmt.where(col(FinishedProduct.name).icontains(product_name, autoescape=True))
                 res = await session.execute(stmt)
                 for item in res.scalars().all():
                     finished_list.append(
@@ -475,7 +475,7 @@ async def handle_operations(
             if product_type in ("raw", "all"):
                 stmt = select(RawMaterial)
                 if product_name:
-                    stmt = stmt.where(RawMaterial.name.like(f"%{product_name}%"))
+                    stmt = stmt.where(col(RawMaterial.name).icontains(product_name, autoescape=True))
                 res = await session.execute(stmt)
                 for item in res.scalars().all():
                     raw_list.append(
