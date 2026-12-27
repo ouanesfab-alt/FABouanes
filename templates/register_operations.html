@@ -1,17 +1,45 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="container py-3">
+<style nonce="{{ csp_nonce }}">
+  .ledger { max-width:1420px; margin:auto; padding:1rem clamp(0px,1vw,1.5rem) 6rem }
+  .ledger-panel { background:var(--bs-body-bg); border:1px solid var(--bs-border-color); border-radius:18px; overflow:hidden; margin-top:1.5rem }
+  .ledger .ledger-block { padding:clamp(1rem,2.4vw,2rem); min-width:0 }
+  .ledger .ledger-title { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem }
+  .ledger .register-grid { max-height:32vh; border-radius:0; border-inline:none }
+  .ledger .ledger-entry { border-top:4px solid var(--bs-success); background:var(--bs-body-bg) }
+  .ledger #confirmation { padding:1.4rem; margin-top:1.5rem; background:var(--bs-tertiary-bg); border-radius:14px; scroll-margin-top:8rem }
+  .ledger .form-label { font-weight:600 }
+  .ledger .alert { margin:1rem; overflow-wrap:anywhere }
+  .ledger .ledger-client { display:flex; gap:1rem 2rem; flex-wrap:wrap; justify-content:space-between; margin:0; padding:1rem clamp(1rem,2.4vw,2rem); background:var(--bs-tertiary-bg) }
+  .ledger .ledger-client strong { font-variant-numeric:tabular-nums }
+  .ledger .ledger-entry .btn:not(.btn-sm) { min-height:44px }
+  @media(max-width:600px) {
+    .ledger .ledger-block { padding:1rem .85rem }
+    .ledger .register-grid { max-height:24vh }
+    .ledger button[name=action] { width:100%; white-space:normal }
+  }
+</style>
+<div class="ledger">
   {% set register_tab = 'clients' %}
   {% include 'partials/_register_header.html' %}
   <a href="/bons/registre?book={{ book }}&amp;sheet={{ sheet }}">← Retour au classeur</a>
-  <h1 class="h4 mt-3 text-break">{{ selected.name if selected else 'Classeur indisponible' }} · {{ title }}</h1>
+  <article class="ledger-panel">
+  <header class="ledger-title ledger-block">
+    <div class="text-break"><h2 class="h4 mb-2">{{ selected.name if selected else 'Classeur indisponible' }}</h2>
+      <span class="text-body-secondary"><i class="bi bi-file-earmark-spreadsheet"></i> {{ title }}{% if history %} · {{ history.rows|length }} lignes historiques{% endif %}</span>
+    </div>
+    {% if history %}<div>Solde Excel<br><strong class="fs-4">{{ history.balance }} DA</strong></div>{% endif %}
+  </header>
   {% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
   {% if issue %}<p class="alert alert-warning">{{ issue }}</p>{% endif %}
-  {% if history %}
-  <p>{{ history.rows|length }} lignes historiques · Solde Excel : <strong>{{ history.balance }} DA</strong></p>
+  {% if blocked %}
+  <p class="ledger-block">Écriture bloquée. Vérifiez la feuille dans le classeur original, puis rouvrez-la. Aucune opération enregistrée.</p>
+  {% else %}
+  {% if content %}
+  {% include 'partials/_register_grid.html' %}
   {% endif %}
   {% if not link %}
-  <section class="card p-3">
+  <section class="ledger-block">
     <h2 class="h5">Associer à un client ERP</h2>
     <p>Les lignes historiques manquantes seront importées sans rejouer les ventes, les versements ou le stock.
        Sur un compte vierge, le solde Excel deviendra le solde d’ouverture. Un écart sur un compte existant bloque la reprise.</p>
@@ -35,7 +63,7 @@
     {% endif %}
   </section>
   {% else %}
-  <p>Client ERP : <strong>{{ client.name }}</strong> · Solde ERP : <strong>{{ balance }} DA</strong></p>
+  <p class="ledger-client"><span>Client ERP : <strong>{{ client.name }}</strong></span><span>Solde ERP : <strong>{{ balance }} DA</strong></span></p>
   {% if queue %}
   <section class="alert alert-warning">
     <h2 class="h6">{{ queue|length }} opération(s) ERP en attente dans Excel</h2>
@@ -73,13 +101,13 @@
   <p class="alert alert-info">Ajout externe : saisissez l’opération correspondant exactement aux lignes ci-dessus.
     Seul l’ERP sera mis à jour après votre confirmation. Ne validez pas une opération déjà enregistrée.</p>
   {% endif %}
-  <form method="post" class="card p-3 mb-3">
+  <form method="post" class="ledger-block ledger-entry">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="token" value="{{ values.token }}">
     {% if appended %}<input type="hidden" name="external" value="{{ history.digest }}">{% endif %}
     {% if latest %}<input type="hidden" name="event" value="{{ latest.id }}">{% endif %}
-    <h2 class="h5">Nouvelle opération</h2>
-    <div class="row g-2">
+    <h3 class="h5 mb-4">{% if appended %}Rapprocher l’ajout Excel{% elif queue or not content %}Nouvelle opération · synchronisation différée{% else %}Insérer à partir de la ligne {{ history.last_row + 1 }} · {{ title }}{% endif %}</h3>
+    <div class="row g-4">
       <div class="col-md-6"><label for="day" class="form-label">Date</label>
         <input type="date" class="form-control" id="day" name="day" required value="{{ values.day }}"></div>
       <div class="col-md-6"><label for="kind" class="form-label">Opération</label>
@@ -107,7 +135,7 @@
       <button class="btn btn-outline-primary" name="action" value="review">Vérifier l’opération</button>
     </div>
     {% if review %}
-    <section class="mt-3 border rounded-3 p-3" id="confirmation" aria-live="polite">
+    <section id="confirmation" tabindex="-1" aria-live="polite">
       <h2 class="h5">Contrôle avant enregistrement</h2>
       {% for name, quantity, total in review %}
       <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 border-bottom py-2">
@@ -124,17 +152,22 @@
       <button class="btn btn-success" name="action" value="confirm">Valider l’ajout Excel dans l’ERP</button>
       {% else %}
       <p>La validation enregistre l’opération dans l’ERP. Si Excel est indisponible, la synchronisation reste en attente.</p>
-      <button class="btn btn-success" name="action" value="confirm">Confirmer dans l’ERP et synchroniser</button>
+      <button class="btn btn-success" name="action" value="confirm">{% if queue or not content %}Enregistrer dans l’ERP et mettre en attente{% else %}Insérer dans Excel et enregistrer dans l’ERP{% endif %}</button>
       {% endif %}
     </section>
     {% endif %}
   </form>
   {% endif %}
   {% endif %}
+  {% endif %}
+  </article>
 </div>
 {% endblock %}
 {% block scripts %}
 <script nonce="{{ csp_nonce }}">
+  const ledgerGrid = document.querySelector('.ledger .register-grid');
+  if (ledgerGrid) ledgerGrid.scrollTop = ledgerGrid.scrollHeight;
+  document.getElementById('confirmation')?.focus();
   const registerKind = document.getElementById('kind');
   if (registerKind) {
     const updateInputs = () => {

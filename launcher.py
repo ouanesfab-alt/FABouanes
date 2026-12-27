@@ -1220,8 +1220,31 @@ def show_startup_splash(port: int, timeout: float = 45.0) -> bool:
 WINDOW_STATE_FILE = DATA_DIR / "window_state.json"
 
 class DesktopApi:
-    def __init__(self, window_ref=None):
+    def __init__(self, window_ref=None, app_url=""):
         self._window = window_ref
+        self._app_url = app_url
+
+    def choose_register_folder(self):
+        from urllib.parse import urlsplit
+
+        import webview
+
+        from app.modules.workbooks.folders import remember_folder
+
+        current = urlsplit(self._window.get_current_url())
+        origin = urlsplit(self._app_url)
+        if (current.scheme, current.netloc) != (origin.scheme, origin.netloc) or current.path != "/bons/registre":
+            return None
+        dialog = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
+        selection = self._window.create_file_dialog(dialog, allow_multiple=False)
+        if not selection:
+            return None
+        try:
+            return {"token": remember_folder(selection[0])}
+        except ValueError:
+            return {"error": "Aucun classeur .xlsx dans ce dossier."}
+        except OSError:
+            return {"error": "Dossier inaccessible. Vérifiez les droits de lecture."}
 
     def set_window(self, win):
         self._window = win
@@ -1545,7 +1568,7 @@ def open_ui(url: str) -> None:
         # Vider le cache HTTP de WebView2 uniquement lors d'une mise à jour ou avec --clear-cache
         clear_webview_http_cache(force=("--clear-cache" in LAUNCH_ARGS))
 
-        api = DesktopApi()
+        api = DesktopApi(app_url=url)
         w_state = load_window_state()
         w_width = w_state.get("width", 1360)
         w_height = w_state.get("height", 860)

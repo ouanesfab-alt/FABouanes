@@ -1,3 +1,4 @@
+import os
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
@@ -30,6 +31,30 @@ def operation():
         Entry(date(2026, 1, 2), "Aliment Croissance", Decimal("12000"), Decimal("0")),
         Entry(date(2026, 1, 2), "Versement", Decimal("0"), Decimal("400")),
     ]
+
+
+@pytest.mark.parametrize("external_edit", [False, True])
+def test_retry_rechecks_original(ledger, monkeypatch, external_edit):
+    result = prepare(ledger, "Sheet", operation(), Decimal(100), sha256(ledger.read_bytes()).hexdigest())
+    replace = os.replace
+    attempts = []
+
+    def transient_lock(source, target):
+        attempts.append(target)
+        if len(attempts) == 1:
+            if external_edit:
+                ledger.write_bytes(b"edited")
+            raise PermissionError
+        replace(source, target)
+
+    monkeypatch.setattr(os, "replace", transient_lock)
+    if external_edit:
+        with pytest.raises(Conflict):
+            publish(ledger, result)
+        assert ledger.read_bytes() == b"edited" and len(attempts) == 1
+    else:
+        publish(ledger, result)
+        assert ledger.read_bytes() == result.data and len(attempts) == 2
 
 
 def test_append_preserves_history_and_replay(ledger):

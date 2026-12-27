@@ -33,6 +33,7 @@ class History:
     digest: str
     rows: list[list[str]]
     balance: Decimal
+    last_row: int = 0
 
 
 def money(value) -> Decimal:
@@ -66,7 +67,7 @@ def inspect_history(path: Path, sheet: str) -> History:
             rows.append([day, str(label or ""), str(debit), str(credit), str(money(balance))])
         if not rows:
             raise Conflict("Aucune opération à rapprocher.")
-        return History(sha256(data).hexdigest(), rows, balance)
+        return History(sha256(data).hexdigest(), rows, balance, number)
     finally:
         workbook.close()
 

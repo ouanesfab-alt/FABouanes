@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from app.core.models import Client, FinishedProduct
 from app.core.uow import unit_of_work
+from app.modules.workbooks.folders import remember_folder
 from app.modules.workbooks.sync import debt
 
 pytestmark = [pytest.mark.integration]
@@ -131,28 +132,44 @@ async def _clear_order(client_id, product_id):
             await db.execute(text(statement), {"client": client_id, "product": product_id})
 
 
-def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_server, tmp_path, monkeypatch):
+@pytest.mark.parametrize("width", [360, 768, 1440])
+def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_server, tmp_path, monkeypatch, width):
     monkeypatch.setenv("FAB_REGISTER_DIR", str(tmp_path))
+    monkeypatch.setenv("FAB_DATA_DIR", str(tmp_path / "settings"))
     monkeypatch.setenv("FAB_REGISTER_WRITE", "1")
     workbook = Workbook()
     workbook.active.append(["Date", "Désignation", "Montant à payer", "Versement", "Reste à payer"])
     workbook.active.append(["01/01/2025", "Ancien solde", 1500, 0, 1500])
-    path = tmp_path / "Ferme.xlsx"
+    recent = tmp_path / "Récent"
+    recent.mkdir()
+    path = recent / "Ferme.xlsx"
     workbook.save(path)
     original = path.read_bytes()
+    archive = tmp_path / path.name
+    archive.write_bytes(original)
     client_id, product_id, name = erp_client.portal.call(_seed_order)
     try:
         with sync_playwright() as driver:
             browser = driver.chromium.launch(headless=True)
-            page = browser.new_page(service_workers="block")
+            page = browser.new_page(viewport={"width": width, "height": 900}, service_workers="block")
             page.set_default_timeout(6000)
             _login(page, local_server, erp_credentials)
             page.goto(local_server + "/bons/registre")
+            page.evaluate("token => window.pywebview = {api:{choose_register_folder: async () => ({token})}}",
+                          remember_folder(str(recent)))
+            page.locator("#register-choose").click()
+            expect(page.locator(".register-folders strong")).to_contain_text("Récent")
             page.locator("#register-list a").first.click()
-            page.get_by_text("Nouvelle opération", exact=True).click()
+            page.get_by_text("Ajouter à la fin de cette feuille").click()
+            recent_url = page.url
             page.locator("#client").select_option(str(client_id))
             page.locator("form:has(#client) input[type=checkbox]").check()
             page.locator("button[value=attach]").click()
+            expect(page.locator(".ledger-entry")).to_contain_text("Insérer à partir de la ligne 3")
+            expect(page.locator(".register-grid tbody tr")).to_have_count(2)
+            page.locator('a[href^="/bons/registre?book="]').first.click()
+            expect(page.locator("form.register-inline")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
             page.locator("[data-field=name]").fill(name)
             page.locator("[data-field=qty]").fill("3")
             page.locator("[data-field=amount]").fill("12000")
@@ -165,9 +182,19 @@ def test_sale_stock_and_balance_from_browser(erp_credentials, erp_client, local_
             assert path.read_bytes() == original
             page.locator("button[value=confirm]").click()
             expect(page.locator("main")).to_contain_text("Solde ERP : 13500.00 DA")
+            expect(page.locator(".register-grid tbody tr")).to_have_count(3)
+            expect(page.locator(".ledger-entry")).to_contain_text("Insérer à partir de la ligne 4")
             assert erp_client.portal.call(_read_order, client_id, product_id) == (350, 13500)
             sheet = load_workbook(path, data_only=True).active
             assert sheet["C3"].value == 12000 and sheet["E3"].value == 13500
+            assert archive.read_bytes() == original
+            page.goto(local_server + "/bons/registre")
+            page.locator('[name=folder]').select_option('default')
+            page.locator('#register-folder-form button').first.click()
+            expect(page.locator(".register-folders strong")).to_contain_text(tmp_path.name)
+            page.locator("#register-list a").first.click()
+            expect(page.locator("form.register-inline")).to_have_count(0)
+            assert page.request.get(recent_url).status == 409
             browser.close()
     finally:
         erp_client.portal.call(_clear_order, client_id, product_id)

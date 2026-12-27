@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -215,8 +216,16 @@ def publish(path: Path, result: Prepared) -> None:
             temporary.unlink(missing_ok=True)
             raise
     try:
-        if path.with_name("~$" + path.name).exists() or sha256(snapshot(path)).hexdigest() != current:
-            raise Conflict("Classeur ouvert ou modifié.")
-        os.replace(temporary, path)
+        for attempt in range(4):
+            if attempt:
+                time.sleep(0.05 * 2 ** (attempt - 1))
+            if path.with_name("~$" + path.name).exists() or sha256(snapshot(path)).hexdigest() != current:
+                raise Conflict("Classeur ouvert ou modifié.")
+            try:
+                os.replace(temporary, path)
+                return
+            except PermissionError:
+                if attempt == 3:
+                    raise
     finally:
         temporary.unlink(missing_ok=True)

@@ -7,7 +7,6 @@ from collections import Counter
 from datetime import date
 from hashlib import sha256
 from itertools import zip_longest
-from pathlib import Path
 from uuid import uuid4
 from zipfile import BadZipFile
 
@@ -23,8 +22,9 @@ from app.core.models import Client, FinishedProduct
 from app.core.permissions import ROLE_ADMIN, normalize_role
 from app.core.uow import register_post_commit_hook, rollback_request
 from app.modules.workbooks.designation import PRODUCTS
+from app.modules.workbooks.folders import active_folder, folders, link_key, scoped_books
 from app.modules.workbooks.preview import form_rows, preview_form, product_aliases
-from app.modules.workbooks.reader import MissingPage, UnreadableWorkbook, list_books, read_page
+from app.modules.workbooks.reader import MissingPage, UnreadableWorkbook, read_page
 from app.modules.workbooks.sync import (
     approve_refresh, attach, debt, drain, inspect_history, last_active, link_for, money, pending, prior_rates, record,
 )
@@ -36,6 +36,8 @@ router = APIRouter()
 
 def _confirmation(key, form, review, balance):
     fields = {name: value for name, value in form.items() if name not in {"action", "csrf_token"}}
+    if form.get("kind") != "cancel":
+        fields.pop("event", None)
     payload = json.dumps([key, fields, review, balance], sort_keys=True, default=str)
     return sha256(payload.encode()).hexdigest()
 
@@ -85,23 +87,42 @@ def _review(form, catalog, latest, products):
     return rows
 
 
+@router.post("/bons/registre/dossier")
+async def select_folder(request: Request):
+    user = get_current_user(request)
+    if not user or normalize_role(user.get("role")) != ROLE_ADMIN:
+        raise HTTPException(403)
+    await csrf_protect(request)
+    token = str((await request.form()).get("folder", ""))
+    folder = folders().get(token)
+    if folder is None or not await asyncio.to_thread(folder.is_dir):
+        raise HTTPException(400, "Dossier non disponible sur ce poste.")
+    request.session.pop("register_review", None)
+    request.session["register_folder"] = token
+    return RedirectResponse("/bons/registre", status_code=303)
+
+
 @router.get("/bons/registre/operations", name="register_operations")
 @router.post("/bons/registre/operations", name="register_operations_post")
-async def operations(request: Request, book: str, sheet: int = 0, db: AsyncSession = Depends(get_async_session)):
+async def operations(
+    request: Request, book: str, sheet: int = 0, db: AsyncSession = Depends(get_async_session, scope="function")
+):
     user = get_current_user(request)
     if not user:
         return RedirectResponse("/login", status_code=303)
     if normalize_role(user.get("role")) != ROLE_ADMIN:
         raise HTTPException(403)
-    location = os.getenv("FAB_REGISTER_DIR", "")
-    if os.getenv("FAB_REGISTER_WRITE") != "1" or not location or not Path(location).is_absolute():
+    folder = active_folder(request)
+    if os.getenv("FAB_REGISTER_WRITE") != "1" or folder is None:
         raise HTTPException(403, "Écriture désactivée")
     if request.method == "POST":
         await csrf_protect(request)
     form = dict(await request.form()) if request.method == "POST" else {}
     action = form.get("action", "")
-    folder = Path(location).resolve()
-    key = sha256(f"{folder}:{book}".encode()).hexdigest()
+    try:
+        key = link_key(folder, book)
+    except ValueError as exc:
+        raise HTTPException(409, "Dossier modifié. Rouvrez le classeur.") from exc
     link = await link_for(db, key)
     queue = await pending(db, key) if link else []
     latest = await last_active(db, key) if link and not queue else None
@@ -110,8 +131,10 @@ async def operations(request: Request, book: str, sheet: int = 0, db: AsyncSessi
     path = None
     title = link["sheet"] if link else ""
     issue = None
+    content = None
+    blocked = False
     try:
-        selected = next((item for item in await asyncio.to_thread(list_books, folder) if item.key == book), None)
+        selected = next((item for item in await asyncio.to_thread(scoped_books, folder) if item.key == book), None)
         if selected is None:
             raise FileNotFoundError
         path = folder / selected.name
@@ -120,13 +143,16 @@ async def operations(request: Request, book: str, sheet: int = 0, db: AsyncSessi
             raise Conflict("L’association concerne une autre feuille.")
         title = page.sheets[sheet]
         history = await asyncio.to_thread(inspect_history, path, title)
+        content = await asyncio.to_thread(read_page, path, sheet, 1, last_row=history.last_row)
     except OSError:
         if not link:
             raise HTTPException(404, "Classeur indisponible") from None
         issue = "Excel indisponible. Les opérations validées seront mises en attente."
         path = None
     except (Conflict, MissingPage, UnreadableWorkbook, BadZipFile) as exc:
-        raise HTTPException(409, str(exc) if isinstance(exc, Conflict) else "Vérifiez la feuille du classeur.") from exc
+        issue = str(exc) if isinstance(exc, Conflict) else "Vérifiez la feuille du classeur."
+        blocked = True
+        action = ""
 
     client_id = link["client_id"] if link else None
     clients = (await db.execute(select(Client.id, Client.name).order_by(Client.name))).all() if not link else []
@@ -206,10 +232,12 @@ async def operations(request: Request, book: str, sheet: int = 0, db: AsyncSessi
     return templates.TemplateResponse(
         "register_operations.html",
         template_context(request, book=book, sheet=sheet, selected=selected, title=title, history=history, link=link,
+                         content=content, first_row=max(1, history.last_row - 11) if history else 1, blocked=blocked,
                          clients=clients, client=client, products=products, codes=PRODUCTS, values=values,
                          changed=changed, changes=changes, duplicates=duplicates, queue=queue, issue=issue,
                          latest=latest, appended=appended, hints=hints, catalog=catalog,
                          line_rows=form_rows(form)[:50], product_aliases=product_aliases,
                          error=error, review=review, balance=balance, projected=projected),
+        status_code=409 if blocked else 200,
         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )

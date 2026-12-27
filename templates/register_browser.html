@@ -18,13 +18,33 @@
   .register-directory #register-search { max-width:32rem }
   #classeur { min-width:0; scroll-margin-top:7rem }
   #operation { scroll-margin-top:9rem }
-  .register-grid { border-radius:10px; border:1px solid var(--bs-border-color); }
+  .register-page { max-width:1680px; margin:auto }
+  .register-folders, .register-inline { border:1px solid var(--bs-border-color); background:var(--bs-body-bg); border-radius:16px; padding:clamp(1rem,2vw,1.5rem) }
+  .register-folders { display:flex; flex-wrap:wrap; align-items:center; gap:1rem; margin-bottom:1.5rem }
+  .register-folders form { display:flex; gap:.75rem; flex-wrap:wrap; min-width:0 }
+  .register-folders select { width:auto; max-width:100%; min-width:0 }
+  .register-inline { margin-top:1rem; border-top:4px solid var(--bs-success) }
+  .register-inline .sale-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:1rem; margin:1.25rem 0 }
+  .register-page .register-directory .register-list { gap:1.15rem; grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr)) }
+  .register-page .register-directory .register-list a { padding:1.25rem; background:var(--bs-body-bg); border-radius:16px }
+  .register-page .register-list strong { display:block; margin-bottom:.3rem }
+  .register-page #classeur:not(:empty), .register-page aside:not(.register-directory) { padding:clamp(.85rem,2vw,1.8rem); border:1px solid var(--bs-border-color); background:var(--bs-body-bg); border-radius:18px }
+  .register-page .register-workspace { display:grid; grid-template-columns:minmax(0,1fr); gap:1.5rem }
+  .register-workspace > * { min-width:0 }
+  @media(min-width:1200px) { .register-page .register-workspace { grid-template-columns: minmax(280px,22%) minmax(0,1fr) } }
+  @media(max-width:1199px) {
+    .register-workspace .register-list { max-height:12rem }
+    .register-sidebar:not(:focus-within) #register-list, .register-sidebar:not(:focus-within) #no-results { display:none }
+    .register-sidebar #register-search { margin-bottom:0 !important }
+    .register-sidebar:focus-within #register-list { margin-top:1rem }
+  }
   #classeur:fullscreen { background: var(--bs-body-bg, white); padding: 1rem; overflow: auto; }
   #classeur:fullscreen .register-grid { max-height: 77vh; }
   @media print {
     @page { size: landscape; margin: 10mm; }
-    body > :not(main), main > :not(.register-page), .register-page > :not(.row), .register-page aside,
+    body > :not(main), main > :not(.register-page), .register-page > :not(.register-workspace), .register-page aside,
     #classeur > :not(.register-grid):not(h2):not(.print-sheet) { display: none !important; }
+    .register-page .register-workspace { display:block }
     #classeur, .register-page, .register-page .row { width: 100% !important; padding: 0 !important; margin: 0 !important; }
     #classeur .register-grid { max-height: none; overflow: visible; }
     #classeur .register-grid table { width: 100%; print-color-adjust: exact; }
@@ -32,32 +52,33 @@
     #classeur .register-grid thead { position: static; }
     #classeur .register-grid tr { break-inside: avoid; }
   }
-  .register-grid { max-height: 60vh; overflow: auto; }
-  .register-grid thead { position: sticky; top: 0; z-index: 1; }
-  .register-grid table { border-collapse: collapse; table-layout: fixed; background: white; color: #151515;
-    font: 11pt Calibri, Arial, sans-serif; width: max-content; }
-  .register-grid th { background: #e8edf1; text-align: center; min-width: 4rem; }
-  .register-grid td, .register-grid th { border: 1px solid #d5dadf; padding: 1px 5px;
-    overflow-wrap: anywhere; white-space: pre-wrap; }
-  {% if content %}
-  {% for width in content.widths %}
-  .register-grid col:nth-child({{ loop.index + 1 }}) { width: {{ width }}ch; }
-  {% endfor %}
-  {% for height in content.heights %}
-  .register-grid tbody tr:nth-child({{ loop.index }}) { height: {{ height }}pt; }
-  {% endfor %}
-  {% for rules in content.styles %}
-  .register-grid td.cell-{{ loop.index0 }} { {{ rules }} }
-  {% endfor %}
-  {% endif %}
   @media (max-width: 991px) { .register-list { max-height: 24vh; } }
 </style>
 <div class="container-fluid py-3 register-page">
   {% set register_tab = 'clients' %}
   {% include 'partials/_register_header.html' %}
+  <section class="register-folders" aria-label="Dossier des registres">
+    <div class="me-auto text-break">
+      <small class="d-block text-body-secondary">Dossier des registres</small>
+      <strong><i class="bi bi-folder2-open me-2"></i>{{ active_folder.name if active_folder else 'Aucun dossier sélectionné' }}</strong>
+    </div>
+    <form method="post" action="/bons/registre/dossier" id="register-folder-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if register_folders|length > 1 or (not active_folder and register_folders) %}
+      <select class="form-select" name="folder" aria-label="Dossiers autorisés">
+        {% for token, directory in register_folders.items() %}
+        <option value="{{ token }}" {% if directory == active_folder %}selected{% endif %}>{{ directory.parent.name }} / {{ directory.name }}</option>
+        {% endfor %}
+      </select>
+      <button class="btn btn-outline-primary">Ouvrir</button>
+      {% endif %}
+      <button type="button" class="btn btn-primary" id="register-choose"><i class="bi bi-folder-plus me-2"></i>Choisir un dossier</button>
+    </form>
+    <span id="folder-status" class="small" role="status"></span>
+  </section>
   {% if message %}<p role="alert" class="alert alert-warning">{{ message }}</p>{% endif %}
-  <div class="row g-3">
-    <aside class="{{ 'col-lg-4 col-xl-3' if content else 'col-12 register-directory' }}">
+  <div class="{{ 'register-workspace' if content else 'row g-3' }}">
+    <aside class="{{ 'register-sidebar' if content else 'col-12 register-directory' }}">
       <div class="d-flex align-items-center gap-2 mb-2">
         <label for="register-search" class="fw-semibold">Dossiers clients</label>
         <span class="badge rounded-pill text-bg-secondary" id="register-count" role="status">{{ files|length }}</span>
@@ -79,7 +100,7 @@
         {% endfor %}
       </nav>
     </aside>
-    <section class="col-lg-8 col-xl-9" id="classeur">
+    <section id="classeur">
       {% if content %}
       {% set position = '?book=' ~ selected.key ~ '&sheet=' ~ sheet ~ '&page=' ~ page %}
       <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -93,17 +114,8 @@
         <a class="btn btn-primary" href="{{ position }}&amp;compose=1#operation">Nouvelle opération · aperçu</a>
         {% endif %}
       </div>
+      {% if not write_enabled %}<p class="text-body-secondary small">Lecture seule · Vous pouvez simuler une vente sans modifier ce fichier.</p>{% endif %}
       <p class="d-none d-print-block print-sheet">{{ content.sheets[sheet] }} · Page {{ page }}</p>
-      {% if compose %}
-      <div id="operation" class="mb-3">
-        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-          <h3 class="h6 mb-0">Nouvelle opération · {{ content.sheets[sheet] }}</h3>
-          <a href="{{ position }}#classeur">Fermer</a>
-        </div>
-        {% set form_action = position ~ '&compose=1' %}
-        {% include "partials/_register_form.html" %}
-      </div>
-      {% endif %}
       {% if content.clipped %}<p>Aperçu limité aux colonnes A à Z.</p>{% endif %}
       <nav class="nav nav-pills mb-3" aria-label="Feuilles visibles">
         {% for title in content.sheets %}
@@ -112,23 +124,37 @@
            href="?book={{ selected.key }}&amp;sheet={{ loop.index0 }}#classeur">{{ title }}</a>
         {% endfor %}
       </nav>
-      <div class="register-grid" role="region" aria-label="Valeurs du classeur" tabindex="0">
-        <table>
-          <colgroup><col>{% for column in content.columns %}<col>{% endfor %}</colgroup>
-          <thead class="table-light"><tr><th scope="col">Ligne</th>
-            {% for column in content.columns %}<th scope="col">{{ column }}</th>{% endfor %}
-          </tr></thead>
-          <tbody>
-            {% for row in content.rows %}
-            <tr><th scope="row">{{ first_row + loop.index0 }}</th>
-              {% set classes = content.classes[loop.index0] %}
-              {% for value in row %}<td class="cell-{{ classes[loop.index0] }}">{{ value }}</td>{% endfor %}
-            </tr>
-            {% else %}<tr><td colspan="{{ content.columns|length + 1 }}">Aucune ligne sur cette page.</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
+      {% include "partials/_register_grid.html" %}
+      {% if inline_sale %}
+      <form class="register-inline" id="operation" method="post" action="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="token" value="{{ sale_token }}">
+        <h3 class="h5">Ajouter une vente à la fin de « {{ content.sheets[sheet] }} »</h3>
+        <div class="sale-options">
+          <label>Date<input class="form-control mt-2" type="date" name="day" value="{{ sale_day }}" required></label>
+          <label>Règlement<select class="form-select mt-2" name="kind">
+            <option value="credit">Vente à crédit</option><option value="cash">Vente au comptant</option>
+          </select></label>
+        </div>
+        {% include 'partials/_register_lines.html' %}
+        <button class="btn btn-success mt-3" name="action" value="review">Vérifier avant insertion</button>
+        <p class="small text-body-secondary mt-2 mb-0">Après confirmation, la vente met à jour le stock, le compte client et ce classeur.</p>
+      </form>
+      {% elif write_enabled %}
+      <a class="btn btn-outline-success w-100 py-3 mt-2" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}">
+        <i class="bi bi-plus-lg"></i> Ajouter à la fin de cette feuille
+      </a>
+      {% endif %}
+      {% if compose %}
+      <div id="operation" class="my-4">
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+          <h3 class="h6 mb-0">Nouvelle opération · {{ content.sheets[sheet] }}</h3>
+          <a href="{{ position }}#classeur">Fermer</a>
+        </div>
+        {% set form_action = position ~ '&compose=1' %}
+        {% include "partials/_register_form.html" %}
       </div>
+      {% endif %}
       <nav class="d-flex align-items-center gap-3 flex-wrap mt-3" aria-label="Pages de la feuille">
         {% if page > 1 %}
         <a href="?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;page={{ page - 1 }}#classeur">← Précédente</a>
@@ -148,6 +174,37 @@
 {% block scripts %}
 <script nonce="{{ csp_nonce }}">
   const registerSearch = document.getElementById('register-search');
+  const chooseRegister = document.getElementById('register-choose');
+  chooseRegister.addEventListener('click', async () => {
+    const status = document.getElementById('folder-status');
+    const api = window.pywebview?.api;
+    if (!api?.choose_register_folder) {
+      status.textContent = 'Pour autoriser un nouveau dossier, ouvrez cette page dans FABouanes sur le poste Windows.';
+      return;
+    }
+    chooseRegister.disabled = true;
+    status.textContent = '';
+    try {
+      const selected = await api.choose_register_folder();
+      if (!selected) return;
+      if (!selected.token) {
+        status.textContent = selected.error || 'Impossible de choisir ce dossier.';
+        return;
+      }
+      const form = document.getElementById('register-folder-form');
+      const token = document.createElement('input');
+      token.type = 'hidden';
+      token.name = 'folder';
+      token.value = selected.token;
+      form.querySelector('select')?.remove();
+      form.append(token);
+      form.requestSubmit();
+    } catch {
+      status.textContent = 'Sélection impossible. Réessayez depuis la fenêtre Windows.';
+    } finally {
+      chooseRegister.disabled = false;
+    }
+  });
   document.getElementById('register-print')?.addEventListener('click', () => window.print());
   const fullscreen = document.getElementById('register-fullscreen');
   if (fullscreen && document.fullscreenEnabled) {

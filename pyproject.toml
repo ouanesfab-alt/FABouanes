@@ -9,7 +9,7 @@ description = "FABOuanes migrated to FastAPI with preserved server-rendered UI a
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-  "fastapi>=0.115",
+  "fastapi>=0.121.0",
   "pydantic>=2.0,<3",
   "uvicorn>=0.34",
   "sqlalchemy[asyncio]>=2.0",

@@ -33,6 +33,22 @@ async def clean_client(client_id):
             await db.execute(text(query), {"id": client_id})
 
 
+def test_inconsistent_sheet_is_read_only(erp_client, tmp_path, monkeypatch):
+    path = tmp_path / "test.xlsx"
+    workbook = Workbook()
+    workbook.active.append(["Date", "Designation", "Montant a Payer", "Versement", "Reste a Payer"])
+    workbook.active.append([date(2025, 1, 1), "Ancien solde", 100, None, 300])
+    workbook.save(path)
+    original = path.read_bytes()
+    monkeypatch.setenv("FAB_REGISTER_DIR", str(tmp_path))
+    monkeypatch.setenv("FAB_REGISTER_WRITE", "1")
+    response = erp_client.get("/bons/registre/operations?book=" + sha256(path.name.encode()).hexdigest())
+    assert response.status_code == 409
+    assert "Écriture bloquée" in response.text and "Ligne 2" in response.text
+    assert not re.search(r'<button\b[^>]*value="(?:attach|review|confirm)"', response.text)
+    assert path.read_bytes() == original
+
+
 @pytest.mark.parametrize("unavailable", ["locked", "missing"])
 def test_approved_import_payment_retry(erp_client, tmp_path, monkeypatch, unavailable):
     client_id = erp_client.portal.call(create_test_client)

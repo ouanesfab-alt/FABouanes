@@ -11,14 +11,19 @@
   .order-total { font-variant-numeric:tabular-nums; font-size:1.35rem; font-weight:750; letter-spacing:-.03em }
   .order-editor details { padding:.7rem; border:1px solid var(--order-line); border-radius:10px }
   .order-editor summary { font-size:.87rem; font-weight:600; cursor:pointer }
-  @container (max-width:680px) {
+  .order-editor .order-row { gap:1rem; padding:1.35rem 0 }
+  .order-editor .order-row label { font-size:.91rem; color:var(--bs-emphasis-color) }
+  .order-editor .order-row :is(input,select), .order-editor .order-remove { min-height:44px }
+  .order-editor details { padding:1rem; margin-bottom:.5rem; background:var(--bs-tertiary-bg) }
+  .order-editor .order-summary { padding-block:.65rem }
+  @container (max-width:790px) {
     .order-editor .order-row { grid-template-columns:minmax(0,.6fr) minmax(0,1.3fr) minmax(0,1fr) }
     .order-editor .order-name { grid-column:1/-1; padding-right:42px; grid-row:1 }
     .order-editor .order-remove { grid-column:3; grid-row:1; justify-self:end }
     .order-editor :is(input,select) { padding-left:.4rem; padding-right:.4rem; font-size:1rem }
     .order-editor select { background-image:none }
   }
-  @container (max-width:360px) {
+  @container (max-width:440px) {
     .order-editor .order-row { grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) }
     .order-editor .order-remove { grid-column:2 }
     .order-editor .order-money { grid-column:1/-1 }

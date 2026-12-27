@@ -1,11 +1,17 @@
 # Registres clients Excel
 
+## Choisir le dossier et saisir une vente
+
+Dans la fenêtre Windows de FABouanes, administrateur connecté, ouvrir **Outils → Bons et registres → Clients → Choisir un dossier**. Sélectionner le dossier qui contient directement les fichiers .xlsx. Le dossier est mémorisé sur le poste, sans import ni copie des classeurs. Le choix actif est propre à la session. Depuis un navigateur, sélectionner un dossier déjà autorisé puis **Ouvrir**.
+
+Après vérification de la sauvegarde et des soldes, associer la feuille au client ERP une seule fois via **Ajouter à la fin de cette feuille**. Une fois la feuille associée, la saisie des ventes est aussi disponible sous la grille : **Ajouter une ligne**, **Vérifier avant insertion**, puis confirmer. Les lignes sont ajoutées à la fin du registre, même si la page affichée est antérieure. Pour un versement ou une avance, utiliser **Nouvelle opération**. En cas de changement de dossier, rouvrir le bon classeur avant de reprendre une saisie.
+
 ## Activer sur un poste de test
 
 Utiliser une base de test et un dossier dédié contenant des classeurs de test. Vérifier la sauvegarde de la base et des classeurs avant toute activation sur des données réelles.
 
 1. Appliquer les migrations Alembic du projet jusqu’à `0023_register_sync` (démarrage avec migration ou `alembic upgrade head`).
-2. Définir dans le fichier local `.env` le chemin **absolu** du dossier, par exemple `FAB_REGISTER_DIR=C:/ERP/Registres-test`.
+2. Facultatif sous Windows : définir dans le fichier local `.env` un dossier par défaut, par exemple `FAB_REGISTER_DIR=C:/ERP/Registres-test`.
 3. Laisser `FAB_REGISTER_WRITE=0` pour la consultation seule. Pour tester la synchronisation, choisir `FAB_REGISTER_WRITE=1`, puis redémarrer le serveur.
 4. Avec le rôle administrateur, ouvrir **Outils → Bons et registres → Clients**. La liste est recalculée à chaque consultation. Elle ne parcourt pas les sous-dossiers. Les liens symboliques et fichiers temporaires Excel sont ignorés. L’onglet **Bons et PDF** reste accessible sans droits sur les classeurs.
 
@@ -21,7 +27,9 @@ Vérifier le client et le solde avant confirmation. La reprise conserve les opé
 
 ## Opérations
 
-- Ouvrir un client puis **Nouvelle opération**. En lecture seule, le bouton **Nouvelle opération · aperçu** permet uniquement de simuler le calcul.
+- Ouvrir le classeur du client, sélectionner la feuille puis **Ajouter à la fin de cette feuille**. En lecture seule, **Nouvelle opération · aperçu** permet uniquement de simuler le calcul.
+- Après association, vérifier les dernières lignes du classeur, le numéro de la prochaine ligne et le solde ERP. Saisir les articles, choisir **Vérifier l’opération**, puis **Insérer dans Excel et enregistrer dans l’ERP**. Le serveur tente la synchronisation après validation ERP et avant de réafficher la feuille. En attente, réessayer la synchronisation sans ressaisir la vente.
+- En cas de date ou solde incohérent, vérifier la ligne indiquée dans Excel avant toute nouvelle tentative. Ne pas associer un ancien dossier à un compte actuel dont le solde ne correspond pas.
 - Saisir une désignation, la quantité et le **total de la ligne** en DA. L’unité automatique utilise le prix au kg du catalogue. En cas de tarif négocié, sélectionner le conditionnement explicitement. Les lignes libres sans correspondance stock restent limitées à l’aperçu.
 - La désignation accepte aussi `3 croissance`, `2 sacs de 40 kg BV` ou `1 qtvl`. Quitter le champ pour répartir quantité et unité dans la grille. Si la quantité ou l’unité contredit une valeur déjà saisie, corriger la ligne avant de continuer.
 - Pour une vente ERP, la vérification déduit les quantités cumulées de chaque produit du stock disponible et affiche le solde client prévu. La confirmation reste nécessaire. Si le stock ou le solde a changé depuis la vérification, refaire le contrôle.

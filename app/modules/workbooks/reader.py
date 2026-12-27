@@ -59,7 +59,7 @@ def list_books(folder: Path) -> list[Book]:
     return sorted(books, key=lambda book: book.name.casefold())
 
 
-def read_page(path: Path, sheet: int, page: int) -> Page:
+def read_page(path: Path, sheet: int, page: int, *, last_row: int | None = None) -> Page:
     if path.is_symlink() or not path.is_file():
         raise FileNotFoundError
     try:
@@ -79,10 +79,10 @@ def read_page(path: Path, sheet: int, page: int) -> Page:
             stack.callback(formulas.close)
             width = worksheet.max_column or MAX_COLUMNS
             columns = tuple(get_column_letter(index) for index in range(1, min(width, MAX_COLUMNS) + 1))
-            start = (page - 1) * PAGE_SIZE + 1
+            start = max(1, last_row - 11) if last_row else (page - 1) * PAGE_SIZE + 1
             with ZipFile(source) as archive:
                 bands = table_styles(archive, worksheet._worksheet_path, len(columns), start, PAGE_SIZE)
-            bounds = dict(min_row=start, max_row=start + PAGE_SIZE, max_col=len(columns))
+            bounds = dict(min_row=start, max_row=last_row or start + PAGE_SIZE, max_col=len(columns))
             values = worksheet.iter_rows(**bounds, values_only=True)
             cells = formulas[title].iter_rows(**bounds)
             rows = []

@@ -11,9 +11,9 @@ import os
 import re
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
@@ -29,8 +29,10 @@ from app.core.rate_limit import limiter
 from app.core.runtime_paths import paths
 from app.modules.reports.bon_space_service import find_bon_space_document, list_bon_space_documents
 from app.modules.reports.service import ReportsService
+from app.modules.workbooks.folders import active_folder, folders, link_key, scoped_books
 from app.modules.workbooks.preview import form_rows, preview_form, product_aliases
-from app.modules.workbooks.reader import PAGE_SIZE, MissingPage, UnreadableWorkbook, list_books, read_page
+from app.modules.workbooks.reader import PAGE_SIZE, MissingPage, UnreadableWorkbook, read_page
+from app.modules.workbooks.sync import link_for
 from app.modules.workbooks.web import router as register_router
 from app.utils.tool_pages import (
     compute_agenda_summary,
@@ -478,21 +480,17 @@ async def register_browser(
         raise HTTPException(status_code=403, detail="Accès réservé aux administrateurs")
     if request.method == "POST" and not (book and compose):
         raise HTTPException(status_code=400, detail="Sélectionnez un classeur")
-    location = os.getenv("FAB_REGISTER_DIR", "").strip()
+    folder = active_folder(request)
     files = []
     selected = None
     content = None
     message = None
     status = 200
     try:
-        if not location:
-            message = "Indiquez le dossier des classeurs dans FAB_REGISTER_DIR puis redémarrez l’application."
-        elif not Path(location).is_absolute():
-            message = "FAB_REGISTER_DIR doit être un chemin absolu."
-            status = 503
+        if folder is None:
+            message = "Choisissez le dossier contenant les classeurs Excel de vos clients."
         else:
-            folder = Path(location)
-            files = await asyncio.to_thread(list_books, folder)
+            files = await asyncio.to_thread(scoped_books, folder)
             if book:
                 selected = next((item for item in files if item.key == book), None)
                 if selected is None:
@@ -504,14 +502,20 @@ async def register_browser(
         message, status = "Classeur illisible, protégé ou trop volumineux pour l’aperçu.", 422
     except OSError:
         message, status = "Dossier ou classeur inaccessible. Vérifiez le chemin et les droits de lecture.", 503
-    form_context = await _preview_context(request, db) if compose and content else {}
+    write_enabled = os.getenv("FAB_REGISTER_WRITE") == "1"
+    inline_sale = False
+    if write_enabled and content and not compose:
+        link = await link_for(db, link_key(folder, book))
+        inline_sale = bool(link and link["sheet"] == content.sheets[sheet])
+    form_context = await _preview_context(request, db) if content and (compose or inline_sale) else {}
     return templates.TemplateResponse(
         "register_browser.html",
         template_context(
             request, files=files, selected=selected, content=content, message=message,
             sheet=sheet, page=page, first_row=(page - 1) * PAGE_SIZE + 1,
             compose=compose, **form_context,
-            write_enabled=os.getenv("FAB_REGISTER_WRITE") == "1",
+            write_enabled=write_enabled, inline_sale=inline_sale, sale_day=date.today(), sale_token=str(uuid4()),
+            register_folders=folders(), active_folder=folder,
         ),
         status_code=status,
         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},

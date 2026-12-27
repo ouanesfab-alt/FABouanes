@@ -36,6 +36,26 @@ def register_client():
         yield client, user
 
 
+def test_folder_selection_requires_registered_directory(register_client, tmp_path, monkeypatch):
+    from app.modules.workbooks.folders import remember_folder
+
+    client, user = register_client
+    monkeypatch.setenv("FAB_DATA_DIR", str(tmp_path / "settings"))
+    monkeypatch.delenv("FAB_REGISTER_DIR", raising=False)
+    with pytest.raises(ValueError):
+        remember_folder(str(tmp_path))
+    Workbook().save(tmp_path / "Test.xlsx")
+    token = remember_folder(str(tmp_path))
+    url = "/bons/registre/dossier"
+    assert client.post(url, data={"folder": token}).status_code == 403
+    form = {"folder": str(tmp_path), "csrf_token": "test-token"}
+    assert client.post(url, data=form).status_code == 400
+    form["folder"] = token
+    assert client.post(url, data=form).status_code == 303
+    user["role"] = "readonly"
+    assert client.post(url, data=form).status_code == 403
+
+
 def test_preview_form_without_database(register_client):
     client, user = register_client
     path = "/bons/saisie"
@@ -56,7 +76,8 @@ def test_register_listing_and_access(register_client, tmp_path, monkeypatch):
     client, user = register_client
     path = "/bons/registre"
     monkeypatch.delenv("FAB_REGISTER_DIR", raising=False)
-    assert "FAB_REGISTER_DIR" in client.get(path).text
+    assert "Choisir un dossier" in client.get(path).text
+    monkeypatch.setenv("FAB_REGISTER_WRITE", "0")
     monkeypatch.setenv("FAB_REGISTER_DIR", str(tmp_path))
     workbook = Workbook()
     workbook.active.append(["Date", "Désignation", "Montant"])
