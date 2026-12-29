@@ -87,18 +87,19 @@
   .ledger .ledger-excel-balance {
     font-variant-numeric: tabular-nums;
   }
-  .ledger .ledger-table-wrap {
-    overflow-x: auto;
-    overscroll-behavior-y: auto !important;
-    border: 1px solid var(--led-border);
-    border-radius: 12px;
-  }
   .ledger .ledger-entry .btn:not(.btn-sm) { min-height: 44px; }
+  .ledger .revision-row { padding:1rem 0; border-top:1px solid var(--led-border); overflow-wrap:anywhere }
+  .ledger .revision-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem }
+  .ledger .revision-side { background:var(--led-soft); padding:.85rem; border-radius:.7rem; font-variant-numeric:tabular-nums }
+  .ledger .revision-side dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.25rem .75rem; margin:.5rem 0 0 }
+  .ledger .revision-side dt { font-weight:400; color:var(--bs-secondary-color) }
+  .ledger .revision-side dd { text-align:right; margin:0 }
   .ledger .ledger-kbd {
     font-size: 0.78rem;
     color: var(--bs-secondary-color);
   }
   @media (max-width: 600px) {
+    .ledger .revision-pair { grid-template-columns:1fr }
     .ledger .ledger-block { padding: 1rem 0.85rem; }
     .ledger .register-grid { max-height: 24vh; }
     .ledger button[name=action] { width: 100%; white-space: normal; }
@@ -128,18 +129,18 @@
     {% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
     {% if issue %}<p class="alert alert-warning">{{ issue }}</p>{% endif %}
     {% if blocked %}
-    <p class="ledger-block mb-0">Écriture bloquée. Vérifiez la feuille dans le classeur original, puis rouvrez-la. Aucune opération enregistrée.</p>
+    <p class="ledger-block mb-0">Écriture bloquée. Aucune opération enregistrée.</p>
     {% else %}
     {% if content %}
     {% include 'partials/_register_grid.html' %}
     {% endif %}
     {% if not link %}
     <section class="ledger-block">
-      <h2 class="h5 mb-2">Associer à un client ERP</h2>
+      <h2 class="h5 mb-2">Vérifier le compte client</h2>
       <p class="text-body-secondary">Le solde Excel initialise un compte vierge. L’historique est importé sans rejouer le stock.</p>
       {% if duplicates %}
       <div class="alert alert-warning mx-0">Doublons possibles : vérifiez ces lignes avant de continuer.
-        {% for row in duplicates %}<div>{{ row|join(' · ') }}</div>{% endfor %}
+        {% for numbers in duplicates %}<div>Lignes {{ numbers|join(', ') }}</div>{% endfor %}
       </div>
       {% else %}
       <form method="post">
@@ -152,7 +153,7 @@
           {% for item in clients %}<option value="{{ item.id }}">{{ item.name }} · n° {{ item.id }}</option>{% endfor %}
         </select>
         <label class="d-flex align-items-center gap-2 mb-3"><input class="form-check-input mt-0" type="checkbox" required> J’ai vérifié le client, le fichier et le solde.</label>
-        <button class="btn btn-primary" name="action" value="attach">Associer et importer l’historique</button>
+        <button class="btn btn-primary" name="action" value="attach">Importer l’historique</button>
       </form>
       {% endif %}
     </section>
@@ -161,6 +162,17 @@
       <span><i class="bi bi-person-check text-success me-1" aria-hidden="true"></i>Client ERP : <strong>{{ client.name }}</strong></span>
       <span>Solde ERP : <strong>{{ balance }} DA</strong></span>
     </p>
+    {% if accounting %}
+    <details class="ledger-block">
+      <summary>{{ 'Registre rapproché' if not changed and not queue and history else 'Contrôle des écritures ERP' }} · {{ accounting.count }} opération(s)</summary>
+      <div class="ledger-review-grid">
+        <div>Solde initial<br><strong>{{ accounting.opening|money }}</strong></div>
+        <div>Ventes<br><strong>{{ accounting.billed|money }}</strong></div>
+        <div>Encaissements<br><strong>{{ accounting.received|money }}</strong></div>
+        <div>Solde calculé<br><strong>{{ accounting.balance|money }}</strong></div>
+      </div>
+    </details>
+    {% endif %}
     {% if queue %}
     <section class="ledger-queue" role="status">
       <h2 class="h6 mb-1"><i class="bi bi-hourglass-split me-1" aria-hidden="true"></i>{{ queue|length }} opération(s) ERP en attente dans Excel</h2>
@@ -177,16 +189,36 @@
     </section>
     {% endif %}
     {% if changed %}
-    <div class="alert alert-warning">Le classeur a changé. Vérifiez les différences.</div>
     {% if changes %}
     <div class="ledger-block">
-      <p class="fw-medium">{{ changes|length }} différence(s). Vérifiez les écritures avant de poursuivre.</p>
-      <div class="ledger-table-wrap"><table class="table table-sm mb-0">
-        <thead><tr><th>Position</th><th>Version précédente</th><th>Excel actuel</th></tr></thead>
-        <tbody>{% for index, old, new in changes %}
-          <tr><td>{{ index }}</td><td>{{ old|join(' · ') if old else '—' }}</td><td>{{ new|join(' · ') if new else '—' }}</td></tr>
-        {% endfor %}</tbody>
-      </table></div>
+      <h2 class="h5">{{ changes|length }} différence{{ 's' if changes|length > 1 }} à vérifier</h2>
+      {% for index, old, new in changes %}
+      <section class="revision-row">
+        <h3 class="h6">{{ 'Ajout' if not old else 'Suppression' if not new else 'Modification' }} · Position {{ index }}</h3>
+        <div class="revision-pair">
+          {% for label, item in [('Version précédente', old), ('Excel actuel', new)] %}
+          <div class="revision-side">
+            <small class="d-block text-body-secondary">{{ label }}</small>
+            {% if item %}
+            <strong>{{ item[1] }}</strong> · {{ item[0].split('-')|reverse|join('/') }}
+            <dl>
+              <dt>Vente</dt><dd>{{ item[2]|money }}</dd>
+              <dt>Versement</dt><dd>{{ item[3]|money }}</dd>
+              <dt>Solde</dt><dd><strong>{{ item[4]|money }}</strong></dd>
+            </dl>
+            {% else %}
+            <span>{{ 'Ligne supprimée' if old else 'Aucune ligne' }}</span>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+      {% endfor %}
+      {% if revision %}
+      {% include "partials/_register_revision.html" %}
+      {% elif not appended %}
+      <p class="mt-3 mb-0">Rapprochement manuel requis. Aucune opération modifiée dans FABouanes.</p>
+      {% endif %}
     </div>
     {% else %}
     <form method="post" class="ledger-block">
@@ -221,7 +253,7 @@
           {% endfor %}
             {% if latest and not values.get('replace') %}
             <option value="cancel" {% if values.kind == 'cancel' %}selected{% endif %}>
-              Annuler la dernière opération synchronisée · n° {{ latest.id }}
+              Annuler l’opération n° {{ latest.id }} · {{ latest.operation.rows[0][0] }} · {{ latest.operation.rows[0][1] }}
             </option>
             {% endif %}
           </select>

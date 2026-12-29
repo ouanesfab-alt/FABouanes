@@ -2,19 +2,30 @@
 
 ## Choisir le dossier et saisir une vente
 
-Dans **Outils → Bons et registres → Clients**, cliquer sur le bouton du dossier. Dans la fenêtre, choisir un dossier autorisé ou, sur le poste Windows, **Choisir un dossier**. Sélectionner le répertoire contenant directement les fichiers .xlsx. Le dossier est mémorisé sur le poste sans copier les classeurs. Le choix actif est propre à la session.
+Dans **Outils → Bons et registres → Clients**, cliquer sur le bouton du dossier. Dans la fenêtre, choisir un dossier autorisé ou, sur le poste Windows, **Choisir un dossier**. Sélectionner le répertoire contenant directement les fichiers .xlsx. Le choix est mémorisé pour cet administrateur sur cette installation. À la prochaine connexion, le dossier est réactivé si son identifiant et son chemin correspondent encore.
 
-Sur le poste Windows avec l’écriture activée, **Microsoft Excel** est sélectionné par défaut. Cliquer sur un client ouvre son fichier .xlsx original dans Excel, sans export ni copie. Si le classeur n’est pas encore associé, utiliser **Associer le client** avant la première saisie. Enregistrer et fermer le classeur puis revenir dans FABouanes pour synchroniser. La liste présente le résultat ou les différences à vérifier.
+La liste affiche les fichiers clients du dossier sur deux colonnes, ou une seule sur téléphone. Chercher un nom et cliquer dessus. Sur le poste Windows avec l’écriture activée et le connecteur Excel, choisir **Grille FABouanes** ou **Fichier Excel original** dans la fenêtre du client. Dans le navigateur, seule la grille est disponible.
 
-Pour rester dans la grille intégrée, sélectionner **FABouanes** au-dessus de la liste. La croix ou Échap ramène à la liste filtrée. Le navigateur et le mode **Lecture seule** n’ouvrent pas Excel sur le poste serveur.
+Avec l’écriture activée, cliquer sur un fichier dans la liste lance la première synchronisation. Un nom unique est recherché dans l’ERP. S’il manque, FABouanes crée la fiche avec le nom du fichier et reprend le solde d’ouverture. La reprise ne rejoue pas le stock. Les noms ambigus, les doublons, les différences de solde et les fichiers incohérents sont bloqués pour vérification.
 
-Le filtre **Tous les états** permet d’isoler les fichiers à associer, associés, ouverts dans Excel, en attente ou à vérifier. **Vérifier** relance le contrôle sans quitter la liste. En cas d’écriture ERP en attente, ouvrir la fiche FABouanes et relancer la synchronisation plutôt que ressaisir l’opération dans Excel.
+La recherche reste en place pendant le défilement de la liste. Seuls les fichiers ouverts dans Excel, en attente ou à vérifier affichent un état à côté du nom.
 
-Après vérification de la sauvegarde et des soldes, associer la feuille au client ERP une seule fois via **Ajouter à la fin de cette feuille**. La grille s’ouvre sur la dernière page du registre. La ligne verte suit la dernière opération réelle, même si des lignes vides sont déjà formatées. Ne pas combler les trous au milieu de l’historique.
+La grille s’ouvre sur la dernière page du registre. La ligne verte suit la dernière opération réelle, même si des lignes vides sont déjà formatées. Échap ou la croix ramène à la liste filtrée.
 
-Pour une vente, saisir la date en A, la quantité et le produit en B et le montant total en C. Pour un versement, laisser B et C vides et saisir le montant en D. E affiche le solde prévu. Cliquer sur **Vérifier la ligne** puis confirmer : le serveur contrôle le stock et le solde et synchronise le classeur. Pour une vente multi-articles ou une avance, utiliser **Nouvelle opération**.
+Dans **Grille FABouanes**, saisir la date en A et le produit en B. Deux modes de prix sont possibles :
 
-**Modifier la dernière opération** ouvre la vente ou le paiement synchronisé le plus récent encore actif. Après contrôle et confirmation, le registre conserve l’original, l’annulation et la nouvelle opération. Les deux écritures ERP sont validées ensemble. L’historique importé n’est pas éditable directement.
+- **Auto** : saisir le montant total en C. Le tarif au kg permet de proposer le conditionnement.
+- **Unité explicite** : choisir kg, sac de 25, 40 ou 50 kg, ou quintal. La grille propose le total du catalogue pour la quantité choisie. Un montant saisi manuellement reste prioritaire.
+
+Pour une même vente, appuyer sur **Maj+Entrée** depuis le montant ou cliquer sur la ligne vide suivante. Les articles partagent la date et le mode de vente (crédit ou comptant). La colonne E calcule le solde. Une saisie complète est enregistrée en quittant la zone de saisie, avec **Entrée** depuis le montant ou le versement, ou avec **Ctrl+S**. Le lien **Opérations** ouvre la liste ERP filtrée sur ce client.
+
+Pour un versement distinct, partir d’une seule ligne vide, laisser le montant de vente vide et saisir le versement en D. En B, laisser vide ou saisir « Versement ». Le versement ne peut pas dépasser la dette.
+
+Les lignes importées sont directement modifiables dans les colonnes A à D. Quitter la ligne ou appuyer sur **Entrée** pour appliquer la correction. **Échap** abandonne une saisie non envoyée. La date, le libellé et les montants sont corrigés dans le fichier et l’historique ERP. Une variation du solde corrige le solde d’ouverture et les cumuls suivants, sans rejouer les anciennes ventes ni le stock. Les formules et les en-têtes ne sont pas des champs de saisie.
+
+Pour corriger une opération enregistrée après la reprise, cliquer sur la cellule correspondante. Un bon groupé est corrigé dans son ensemble. La grille conserve l’original, la contrepassation et le remplacement. Une annulation reste une action distincte.
+
+Dans une désignation vide, saisir `1 bv 2400 et 3 croissance 12000` puis Entrée, ou coller plusieurs lignes avec quantité, produit et montant. Les abréviations BV, VL, SP, CR, FIN, DEM et OV s’appuient sur les noms des produits du catalogue. Un prix ne suffit pas à lui seul pour sélectionner un produit. Lorsqu’il manque une correspondance unique, choisir le produit et vérifier le conditionnement avant de valider.
 
 ## Activer sur un poste de test
 
@@ -27,27 +38,45 @@ Utiliser une base de test et un dossier dédié contenant des classeurs de test.
 
 Le chemin est celui du serveur FABouanes, pas du navigateur. Ne pas partager le même dossier entre plusieurs installations indépendantes. Le dossier doit être privé et accessible au seul compte applicatif et aux personnes autorisées à utiliser Excel.
 
-## Première association
+## Première ouverture
 
-Dans la fiche du classeur, choisir la feuille, puis **Rapprochement et opérations ERP**. Une seule feuille peut être associée à un client et un seul classeur par client. Ne pas renommer ou déplacer un classeur associé : son identité dépend du dossier et du nom.
+Une seule feuille peut alimenter le registre d’un client. Si le classeur contient plusieurs feuilles visibles, choisir **Feuille du registre** à la première ouverture. FABouanes mémorise cet onglet pour la grille et Excel. Ne pas renommer ou déplacer un classeur synchronisé : son identité dépend du dossier et du nom.
 
-La reprise attend les colonnes A à E : date, désignation, montant à payer, versement, reste à payer. Les soldes doivent être calculés et enregistrés par Excel. Les dates absentes, les soldes incohérents, les doublons potentiels et les différences de solde sur un compte existant nécessitent un contrôle manuel. Ne pas inventer de date ou remplacer un solde non calculé par zéro.
+La reprise attend les colonnes A à E : date, désignation, montant à payer, versement, reste à payer. Les soldes doivent être calculés et enregistrés par Excel. Une nouvelle ligne sans date valide, un solde incohérent ou un doublon possible bloque la reprise. Ne pas inventer de date ou remplacer un solde non calculé par zéro.
 
-Vérifier le client et le solde avant confirmation. La reprise conserve les opérations dans l’historique client, sans recréer des ventes, mouvements de stock ou paiements historiques. Les lignes déjà reconnues ne sont pas rejouées. Sur un compte vierge, le solde final Excel devient le solde d’ouverture ERP. Le dossier d’archives ne doit pas servir de reprise des soldes actuels.
+### Client déjà importé avant la première synchronisation
+
+Quand le dossier est sélectionné, FABouanes recherche aussi les ajouts sur les classeurs de clients déjà importés, même si leur grille n’a pas encore été ouverte. Pour reprendre automatiquement un classeur, le nom doit identifier un seul client et un seul fichier, avec une seule feuille visible. S’il existe plusieurs feuilles, ouvrir le client et choisir la feuille voulue.
+
+La reprise compare les lignes dans l’ordre avec l’historique importé. Le dernier solde importé doit correspondre au solde d’ouverture. Les opérations ultérieures de l’ERP doivent expliquer exactement la différence avec la dette actuelle. Lorsqu’une date ancienne est illisible mais que le libellé, les montants et le solde correspondent, **Date ERP conservée** indique la cellule concernée. La date déjà enregistrée est affichée dans la grille sans la réécrire dans Excel. Pour la corriger, saisir la date vérifiée dans la grille.
+
+Seuls les ajouts certains sont enregistrés comme opérations. La reprise de l’historique, l’enregistrement des ajouts et la mise en attente des écritures à publier dans Excel partagent la même transaction PostgreSQL. En cas d’écart, de produit ambigu ou d’ajouts des deux côtés avec la même date et les mêmes montants, le lot est bloqué. Ne pas ressaisir un versement déjà présent dans Excel.
+
+### Ajouts simultanés dans les deux sens
+
+Si Excel et FABouanes ont tous les deux reçu des opérations, les lignes déjà dans Excel restent en place. FABouanes importe uniquement les nouvelles lignes Excel vérifiées et ajoute à la suite les opérations ERP manquantes. Les soldes suivent cet ordre dans le classeur, même quand les dates sont différentes. Les ventes et les versements existants gardent leurs références : aucune vente ni sortie de stock n’est recréée.
+
+Vérifier le dossier et les soldes avant la première ouverture. La reprise conserve les opérations dans l’historique client, sans recréer des ventes, mouvements de stock ou paiements historiques. Les lignes déjà reconnues ne sont pas rejouées. Sur un compte vierge, le solde final Excel devient le solde d’ouverture ERP. Le dossier d’archives ne doit pas servir de reprise des soldes actuels.
 
 ## Opérations
 
-- Ouvrir le classeur du client, sélectionner la feuille puis **Ajouter à la fin de cette feuille**. En lecture seule, **Nouvelle opération · aperçu** permet uniquement de simuler le calcul.
-- Après association, vérifier les dernières lignes du classeur, le numéro de la prochaine ligne et le solde ERP. Saisir les articles, choisir **Vérifier l’opération**, puis **Insérer dans Excel et enregistrer dans l’ERP**. Le serveur tente la synchronisation après validation ERP et avant de réafficher la feuille. En attente, réessayer la synchronisation sans ressaisir la vente.
-- En cas de date ou solde incohérent, vérifier la ligne indiquée dans Excel avant toute nouvelle tentative. Ne pas associer un ancien dossier à un compte actuel dont le solde ne correspond pas.
+- En lecture seule, **Nouvelle opération · aperçu** permet uniquement de simuler le calcul.
+- Dans la grille, l’enregistrement automatique valide les écritures dans l’ERP puis déclenche leur publication dans Excel. En cas d’attente, fermer le fichier Excel sans ressaisir la vente.
+- En cas de blocage, vérifier la cellule indiquée dans Excel (A : date, C : vente, D : versement, E : solde). Pour un solde non calculé, recalculer la feuille dans Excel puis enregistrer. Pour un écart, contrôler les opérations d’origine plutôt que forcer la valeur attendue. Pour des doublons possibles, comparer les numéros de ligne signalés avant toute correction. Ne pas utiliser les archives pour remplacer un solde actuel différent.
 - Saisir une désignation, la quantité et le **total de la ligne** en DA. L’unité automatique utilise le prix au kg du catalogue. En cas de tarif négocié, sélectionner le conditionnement explicitement. Les lignes libres sans correspondance stock restent limitées à l’aperçu.
 - La désignation accepte aussi `3 croissance`, `2 sacs de 40 kg BV` ou `1 qtvl`. Quitter le champ pour répartir quantité et unité dans la grille. Si la quantité ou l’unité contredit une valeur déjà saisie, corriger la ligne avant de continuer.
-- Pour une vente ERP, la vérification déduit les quantités cumulées de chaque produit du stock disponible et affiche le solde client prévu. La confirmation reste nécessaire. Si le stock ou le solde a changé depuis la vérification, refaire le contrôle.
-- Pour coller plusieurs lignes, ouvrir **Saisir plusieurs produits en une phrase** : `1 bv 2400 et 3 croissance 12000` donne 14 400 DA. Entrée dans la colonne du montant ajoute une ligne. Pour une opération ERP, Ctrl+Entrée demande la vérification, jamais la validation définitive.
+- Les ventes du registre utilisent le stock disponible. Les désignations incertaines, prix inexpliqués et stocks insuffisants demandent une vérification.
+- Coller directement plusieurs lignes dans la désignation ou saisir `1 bv 2400 et 3 croissance 12000` puis Entrée : le total est de 14 400 DA.
 - Une désignation supplémentaire peut être associée manuellement à un produit fini. Les suggestions reprennent les dernières ventes confirmées du client, hors annulations. Ne pas valider une correspondance incertaine.
-- Vérifier l’aperçu, puis confirmer. Les ventes au comptant portent débit et versement sur la même ligne. Le versement réduit la dette et l’avance constitue un crédit client. Les ventes enregistrées ailleurs dans l’ERP ne sont pas exportées automatiquement par cet écran.
-- L’annulation concerne la dernière opération synchronisée non annulée dans le registre. Elle ajoute des lignes de contrepassation dans Excel. Les opérations modifiées ou liées à un paiement doivent être vérifiées.
+- Les ventes au comptant portent débit et versement sur la même ligne. Le versement réduit la dette et l’avance constitue un crédit client. Les nouvelles ventes de produits finis et matières premières, les versements et les avances saisis dans l’ERP sont détectés sur les fiches synchronisées même si le classeur n’a pas changé. Les bons contenant des matières premières ne sont pas modifiables comme des produits finis dans la grille.
+- Pour annuler une opération active, cliquer sur sa ligne puis sur **Annuler l’opération**. Vérifier le solde proposé directement dans la grille. **Retour** ou **Échap** abandonne l’annulation ; la confirmation ajoute les lignes de contrepassation dans Excel.
 - Le bouton d’impression concerne la page affichée. Sélectionner « Enregistrer au format PDF » dans la fenêtre d’impression. L’aperçu HTML n’est pas un rendu Excel au pixel près.
+
+## Contrôle du compte client
+
+Le rapprochement est automatique. Le calcul part du solde d’ouverture corrigé, ajoute les ventes du registre et soustrait les encaissements (ventes au comptant comprises une seule fois). Il vérifie les références des ventes, les bons groupés, les règlements, les sorties de stock, les annulations et les soldes successifs. Les nouvelles opérations conservent leurs lignes de contrôle débit/crédit dans le journal du registre, sans dupliquer les ventes ni générer une seconde comptabilité.
+
+Un écart avec les données ERP bloque la validation. Le contrôle porte sur le registre de ce client, pas sur l’ensemble des écritures fournisseurs et des charges de l’entreprise.
 
 ## Reprise et incidents
 
@@ -55,14 +84,26 @@ La transaction PostgreSQL conserve l’opération métier et la demande de synch
 
 Quand le fichier est lisible, FABouanes simule l’ajout en mémoire avant de valider la transaction, y compris les lignes déjà en attente. Si une protection, une formule inconnue ou un manque de place empêche l’ajout, la nouvelle opération est refusée : elle ne modifie ni le solde ERP ni la file existante. Corriger le modèle, vérifier le rapprochement et refaire l’aperçu. Si le fichier est temporairement inaccessible, cette vérification est reportée à la synchronisation.
 
-Si Excel est verrouillé ou indisponible, **ne pas ressaisir la vente**. Fermer Excel, vérifier le dossier, puis cliquer sur **Réessayer la synchronisation**. Les demandes sont traitées dans l’ordre. Le remplacement utilise un fichier temporaire dans le même dossier. Les empreintes avant et après publication permettent la reprise après interruption.
+Si Excel est verrouillé ou indisponible, **ne pas ressaisir la vente**. Fermer Excel et revenir dans FABouanes. La reprise automatique traite les opérations dans l’ordre. Si FABouanes est fermé, la synchronisation reprend à la prochaine connexion de l’administrateur qui a sélectionné ce dossier. En cas de conflit, vérifier le dossier et les différences signalées sur la fiche. Les empreintes avant et après publication permettent la reprise après interruption.
+
+Avant chaque remplacement effectué par FABouanes, la version précédente est sauvegardée et vérifiée dans `register-backups` sous le répertoire des données locales. Il s’agit d’une sauvegarde tournante par chemin, pas d’un deuxième registre actif. Elle ne remplace ni les sauvegardes périodiques ni l’historique des modifications externes.
 
 ## Modifications faites dans Excel
 
-Avec un compte administrateur et l’écriture activée, choisir le dossier ou cliquer sur **Ouvrir et synchroniser**. Cette sélection active la surveillance pour la session. Seuls les classeurs déjà associés sont traités. Enregistrer et fermer Excel : FABouanes vérifie le dossier toutes les 30 secondes lorsque l’application est visible et au retour dans la fenêtre. **Vérifier Excel maintenant** déclenche le même contrôle. Aucun service ne continue à importer une fois la fenêtre fermée.
+Avec un compte administrateur et l’écriture activée, enregistrer le classeur client dans Excel. FABouanes relit les ajouts enregistrés au retour dans la fenêtre et périodiquement quand elle reste visible, même si le classeur est encore ouvert et lisible. La lecture se fait toutes les 5 secondes dans la liste en attente d’Excel, sinon toutes les 30 secondes. Une saisie en cours empêche le rechargement de la grille. La publication ERP vers Excel attend la fermeture du fichier. Aucun service ne continue à importer une fois FABouanes fermé.
 
 Les ajouts en fin de feuille sont importés dans l’ERP sans réécriture du fichier source. Un lot de 1 à 50 lignes est traité en une transaction par classeur. Une vente exige un produit unique du stock, une quantité et une unité déterminables, un tarif concordant et un stock suffisant. Pour un paiement seul, écrire **Versement** en B et le montant en D. Les soldes en E doivent être calculés et enregistrés par Excel. Les lignes au comptant doivent avoir le même montant en C et D.
 
-Si un ajout est incertain, un doublon est possible, une ligne ancienne est modifiée ou le solde ne concorde pas, le lot n’est pas importé automatiquement. Cliquer sur le nom du fichier dans la notification pour comparer les différences. Vérifier les lignes avant toute validation. Une modification de présentation à écritures identiques peut être acceptée. Les suppressions, les corrections d’anciennes écritures et les lots non rapprochables en une opération nécessitent un rapprochement manuel. Ne pas écraser le classeur.
+Si les écritures et les soldes sont identiques, le contrôle mémorise la nouvelle version sans recréer d’opération. Un ajout incertain, un doublon possible ou un solde incohérent empêche l’import automatique du lot.
+
+### Corriger ou supprimer des opérations dans Excel
+
+1. Modifier ou supprimer une ou plusieurs opérations synchronisées après la première ouverture. Vérifier les soldes successifs en E, enregistrer et fermer Excel.
+2. Revenir dans FABouanes. Si la grille du client est déjà ouverte et sans saisie en cours, elle affiche la correction. Sinon, cliquer sur le nom du fichier dans la notification. Comparer dans la grille les lignes à annuler et à enregistrer, les variations de stock et le solde final.
+3. Cliquer sur **Confirmer la correction dans FABouanes** ou **Confirmer l’annulation dans FABouanes**. En cas d’échec, aucune modification du lot n’est validée dans l’ERP. Le fichier Excel reste celui enregistré par l’utilisateur.
+
+Le rapprochement prend en charge jusqu’à 50 différences portant sur des opérations simples identifiables. Un versement inchangé dont seul le solde cumulé a changé conserve son identifiant. Les libellés de la grille, par exemple `1 sac (50kg) · Aliment Croissance`, sont reconnus si le produit et le tarif correspondent.
+
+Pour une vente groupée, corriger un seul bon à la fois. Les articles doivent rester groupés avec une seule date et un seul mode de paiement. Le bon complet est vérifié puis remplacé ensemble. Pour corriger l’historique initial, utiliser la grille FABouanes. Les modifications externes de cet historique, les doublons ambigus et les réordonnancements nécessitent un rapprochement manuel. Une vente qui conserve un paiement lié ne peut pas être annulée. Si le classeur change entre l’aperçu et la confirmation, rouvrir le comparatif.
 
 Les feuilles protégées, les cellules fusionnées, les formules cibles inconnues et les tableaux sans place disponible peuvent empêcher la publication. Ne pas éditer simultanément le fichier pendant la synchronisation. Les classeurs et la base doivent être sauvegardés et restaurés ensemble. Désactiver l’écriture avant toute restauration et contrôler les opérations en attente avant réactivation.

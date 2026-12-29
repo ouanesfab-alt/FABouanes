@@ -18,7 +18,7 @@
         {% for line in draft.lines %}
           <tr>
             <td>{{ line.label }}</td><td>{{ line.product or 'Désignation libre' }}
-              {% if not line.stock_id %}<small class="d-block text-body-secondary">Non associé au stock</small>{% endif %}
+              {% if not line.stock_id %}<small class="d-block text-body-secondary">Produit hors catalogue</small>{% endif %}
             </td>
             {% if line.reason %}
             <td colspan="2">{{ reasons[line.reason] }}</td>

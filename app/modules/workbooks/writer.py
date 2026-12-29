@@ -199,12 +199,36 @@ def prepare(path: Path, sheet: str, entries: list[Entry], opening: Decimal, befo
     return Prepared(before, data, balance)
 
 
+def _backup(path: Path, source: bytes, digest: str) -> None:
+    root = Path(os.getenv("FAB_DATA_DIR") or Path(os.getenv("LOCALAPPDATA") or Path.home()) / "FABOuanes")
+    directory = root / "register-backups"
+    directory.mkdir(parents=True, exist_ok=True)
+    key = sha256(os.path.normcase(str(path.resolve())).encode()).hexdigest()
+    destination = directory / (key + ".bak")
+    with NamedTemporaryFile(dir=directory, suffix=".tmp", delete=False) as handle:
+        temporary = Path(handle.name)
+    try:
+        with temporary.open("wb") as stream:
+            stream.write(source)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if sha256(snapshot(temporary)).hexdigest() != digest:
+            raise Conflict("Échec du contrôle de la sauvegarde Excel.")
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def publish(path: Path, result: Prepared) -> None:
-    current = sha256(snapshot(path)).hexdigest()
+    source = snapshot(path)
+    current = sha256(source).hexdigest()
     if current == result.after:
         return
     if current != result.before:
         raise Conflict("Modification externe : rapprochement nécessaire.")
+    if path.with_name("~$" + path.name).exists():
+        raise Conflict("Classeur ouvert ou modifié.")
+    _backup(path, source, current)
     with NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as handle:
         temporary = Path(handle.name)
         try:

@@ -264,16 +264,17 @@ def test_register_directory_355_responsive_and_themes(
         page.screenshot(path=shot_dir / f"g15_dir_{theme}_{width}.png", full_page=False)
 
         assert dir_geom["count"] == EXPECTED_WORKBOOK_COUNT
-        assert dir_geom["columns"] == 1, f"Directory expected 1 vertical column, got {dir_geom['columns']}"
+        assert dir_geom["columns"] == (2 if width >= 760 else 1)
+        expect(page.locator("#excel-mode, [name=register-mode]")).to_have_count(0)
         assert dir_geom["docScrollW"] <= dir_geom["innerW"] + 1, f"Directory overflow: {dir_geom}"
         assert not dir_geom["overlaps"], f"Directory overlaps: {dir_geom['overlaps']}"
         assert dir_geom["clippedCount"] == 0, f"Directory clipped names: {dir_geom['clippedSample']}"
 
-        # Verify directory scrolls smoothly to the very last workbook
-        page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
-        page.wait_for_timeout(100)
-        scroll_y = page.evaluate("window.scrollY")
-        assert scroll_y > 0, "Directory page did not scroll with 355 workbooks"
+        search_top = page.locator("#register-search").bounding_box()["y"]
+        directory = page.locator("#register-list")
+        directory.evaluate("list => list.scrollTop = list.scrollHeight")
+        assert directory.evaluate("list => list.scrollTop") > 0
+        assert abs(page.locator("#register-search").bounding_box()["y"] - search_top) < 1
         last_link = page.locator("#register-list a").last
         last_link.scroll_into_view_if_needed()
         expect(last_link).to_be_visible()

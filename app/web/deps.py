@@ -524,6 +524,9 @@ def template_context(request: Request, **context: Any) -> dict[str, Any]:
     proxy = TemplateRequestProxy(request)
     user = current_user_ns(request)
     csp_nonce = get_state_value("csp_nonce") or ""
+    if user and getattr(user, "role", None) == "admin" and "session" in request.scope:
+        from app.modules.workbooks.folders import restore_folder
+        restore_folder(request, getattr(user, "id", None), getattr(user, "username", ""))
     return {
         "request": proxy,
         "raw_request": request,

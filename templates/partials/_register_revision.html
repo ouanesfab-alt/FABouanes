@@ -1,0 +1,22 @@
+<form method="post" class="border rounded-3 mb-3 p-3 text-break d-print-none"
+      {% if from_grid %}action="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}"{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="revision" value="{{ revision }}">
+  {% if from_grid %}<input type="hidden" name="grid" value="1">{% endif %}
+  <h3 class="h6">Modification dans Excel</h3>
+  {% for step in plan.steps %}
+  <div class="mb-2">
+    <strong>{{ 'Annuler n° ' ~ step.event.id if step.event else 'Enregistrer' }}</strong>
+    {% for day, label, debit, credit, remaining in step.rows %}
+    <div>{{ day.split('-')|reverse|join('/') }} · {{ label }} · Vente : {{ debit|money }} · Versement : {{ credit|money }}</div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  {% for product, before, after in plan.stocks %}
+  <p class="mb-1">{{ product }} : {{ before }} kg → <strong>reste {{ after }} kg</strong></p>
+  {% endfor %}
+  <p class="mt-2">Solde client : {{ balance|money }} → <strong>{{ history.balance|money }}</strong></p>
+  <button class="btn {{ 'btn-primary' if plan.has_additions else 'btn-danger' }}" name="action" value="revise">
+    {{ 'Confirmer la correction dans FABouanes' if plan.has_additions else 'Confirmer l’annulation dans FABouanes' }}
+  </button>
+</form>

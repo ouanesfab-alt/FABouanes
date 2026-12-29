@@ -94,12 +94,93 @@
     .register-grid .ledger-table td { white-space:normal; overflow-wrap:anywhere }
     .register-grid .ledger-table th { min-width:0; font-size:.82rem }
   }
-  .register-grid tfoot :is(th,td) { background:#e9f8ee; color:#15462d; border-top:2px solid #228354; padding:.4rem }
-  .register-grid tfoot input { width:100%; min-width:0; font:inherit; border:1px solid #95bca5; border-radius:5px; background:white; color:#14271c; padding:.45rem .3rem; min-height:40px }
-  .register-grid tfoot input:focus { outline:2px solid #188353 }
-  .grid-product { display:grid; grid-template-columns:3rem minmax(0,1fr); gap:.3rem }
-  #grid-balance { display:block; font-weight:700; font-variant-numeric:tabular-nums; text-align:right }
-  @media print { .register-grid tfoot { display:none } }
+  .register-grid tfoot :is(th,td) { background:#e9f8ee; color:#15462d; padding:.45rem; vertical-align:top; white-space:normal }
+  .register-grid tfoot tr:first-child :is(th,td) { border-top:2px solid #228354 }
+  .register-grid tfoot :is(input,select) { width:100%; min-width:0; font:inherit; border:1px solid #95bca5; border-radius:5px; background:white; color:#14271c; padding:.45rem .3rem; min-height:40px }
+  .register-grid tfoot :is(input,select):focus { outline:2px solid #188353 }
+  .register-grid tfoot input:disabled { background:#edf2ef; border-color:#cdd9d0 }
+  .grid-product { display:grid; grid-template-columns:minmax(3rem,1fr) minmax(6rem,1.6fr); gap:.3rem }
+  .grid-product [data-field="name"] { grid-column:1/-1 }
+  .register-grid tfoot [data-info] { display:block; font-size:.8rem; line-height:1.35; margin-top:.4rem }
+  .register-grid tfoot [data-balance-output] { display:block; font-weight:700; text-align:right; padding:.55rem 0 }
+  .register-grid tfoot [data-remove] { display:block; margin:.45rem 0 0 auto }
+  .register-grid tfoot [data-remove]:disabled { visibility:hidden }
+  .register-grid tfoot [data-field="name"] { font-weight:600 }
+  .register-grid tfoot [data-balance-output] { font-size:1.05rem }
+  .register-grid tfoot td { font-variant-numeric:tabular-nums }
+  .register-grid .editable-line td { cursor:text }
+  .register-grid .history-row td:has(input) { padding:0; overflow:visible }
+  .register-grid .history-row input {
+    display:block; min-width:0; width:100%; min-height:2.55rem; padding:.45rem;
+    background:transparent; color:inherit; border:0; border-radius:0; font:inherit;
+  }
+  .register-grid .history-row input[inputmode] { text-align:right; font-variant-numeric:tabular-nums }
+  .register-grid .history-row input:focus {
+    outline:2px solid #148055; outline-offset:-2px; background:#e9fff4; color:#11352a
+  }
+  .register-grid .history-row[data-dirty] th { background:#ffdf92; color:#4e3605 }
+  .register-grid .history-row input[aria-invalid=true] { outline:2px solid #c12424; outline-offset:-2px }
+  .register-grid .history-print { display:none }
+  @media print {
+    .register-grid .history-row input { display:none }
+    .register-grid .history-print { display:inline }
+  }
+  .register-grid .editable-line:hover td { box-shadow:inset 0 0 0 100vmax #16885316 }
+  .register-grid .edit-cell { background:transparent; color:inherit; border:0; font:inherit; padding:.25rem; white-space:nowrap }
+  .register-grid .edit-cell:focus-visible { outline:2px solid #168853 }
+  .register-grid .edit-cell i { color:var(--bs-success) }
+  .register-grid tfoot { display:table-row-group }
+  .register-grid .column-name { display:block; font-size:.8rem; letter-spacing:0; text-transform:none }
+  .register-grid .ledger-table:has(tfoot) .sheet-labels { display:none }
+  .register-grid .blank-line[hidden] { display:none !important }
+  .register-grid .blank-line tr { cursor:text; height:2.6rem; background:#fff }
+  .register-grid .blank-line tr:is(:hover,:focus-visible) { outline:2px solid #228354; outline-offset:-2px }
+  .register-grid .blank-line td { background:transparent }
+  .register-grid tfoot.editing :is(th,td) { background:#fff6df; color:#523a0b }
+  .register-grid tfoot input[data-field=amount], .register-grid tfoot [name=payment] { text-align:right }
+  .register-grid tfoot input:focus, .register-grid tfoot select:focus { outline-offset:1px }
+  .register-grid tfoot [data-info]:empty { display:none }
+  .register-grid [data-field=stock]:not([hidden]) { grid-column:1/-1 }
+  @media screen and (max-width:760px) {
+    .register-grid .ledger-table, .register-grid .ledger-table :is(tbody,tfoot) {
+      display:block; min-width:0; width:100%; background:var(--bs-body-bg); color:var(--bs-body-color)
+    }
+    .register-grid .ledger-table :is(colgroup,thead) { display:none }
+    .register-grid .ledger-table tr:not([hidden]) {
+      display:grid; height:auto !important; grid-template-columns:repeat(3,minmax(0,1fr));
+      border-bottom:1px solid var(--bs-border-color); padding:.55rem .65rem; gap:.3rem;
+    }
+    .register-grid .ledger-table tr[hidden] { display:none }
+    .register-grid .ledger-table tbody tr.sheet-labels { display:none }
+    .register-grid .history-row input { font-size:1rem; border:1px solid var(--bs-border-color); border-radius:5px }
+    .register-grid .ledger-table tr :is(td,th) {
+      position:static; background:transparent !important; color:inherit !important; border:0 !important;
+      box-shadow:none; padding:0; min-width:0; text-align:left; font:inherit; font-size:.85rem; overflow-wrap:anywhere
+    }
+    .register-grid .ledger-table tbody th { justify-self:end; grid-row:1; grid-column:3 }
+    .register-grid .ledger-table tbody td:nth-child(2) { grid-row:1; grid-column:1/3; align-self:center }
+    .register-grid .ledger-table tbody td:nth-child(3) { grid-column:1/-1; font-weight:700 }
+    .register-grid .ledger-table tbody td:nth-child(n+4)::before {
+      content:attr(data-caption); display:block; font-size:.73rem; color:var(--bs-secondary-color)
+    }
+    .register-grid .ledger-table tbody td:nth-child(6) { font-weight:700 }
+    .register-grid .ledger-table tfoot tr:not([hidden]) {
+      grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem; background:var(--bs-tertiary-bg);
+      border-top:3px solid var(--bs-success)
+    }
+    .register-grid .ledger-table tfoot tr th { align-self:center; font-weight:bold }
+    .register-grid .ledger-table tfoot tr th::before { content:"Ligne " }
+    .register-grid .ledger-table tfoot tr td:nth-child(3) { grid-column:1/-1 }
+    .register-grid .ledger-table tfoot tr td:nth-child(6) {
+      display:flex; grid-column:1/-1; justify-content:space-between; align-items:center; gap:.25rem
+    }
+    .register-grid tfoot [data-balance-output]::before { content:"Solde : " }
+    .register-grid .ledger-table tfoot [data-remove] { margin:0 }
+    .register-grid .ledger-table tfoot :is(input,select) { font-size:1rem }
+    .register-grid .ledger-table tfoot tr:not(:first-child) td:nth-child(4) { grid-column:1/-1 }
+    .register-grid .ledger-table tfoot tr:not(:first-child) td:nth-child(5) { display:none }
+  }
+  @media print { .register-grid tfoot, .register-grid .blank-line { display:none !important } }
 </style>
 <div class="register-grid" role="region" aria-label="Valeurs du classeur" tabindex="0">
   <table{% if content.columns|length == 5 %} class="ledger-table"{% endif %}>
@@ -107,32 +188,63 @@
     <thead>
       <tr>
         <th scope="col">Ligne</th>
-        {% for column in content.columns %}<th scope="col">{{ column }}</th>{% endfor %}
+        {% for column in content.columns %}
+        <th scope="col">{{ column }}{% if inline_sale and loop.index0 < 5 %}<span class="column-name">{{ ['Date','Désignation','Montant (DA)','Versement (DA)','Solde (DA)'][loop.index0] }}</span>{% endif %}</th>
+        {% endfor %}
       </tr>
     </thead>
     <tbody>
       {% for row in content.rows %}
-      <tr>
-        <th scope="row">{{ first_row + loop.index0 }}</th>
+      {% set number = first_row + loop.index0 %}
+      {% set editable = inline_sale and grid_edits and number in grid_edits %}
+      {% set archive = imported.get(number) if imported and inline_sale else none %}
+      <tr data-number="{{ number }}"{% if archive %} class="history-row" data-history="{{ archive[0] }}"{% elif editable %} class="editable-line"{% elif row and row[0]|lower == 'date' and row[1]|lower in ['désignation','designation'] %} class="sheet-labels"{% endif %}>
+        <th scope="row">{% if editable %}<button type="button" class="edit-cell" data-edit-row="{{ number }}" aria-label="Modifier la ligne {{ number }}">{{ number }} <i class="bi bi-pencil" aria-hidden="true"></i></button>{% else %}{{ number }}{% endif %}</th>
         {% set classes = content.classes[loop.index0] %}
-        {% for value in row %}<td class="cell-{{ classes[loop.index0] }}">{{ value }}</td>{% endfor %}
+        {% for value in row %}
+        {% set column = loop.index0 %}
+        <td class="cell-{{ classes[column] }}"{% if 2 <= column <= 4 %} data-caption="{{ ['Vente','Versement','Solde'][column-2] }}"{% endif %}{% if column == 4 and balances and number in balances %} data-running="{{ balances[number] }}"{% endif %}>
+          {% if archive and column < 4 %}
+          <input type="{{ 'date' if column == 0 else 'text' }}" data-cell="{{ ['day','label','debit','credit'][column] }}"
+            aria-label="{{ ['Date','Désignation','Montant','Versement'][column] }} · ligne {{ number }}"
+            value="{{ archive[1][column] if column < 2 or archive[1][column] != '0.00' else '' }}"
+            {% if column > 1 %}inputmode="decimal" maxlength="20"{% elif column == 1 %}maxlength="500"{% endif %}>
+          <span class="history-print">{{ value }}</span>
+          {% else %}{{ value }}{% endif %}
+        </td>
+        {% endfor %}
       </tr>
       {% else %}
       <tr><td colspan="{{ content.columns|length + 1 }}">Aucune ligne sur cette page.</td></tr>
       {% endfor %}
     </tbody>
     {% if inline_sale %}
-    <tfoot>
-      <tr id="grid-entry">
+    <tfoot data-rows data-first="{{ history.last_row + 1 }}" data-balance="{{ history.balance }}"{% if page != last_page %} hidden{% endif %}>
+      <tr id="grid-entry" class="order-row">
         <th scope="row">{{ history.last_row + 1 }}</th>
-        <td><input form="operation" name="day" type="date" aria-label="Date" value="{{ sale_day }}" required></td>
-        <td><div class="grid-product">
-          <input form="operation" name="line_0_qty" aria-label="Quantité" inputmode="decimal" value="1" maxlength="14">
-          <input form="operation" name="line_0_name" aria-label="Désignation" placeholder="Produit ou code" list="grid-products" maxlength="150" autocomplete="off">
-        </div></td>
-        <td><input form="operation" name="line_0_amount" aria-label="Montant de la vente en DA" placeholder="Vente" inputmode="decimal" maxlength="20"></td>
-        <td><input form="operation" name="payment" aria-label="Versement en DA" placeholder="Versement" inputmode="decimal" maxlength="20"></td>
-        <td><output id="grid-balance" aria-label="Solde prévu en DA" data-balance="{{ history.balance }}">{{ history.balance }}</output></td>
+        <td><input name="day" type="date" aria-label="Date" value="{{ sale_day }}" required></td>
+        <td>
+          <div class="grid-product">
+            <input data-field="name" name="line_0_name" aria-label="Désignation" placeholder="Produit ou code" list="grid-products" maxlength="150" autocomplete="off">
+            <input data-field="qty" name="line_0_qty" aria-label="Quantité" inputmode="decimal" value="1" maxlength="14" required>
+            <select data-field="unit" name="line_0_unit" aria-label="Unité">
+              <option value="">Auto</option><option value="1">kg</option>
+              {% for size in [25,40,50] %}<option value="{{ size }}">Sac {{ size }} kg</option>{% endfor %}
+              <option value="100">Quintal</option>
+            </select>
+            <select name="line_0_stock" data-field="stock" aria-label="Produit en stock" hidden>
+              <option value="">Choisir le produit…</option>
+              {% for product in products %}<option value="{{ product.id }}">{{ product.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <small data-info></small>
+        </td>
+        <td><input data-field="amount" name="line_0_amount" aria-label="Montant de la vente en DA" placeholder="Vente" inputmode="decimal" maxlength="20"></td>
+        <td><input name="payment" aria-label="Versement en DA" placeholder="Versement" inputmode="decimal" maxlength="20"></td>
+        <td>
+          <output id="grid-balance" data-balance-output aria-label="Solde prévu en DA">{{ history.balance }}</output>
+          <button type="button" class="btn btn-sm btn-outline-danger" data-remove>Retirer</button>
+        </td>
         {% if content.columns|length > 5 %}<td colspan="{{ content.columns|length - 5 }}"></td>{% endif %}
       </tr>
     </tfoot>

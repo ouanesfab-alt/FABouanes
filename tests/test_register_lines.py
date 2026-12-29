@@ -4,13 +4,37 @@ from types import SimpleNamespace
 import pytest
 
 from app.modules.workbooks.preview import preview_form
+from app.modules.workbooks.reconciliation import journal
 from app.modules.workbooks.watch import automatic_form
-from app.modules.workbooks.web import _review, proposed_balance
+from app.modules.workbooks.web import _review, grid_operation, proposed_balance
+from app.modules.workbooks.writer import Conflict
 
 PRODUCTS = [
     SimpleNamespace(id=1, name="Aliment Bovin", sale_price=Decimal("60")),
     SimpleNamespace(id=2, name="Aliment Croissance", sale_price=Decimal("80")),
 ]
+
+
+@pytest.mark.parametrize("charge,receipt,debit,credit", [
+    ("2400", "0", "411", "700"),
+    ("2400", "2400", "530", "700"),
+    ("0", "2400", "530", "411"),
+])
+def test_register_journal_reverses_both_accounts(charge, receipt, debit, credit):
+    day = "2025-01-02"
+    rows = [[day, "Opération", charge, receipt, "0"],
+            [day, "Annulation", -Decimal(charge), -Decimal(receipt), "0"]]
+    assert journal(rows) == [
+        {"compte": debit, "debit": "2400", "date": day},
+        {"compte": credit, "credit": "2400", "date": day},
+        {"compte": credit, "debit": "2400", "date": day},
+        {"compte": debit, "credit": "2400", "date": day},
+    ]
+
+
+def test_register_journal_rejects_partial_cash_sale():
+    with pytest.raises(Conflict, match="intégralement"):
+        journal([["2025-01-02", "1 bv", "2400", "200", "2200"]])
 
 
 def test_external_sale_requires_a_unique_product_and_current_price():
@@ -74,6 +98,23 @@ def test_review_checks_remaining_stock_across_rows():
     product.stock_qty = Decimal("80")
     review = _review(form, {1: product.name}, None, [product])
     assert len(review) == 2 and "reste 0 kg" in review[-1][1]
+
+
+@pytest.mark.parametrize(("label", "product", "weight"), [
+    ("2 qtvl", "Aliment Vache Laitière", 200), ("2 qt fin", "Aliment Finition", 200),
+    ("2 dem", "Aliment Démarrage", 80), ("1ov", "Aliment Ovin", 50),
+    ("3 qt cr", "Aliment Croissance", 300), ("1 vl", "Vache laitière", 40),
+])
+def test_register_abbreviations(label, product, weight):
+    catalog = [SimpleNamespace(id=1, name=product, sale_price=Decimal(60))]
+    result = preview_form({"line_0_name": label, "line_0_qty": "1", "line_0_amount": str(weight * 60)}, catalog)
+    assert result.lines[0].kg == weight and result.lines[0].stock_id == 1
+
+
+def test_grid_payment_does_not_discard_another_sale_row():
+    with pytest.raises(ValueError, match="versement"):
+        grid_operation({"payment": "300", "line_0_name": "", "line_0_amount": "",
+                        "line_1_name": "BV", "line_1_qty": "1", "line_1_amount": "2400"})
 
 
 def test_catalog_lines_use_amount_as_line_total():

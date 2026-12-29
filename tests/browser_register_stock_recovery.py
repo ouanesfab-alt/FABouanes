@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import socket
 import time
 from decimal import Decimal
@@ -145,15 +146,18 @@ async def _clear_seed(client_id: int, prod_a_id: int, prod_b_id: int):
             await db.execute(text(statement), params)
 
 
+@pytest.mark.parametrize("from_grid", [False, True])
 def test_two_item_sale_locked_excel_retry_and_reopen(
     erp_credentials,
     erp_client,
     local_server,
     tmp_path,
     monkeypatch,
+    from_grid,
 ):
     monkeypatch.setenv("FAB_REGISTER_DIR", str(tmp_path))
     monkeypatch.setenv("FAB_REGISTER_WRITE", "1")
+    monkeypatch.setenv("FAB_DATA_DIR", str(tmp_path / "settings"))
 
     workbook = Workbook()
     sheet = workbook.active
@@ -194,30 +198,61 @@ def test_two_item_sale_locked_excel_retry_and_reopen(
             expect(page.locator("main")).to_contain_text("Solde ERP : 1500.00 DA")
 
             # Build a 2-item credit sale (2x40kg @ 60 = 4800 + 3x50kg @ 80 = 12000 => 16800 DA)
+            if from_grid:
+                page.goto(f"{local_server}/bons/registre?book={book_key}")
+                expect(page.locator("#grid-entry")).to_be_visible()
             rows = page.locator(".order-row")
             expect(rows).to_have_count(1)
             rows.nth(0).locator("[data-field=name]").fill(prod_a_name)
             rows.nth(0).locator("[data-field=qty]").fill("2")
-            rows.nth(0).locator("[data-field=amount]").fill("4800")
+            if from_grid:
+                rows.first.locator("[data-field=unit]").select_option("40")
+                expect(rows.first.locator("[data-field=amount]")).to_have_value("4800")
+                rows.first.locator("[data-field=amount]").fill("")
+                expect(rows.first.locator("[data-field=amount]")).to_have_value("")
+                rows.first.locator("[data-field=amount]").fill("4800")
+                expect(page.locator("#grid-balance")).to_have_text("6 300,00")
+                page.locator(".blank-line tr").click()
+                expect(page.locator("[name=payment]")).to_be_disabled()
+                rows.first.locator("[data-remove]").click()
+                expect(page.locator("#grid-entry th")).to_have_text("3")
+                expect(page.locator("[name=payment]")).to_be_enabled()
+                rows.first.locator("[data-field=name]").fill(prod_a_name)
+                rows.first.locator("[data-field=qty]").fill("2")
+                rows.first.locator("[data-field=unit]").select_option("40")
+                expect(rows.first.locator("[data-field=amount]")).to_have_value("4800")
+            else:
+                rows.nth(0).locator("[data-field=amount]").fill("4800")
 
-            page.locator("[data-add]").click()
+            if from_grid:
+                rows.first.locator("[data-field=amount]").press("Shift+Enter")
+            else:
+                page.locator("[data-add]").click()
             expect(rows).to_have_count(2)
             rows.nth(1).locator("[data-field=name]").fill(prod_b_name)
             rows.nth(1).locator("[data-field=qty]").fill("3")
             rows.nth(1).locator("[data-field=amount]").fill("12000")
+            if from_grid:
+                expect(rows.last.locator("[data-balance-output]")).to_have_text("18 300,00")
+                rows.last.locator("[data-field=unit]").select_option("40")
+                expect(rows.last.locator("[data-field=amount]")).to_have_value("12000")
+                rows.last.locator("[data-field=unit]").select_option("50")
+                page.locator("[name=kind]").select_option("cash")
+                expect(rows.last.locator("[data-balance-output]")).to_have_text("1 500,00")
+                page.locator("[name=kind]").select_option("credit")
 
             expect(page.locator("[data-weight]")).to_contain_text("2 lignes · 230 kg")
             expect(page.locator("[data-total]")).to_have_text("16 800,00 DA")
 
-            # Review before locking: neither DB nor workbook may be modified yet
-            page.locator("button[value=review]").click()
-            confirmation = page.locator("#confirmation")
-            expect(confirmation).to_contain_text(prod_a_name)
-            expect(confirmation).to_contain_text("reste 420 kg")
-            expect(confirmation).to_contain_text(prod_b_name)
-            expect(confirmation).to_contain_text("reste 250 kg")
-            expect(confirmation).to_contain_text("1500.00 DA")
-            expect(confirmation).to_contain_text("18300.00 DA")
+            if not from_grid:
+                page.locator("button[value=review]").click()
+                confirmation = page.locator("#confirmation")
+                expect(confirmation).to_contain_text(prod_a_name)
+                expect(confirmation).to_contain_text("reste 420 kg")
+                expect(confirmation).to_contain_text(prod_b_name)
+                expect(confirmation).to_contain_text("reste 250 kg")
+                expect(confirmation).to_contain_text("1500.00 DA")
+                expect(confirmation).to_contain_text("18300.00 DA")
 
             before_confirm = erp_client.portal.call(_read_erp_state, client_id, prod_a_id, prod_b_id)
             assert before_confirm["total_sales"] == 0
@@ -228,7 +263,13 @@ def test_two_item_sale_locked_excel_retry_and_reopen(
 
             # Lock Excel and confirm: ERP commits, workbook write is queued
             lock_file.touch()
-            page.locator("button[value=confirm]").click()
+            if from_grid:
+                rows.last.locator("[data-field=amount]").press("Enter")
+            else:
+                page.locator("button[value=confirm]").click()
+            if from_grid:
+                expect(page.locator("#classeur")).to_contain_text("Synchronisation Excel en attente")
+                page.goto(ops_url)
             expect(page.locator("main")).to_contain_text("Solde ERP : 18300.00 DA")
             expect(page.locator("main")).to_contain_text("1 opération(s) ERP en attente dans Excel")
             assert path.read_bytes() == original_bytes
@@ -269,17 +310,25 @@ def test_two_item_sale_locked_excel_retry_and_reopen(
             # Capture CSRF token for idempotent second retry POST after queue drains
             csrf_token = reopened.locator("form:has(button[value=retry]) input[name=csrf_token]").input_value()
 
-            # Unlock Excel and retry synchronization via UI: first redirected GET must reflect drained state.
             lock_file.unlink()
             assert not lock_file.exists()
-            with reopened.expect_response(
-                lambda r: "/bons/registre/operations" in r.url and r.request.method == "POST"
-            ) as retry_post:
-                reopened.locator("button[value=retry]").click()
-            assert retry_post.value.status == 303
+            if from_grid:
+                reopened_ctx.close()
+                reopened_ctx = browser.new_context(viewport={"width": 360, "height": 800}, service_workers="block")
+                reopened = reopened_ctx.new_page()
+                _login(reopened, local_server, erp_credentials)
+                expect(reopened.locator("#excel-watch")).to_contain_text("ERP → Excel", timeout=8000)
+                reopened.goto(ops_url)
+                csrf_token = reopened.locator('input[name=csrf_token]').first.input_value()
+            else:
+                with reopened.expect_response(
+                    lambda r: "/bons/registre/operations" in r.url and r.request.method == "POST"
+                ) as retry_post:
+                    reopened.locator("button[value=retry]").click()
+                assert retry_post.value.status == 303
             reopened.wait_for_load_state("domcontentloaded")
             expect(reopened.locator("main")).not_to_contain_text("ERP en attente")
-            expect(reopened.locator("main")).not_to_contain_text("classeur a changé")
+            expect(reopened.locator(".revision-row")).to_have_count(0)
             expect(reopened.locator("main")).to_contain_text("Solde ERP : 18300.00 DA")
             _assert_no_horizontal_overflow(reopened)
 
@@ -304,8 +353,14 @@ def test_two_item_sale_locked_excel_retry_and_reopen(
             _login(desktop, local_server, erp_credentials)
             desktop.goto(ops_url, wait_until="domcontentloaded")
             expect(desktop.locator("main")).not_to_contain_text("ERP en attente")
-            expect(desktop.locator("main")).not_to_contain_text("classeur a changé")
+            expect(desktop.locator(".revision-row")).to_have_count(0)
             expect(desktop.locator("main")).to_contain_text("Solde ERP : 18300.00 DA")
+            if from_grid:
+                desktop.goto(f"{local_server}/bons/registre?book={book_key}")
+                desktop.locator("tr[data-number='4'] td").nth(2).click()
+                expect(desktop.locator("[name=line_1_amount]")).to_be_focused()
+                expect(desktop.locator("[name=line_0_name]")).to_have_value(prod_a_name)
+                expect(desktop.locator("[name=line_1_name]")).to_have_value(prod_b_name)
             _assert_no_horizontal_overflow(desktop)
             desktop_ctx.close()
             browser.close()
@@ -338,6 +393,25 @@ def test_two_item_sale_locked_excel_retry_and_reopen(
             reopened_wb.close()
 
         assert inspect_history(path, "Sheet").balance == Decimal("18300.00")
+        if from_grid:
+            edited = load_workbook(path, data_only=True)
+            edited.active["B3"] = "1 sac (40kg) · " + prod_a_name
+            edited.active["C3"], edited.active["E3"], edited.active["E4"] = 2400, 3900, 15900
+            edited.save(path)
+            saved = path.read_bytes()
+            review = erp_client.get("/bons/registre/operations?book=" + book_key)
+            signature = re.search(r'name="revision" value="([^"]+)"', review.text)
+            assert signature
+            token = re.search(r'name="csrf_token" value="([^"]+)"', review.text)[1]
+            result = erp_client.post("/bons/registre/operations?book=" + book_key, data={
+                "csrf_token": token, "action": "revise", "revision": signature[1]
+            })
+            assert result.status_code == 303
+            state = erp_client.portal.call(_read_erp_state, client_id, prod_a_id, prod_b_id)
+            assert state["debt"] == 15900 and state["stock_a"] == 460 and state["stock_b"] == 250
+            assert state["total_sales"] == 2
+            assert len(erp_client.portal.call(_read_event_statuses, client_id)) == 3
+            assert path.read_bytes() == saved
         assert not js_errors, f"Unexpected JS errors: {js_errors}"
         assert not api_prefetches, f"Unexpected /api/v1/ requests: {api_prefetches}"
     finally:

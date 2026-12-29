@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import os
+from contextlib import suppress
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
+from uuid import uuid4
 
 from app.modules.workbooks.reader import list_books
 
@@ -46,7 +49,43 @@ def folders() -> dict[str, Path]:
     return result
 
 
+def _preference(user_id, username):
+    identity = sha256(f"{user_id}:{username}".encode()).hexdigest()
+    return _choices_dir() / ("active-" + identity)
+
+
+def select_for_user(request, user, token):
+    folder = folders().get(token)
+    if folder is None:
+        raise ValueError("Dossier non disponible.")
+    request.session["register_folder"] = token
+    target = _preference(user["id"], user.get("username", ""))
+    temp = target.with_suffix("." + uuid4().hex)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp.write_text(token + ":" + _identity(folder), encoding="utf-8")
+        temp.replace(target)
+    except OSError:
+        logging.getLogger(__name__).warning("Sélection du registre non persistée.")
+        with suppress(OSError):
+            temp.unlink(missing_ok=True)
+
+
+def restore_folder(request, user_id, username):
+    if "register_folder" in request.session or not user_id:
+        return
+    try:
+        saved = _preference(user_id, username).read_text(encoding="utf-8")
+        token, _, identity = saved.partition(":")
+        folder = folders().get(token)
+        if folder and _identity(folder) == identity:
+            request.session["register_folder"] = token
+    except (OSError, UnicodeError):
+        return
+
+
 def active_folder(request) -> Path | None:
+    restore_folder(request, request.session.get("user_id"), request.session.get("username", ""))
     return folders().get(request.session.get("register_folder", "default"))
 
 

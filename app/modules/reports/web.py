@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.async_db import get_async_session
 from app.core.audit import _csv_safe
-from app.core.models import FinishedProduct
+from app.core.models import Client, FinishedProduct
 from app.core.permissions import ROLE_ADMIN, normalize_role
 from sqlalchemy import select
 from app.infra.perf_cache import async_cached_result
@@ -33,7 +33,9 @@ from app.modules.reports.service import ReportsService
 from app.modules.workbooks.folders import active_folder, folders, link_key, scoped_books
 from app.modules.workbooks.preview import form_rows, preview_form, product_aliases
 from app.modules.workbooks.reader import PAGE_SIZE, MissingPage, UnreadableWorkbook, read_page
-from app.modules.workbooks.sync import inspect_history, last_active, link_for, pending
+from app.modules.workbooks.reconciliation import reconcile
+from app.modules.workbooks.sync import active_events, inspect_history, link_for, pending
+from app.modules.workbooks.web import editable_rows, grid_revision
 from app.modules.workbooks.web import router as register_router
 from app.modules.workbooks.writer import Conflict
 from app.utils.tool_pages import (
@@ -506,37 +508,61 @@ async def register_browser(
         message, status = "Dossier ou classeur inaccessible. Vérifiez le chemin et les droits de lecture.", 503
     write_enabled = os.getenv("FAB_REGISTER_WRITE") == "1"
     inline_sale = False
-    editable_event = None
+    account_name = None
+    editable = []
+    protected = 0
+    imported = {}
+    balances = {}
     last_page = None
     history = None
+    plan = revision = balance = None
     if write_enabled and content and not compose:
         key = link_key(folder, book)
         link = await link_for(db, key)
         if link and link["sheet"] == content.sheets[sheet]:
+            account_name = await db.scalar(select(Client.name).where(Client.id == link["client_id"]))
             try:
                 path = folder / selected.name
-                history = await asyncio.to_thread(inspect_history, path, link["sheet"])
+                history = await asyncio.to_thread(inspect_history, path, link["sheet"], link["history"])
                 if await pending(db, key):
-                    message = "Synchronisation Excel en attente. Ouvrez les opérations pour réessayer sans ressaisir."
+                    message = "Synchronisation Excel en attente. Fermez le fichier pour reprendre automatiquement."
                 elif link["digest"] != history.digest:
-                    message = "Le fichier a changé. Vérifiez les différences avant de continuer."
+                    balance = link["balance"]
+                    try:
+                        plan, revision = await grid_revision(db, key, link, history)
+                    except Conflict as exc:
+                        message = str(exc)
+                    except (ValueError, KeyError):
+                        message = "Vérifiez les produits et les montants dans Excel."
                 else:
                     last_page = (history.last_row - 1) // PAGE_SIZE + 1
                     if "page" not in request.query_params and page != last_page:
                         content = await asyncio.to_thread(read_page, path, sheet, last_page)
                         page = last_page
+                    protected = (await reconcile(db, key))["protected"]
+                    imported = {number: (index, history.rows[index]) for index, number in
+                                enumerate(history.positions[:protected]) if (page - 1) * PAGE_SIZE < number <= page * PAGE_SIZE}
+                    balances = {number: history.rows[index][4] for index, number in enumerate(history.positions)
+                                if (page - 1) * PAGE_SIZE < number <= page * PAGE_SIZE}
                     if page == last_page:
                         count = history.last_row - (page - 1) * PAGE_SIZE
                         content = replace(content, rows=content.rows[:count], has_next=False)
                         inline_sale = True
-                        editable_event = await last_active(db, key)
                     else:
                         content = replace(content, has_next=page < last_page)
+                        inline_sale = bool(imported)
+                    if page <= last_page and history.positions[protected - 1] < page * PAGE_SIZE:
+                        editable = await active_events(db, key)
             except Conflict as exc:
                 message = str(exc)
             except (OSError, MissingPage, UnreadableWorkbook):
                 message = "Impossible de relire la feuille. Actualisez le classeur."
-    form_context = await _preview_context(request, db) if content and (compose or inline_sale) else {}
+    form_context = await _preview_context(request, db) if content and (compose or inline_sale or editable) else {}
+    if editable:
+        catalog = {item.id: item.name for item in form_context["products"]}
+        first = (page - 1) * PAGE_SIZE + 1
+        form_context["grid_edits"] = editable_rows(editable, history, protected, catalog, first, page * PAGE_SIZE)
+        inline_sale = inline_sale or bool(form_context["grid_edits"])
     return templates.TemplateResponse(
         "register_browser.html",
         template_context(
@@ -544,7 +570,8 @@ async def register_browser(
             sheet=sheet, page=page, first_row=(page - 1) * PAGE_SIZE + 1,
             compose=compose, **form_context,
             write_enabled=write_enabled, inline_sale=inline_sale, sale_day=date.today(), sale_token=str(uuid4()),
-            history=history, last_page=last_page, editable_event=editable_event,
+            history=history, last_page=last_page, account_name=account_name, imported=imported, balances=balances,
+            plan=plan, revision=revision, balance=balance,
             register_folders=folders(), active_folder=folder,
         ),
         status_code=status,

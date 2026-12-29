@@ -34,7 +34,13 @@
     overflow:auto;
   }
   .register-page dialog::backdrop { background:#09162585; backdrop-filter:blur(4px) }
-  #register-folder-dialog { width:min(94vw,30rem) }
+  #register-folder-dialog, #register-open, #classeur #confirmation { width:min(94vw,30rem) }
+  #register-open .opening-choices { display:grid; gap:.65rem; margin-top:1rem }
+  #register-open .opening-choices > :is(button,a) {
+    display:flex; align-items:center; gap:.8rem; min-height:3.3rem; text-align:left; padding-inline:1rem
+  }
+  #register-open .opening-choices i { font-size:1.25rem }
+  #register-open [hidden] { display:none !important }
   #register-folder-form { display:grid; gap:1rem }
   #register-folder-form > * { min-width:0; max-width:100% }
   #register-folder-open { display:flex; align-items:center; gap:.6rem; max-width:100% }
@@ -61,7 +67,7 @@
     padding: clamp(0.9rem, 2vw, 1.5rem);
   }
 
-  .register-toolbar {
+  .directory-tools {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -81,7 +87,10 @@
     min-width: 0;
   }
   .register-directory .register-search-wrap {
-    max-width: 30rem;
+    max-width: 38rem;
+    position:relative;
+    background:var(--bs-body-bg);
+    border-radius:.6rem;
   }
   .register-search-icon {
     position: absolute;
@@ -148,16 +157,19 @@
   }
 
   #register-list {
-    display: flex;
-    flex-direction: column;
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
     gap: 0.35rem;
     overscroll-behavior-y: auto !important;
   }
   #register-list a {
+    min-width:0;
+    display:flex;
+    align-items:center;
     flex: 0 0 auto;
     flex-shrink: 0 !important;
     min-height: max-content;
-    padding: 0.72rem 0.9rem;
+    padding: .6rem .8rem;
     border: 1px solid var(--reg-border);
     border-radius: 12px;
     background: var(--reg-surface-soft);
@@ -193,6 +205,7 @@
     color: #93c5fd !important;
   }
   .register-row-inner {
+    width:100%;
     display: flex;
     align-items: center;
     gap: 0.75rem;
@@ -253,21 +266,19 @@
     z-index: 2;
   }
   .register-directory #register-list {
-    gap: 0.5rem;
-    max-height: none;
-    overflow-y: visible;
+    gap: .25rem;
+    max-height:max(10rem,calc(100dvh - 26rem));
+    overflow-y:auto;
+    overscroll-behavior:contain !important;
+    align-content:start;
+    scrollbar-gutter:stable;
+    padding:.15rem;
   }
-  @media (min-width: 768px) {
-    .register-directory .register-row-body {
-      flex-direction: row;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-    }
-    .register-directory .register-row-meta {
-      flex-shrink: 0;
-      white-space: nowrap;
-    }
+  @media (min-width: 760px) {
+    #register-list { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .register-directory #register-list { column-gap:1rem }
+    #register-list a { border-radius:.5rem; border-bottom:1px solid var(--bs-border-color) }
+    #register-list a:focus-visible { outline-offset:-2px }
   }
 
   #no-results {
@@ -369,15 +380,26 @@
     box-shadow: var(--reg-shadow);
     border-radius: 14px;
   }
-  .register-inline {
-    margin-top: 1rem;
-    padding: clamp(1rem, 2vw, 1.4rem);
-    border: 1px solid var(--reg-border);
-    border-top: 4px solid var(--bs-success);
-    background: var(--reg-surface);
-    border-radius: 16px;
+  .register-inline { min-width:0 }
+  .register-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; margin-top:.85rem }
+  .register-toolbar select { width:auto; max-width:100%; margin-right:auto }
+  .register-toolbar [aria-live] { text-align:right }
+  .register-toolbar [data-weight] { font-size:.8rem }
+  .register-inline :is(.register-toolbar, tfoot)[hidden] { display:none !important }
+  .register-toolbar button[value=save] { min-height:42px }
+  .register-inline .edit-banner { border-bottom:2px solid #d18e22 }
+  .register-toolbar output { font-size:1.15rem; font-weight:700; font-variant-numeric:tabular-nums }
+  .register-toolbar [data-weight] { font-variant-numeric:tabular-nums }
+  .register-inline .edit-banner { padding:.65rem 0; gap:.6rem; align-items:center; flex-wrap:wrap }
+  .register-inline .edit-banner:not([hidden]) { display:flex }
+  @media screen and (max-width:760px) {
+    .register-toolbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem }
+    .register-toolbar :is(select,button) { width:100%; font-size:.9rem; min-height:44px; padding-inline:.35rem }
+    .register-toolbar select { padding-right:1.6rem }
+    .register-toolbar [aria-live] { text-align:left }
+    .register-toolbar output { font-size:1rem }
+    #classeur .register-inline .register-grid { max-height:54dvh }
   }
-  .register-inline { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem }
   .register-pager {
     display: flex;
     align-items: center;
@@ -464,13 +486,12 @@
       <button type="button" class="btn btn-primary" id="register-choose"><i class="bi bi-folder-plus me-2"></i>Choisir un dossier</button>
     </form>
     <span id="folder-status" class="small text-body-secondary" role="status"></span>
-    {% if write_enabled %}<p class="small text-body-secondary mt-3 mb-0">Les ajouts Excel vérifiés seront importés automatiquement.</p>{% endif %}
   </dialog>
   {% if message and not content %}<p role="alert" class="alert alert-warning">{{ message }}</p>{% endif %}
   <div class="register-workspace">
     <aside class="register-directory">
       <div class="register-directory-card">
-        <div class="register-toolbar">
+        <div class="directory-tools">
           <div class="register-toolbar-head me-auto">
             <label for="register-search" class="fw-semibold mb-0">Dossiers clients</label>
             <span class="badge rounded-pill text-bg-secondary" id="register-count" role="status">{{ files|length }}</span>
@@ -483,18 +504,12 @@
           {% if write_enabled and files %}
           <select id="register-state-filter" class="form-select form-select-sm" aria-label="Filtrer par état Excel" disabled>
             <option value="">Tous les états</option>
-            <option value="linked">Associés</option>
-            <option value="unlinked">À associer</option>
+            <option value="linked">Synchronisés</option>
+            <option value="unlinked">Jamais ouverts</option>
             <option value="locked">Ouverts dans Excel</option>
             <option value="pending">En attente</option>
             <option value="review">À vérifier</option>
           </select>
-          <label id="excel-mode" hidden>
-            <select class="form-select form-select-sm" aria-label="Ouvrir les classeurs avec">
-              <option value="excel">Microsoft Excel</option>
-              <option value="erp">FABouanes</option>
-            </select>
-          </label>
           {% endif %}
           {% if files %}
           <select class="form-select form-select-sm register-sort-select" id="register-sort" aria-label="Trier les classeurs">
@@ -508,6 +523,20 @@
           </a>
         </div>
 
+        {% if write_enabled and files %}
+        <dialog id="register-open" aria-labelledby="open-name">
+          <div class="d-flex align-items-start gap-2">
+            <h2 class="h5 mb-0 text-break" id="open-name"></h2>
+            <button type="button" class="btn-close ms-auto" aria-label="Fermer" id="open-close"></button>
+          </div>
+          <p id="open-info" class="mt-3 mb-0" role="status"></p>
+          <select id="open-sheet" class="form-select mt-3" aria-label="Feuille du registre" hidden></select>
+          <div class="opening-choices">
+            <a id="open-grid" class="btn btn-outline-primary" hidden><i class="bi bi-table"></i><span>Grille FABouanes</span></a>
+            <button type="button" id="open-excel" class="btn btn-outline-success" hidden><i class="bi bi-file-earmark-excel"></i>Fichier Excel original</button>
+          </div>
+        </dialog>
+        {% endif %}
         <div class="register-search-wrap">
           <i class="bi bi-search register-search-icon" aria-hidden="true"></i>
           <input type="search" class="form-control" id="register-search" placeholder="Rechercher un client…" autocomplete="off">
@@ -522,7 +551,6 @@
 
         {% if write_enabled and files %}
         <div class="sync-summary">
-          <button type="button" class="btn btn-sm btn-outline-secondary" id="directory-check"><i class="bi bi-arrow-repeat"></i> Vérifier</button>
           <small id="directory-status" role="status" class="text-body-secondary"></small>
         </div>
         {% endif %}
@@ -550,26 +578,24 @@
     </aside>
 
     {% if content %}
-    <dialog id="classeur" aria-labelledby="register-title">
+    <dialog id="classeur" aria-labelledby="register-title" data-digest="{{ history.digest if history else '' }}">
       {% set position = '?book=' ~ selected.key ~ '&sheet=' ~ sheet ~ '&page=' ~ page %}
       <div class="register-sheet-head">
         <div class="register-sheet-title">
           <h2 id="register-title">{{ selected.name[:-5] }}</h2>
           {% if not write_enabled %}
           <span class="register-mode-badge"><i class="bi bi-eye" aria-hidden="true"></i>Lecture seule</span>
-          {% else %}
-          <span class="register-mode-badge"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>{{ 'Lecture et écriture' if inline_sale or last_page else 'À vérifier' if message else 'À associer' }}</span>
+          {% elif not inline_sale and not revision %}
+          <span class="register-mode-badge">{{ 'Historique' if last_page else 'À vérifier' if message else 'Lecture seule' }}</span>
           {% endif %}
         </div>
         <div class="register-sheet-actions">
           <a class="btn btn-sm btn-outline-secondary" href="/bons?q={{ selected.name[:-5]|urlencode }}"><i class="bi bi-receipt me-1" aria-hidden="true"></i>Bons du client</a>
           <button class="btn btn-outline-secondary btn-sm" type="button" id="register-print"><i class="bi bi-printer me-1" aria-hidden="true"></i>Imprimer / PDF</button>
-          {% if editable_event %}
-          <a id="register-edit" class="btn btn-sm btn-outline-secondary" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;edit={{ editable_event.id }}">Modifier la dernière opération</a>
+          {% if account_name %}
+          <a id="register-operations" class="btn btn-primary btn-sm" href="/operations?name={{ account_name|urlencode }}">Opérations</a>
           {% endif %}
-          {% if write_enabled %}
-          <a class="btn btn-primary btn-sm" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nouvelle opération</a>
-          {% elif not compose %}
+          {% if not write_enabled and not compose %}
           <a class="btn btn-primary btn-sm" href="{{ position }}&amp;compose=1#operation"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nouvelle opération · aperçu</a>
           {% endif %}
         </div>
@@ -577,9 +603,17 @@
       </div>
 
       {% if message %}<p class="alert alert-warning" role="alert">{{ message }}</p>{% endif %}
+      {% if history and history.retained_dates %}
+      <p class="small text-warning-emphasis mb-2" role="status">Date ERP conservée · date Excel illisible : A{{ history.retained_dates|join(', A') }}.</p>
+      {% endif %}
+      {% if raw_request.query_params.get('stale') %}
+      <p class="alert alert-warning" role="alert">Correction non appliquée. Vérifiez la dernière version de la fiche.</p>
+      {% endif %}
+      {% if revision %}
+        {% with from_grid=true %}{% include "partials/_register_revision.html" %}{% endwith %}
+      {% endif %}
       {% if write_enabled and raw_request.session.get('register_folder') %}
       <div class="d-flex align-items-center gap-2 mb-2">
-        <button type="button" class="btn btn-sm btn-outline-secondary" id="excel-check" aria-label="Vérifier Excel"><i class="bi bi-arrow-repeat"></i></button>
         <small id="excel-watch-status" role="status">Synchronisation active</small>
       </div>
       {% endif %}
@@ -596,29 +630,54 @@
       </nav>
       {% endif %}
 
-      {% include "partials/_register_grid.html" %}
-
       {% if inline_sale %}
-      <form class="register-inline" id="operation" method="post" action="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}">
+      <form class="register-inline" data-order-editor data-edits="{{ (grid_edits or {})|tojson|forceescape }}" id="operation" method="post" action="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="token" value="{{ sale_token }}">
         <input type="hidden" name="grid" value="1">
-        <input type="hidden" name="line_0_stock" value="">
-        <input type="hidden" name="line_0_unit" value="">
-        <datalist id="grid-products">{% for item in products %}<option value="{{ item.name }}">{{ item.sale_price }} DA/kg</option>{% endfor %}</datalist>
-        <label>Vente
-          <select name="kind" class="form-select mt-1">
+        <input type="hidden" name="digest" value="{{ history.digest }}">
+        <div class="small text-end" role="status" id="grid-sync"></div>
+        <div class="edit-banner d-print-none" hidden>
+          <strong data-edit-title></strong>
+          <button type="button" data-discard class="btn btn-sm btn-outline-secondary">Quitter la modification</button>
+          <button type="button" data-cancel-event class="btn btn-sm btn-outline-danger">Annuler l’opération</button>
+        </div>
+        <datalist id="grid-products">
+          {% for item in products %}
+          <option value="{{ item.name }}" data-rate="{{ item.sale_price }}" data-id="{{ item.id }}"
+            data-aliases="{{ product_aliases(item.name)|join('|') }}">{{ item.sale_price }} DA/kg</option>
+          {% endfor %}
+        </datalist>
+      {% endif %}
+      {% include "partials/_register_grid.html" %}
+      {% if inline_sale %}
+        <div class="register-toolbar d-print-none"{% if page != last_page %} hidden{% endif %}>
+          <select name="kind" class="form-select" aria-label="Mode de vente">
             <option value="credit">À crédit</option><option value="cash">Au comptant</option>
           </select>
-        </label>
-        <button class="btn btn-success" name="action" value="review">Vérifier la ligne {{ history.last_row + 1 }}</button>
+          <div aria-live="polite">
+            <small data-weight class="d-block text-body-secondary"></small>
+            <output data-total>0,00 DA</output>
+          </div>
+          <button hidden type="submit" name="action" value="save">Enregistrer</button>
+          <button hidden type="submit" name="action" value="remove" formnovalidate>Annuler</button>
+        </div>
+        <span role="alert" data-error class="text-danger small"></span>
       </form>
-      {% elif last_page %}
+      <dialog id="confirmation" aria-labelledby="cancel-title" class="d-print-none">
+        <h3 id="cancel-title" class="h5">Annuler cette opération ?</h3>
+        <div data-cancel-lines class="text-break"></div>
+        <p class="mt-2">Solde après annulation : <strong data-cancel-balance></strong></p>
+        <form method="dialog" class="d-flex justify-content-end flex-wrap gap-2">
+          <button class="btn btn-outline-secondary" value="back" autofocus>Retour</button>
+          <button class="btn btn-danger" value="confirm">Confirmer l’annulation</button>
+        </form>
+      </dialog>
+      <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/register-lines.js') }}" defer></script>
+      <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/register-history.js') }}" defer></script>
+      {% endif %}
+      {% if last_page and page != last_page %}
       <a class="btn btn-outline-success mt-3" href="?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;page={{ last_page }}#classeur">Aller à la première ligne vide</a>
-      {% elif write_enabled %}
-      <a class="btn btn-outline-success w-100 py-3 mt-2" href="/bons/registre/operations?book={{ selected.key }}&amp;sheet={{ sheet }}&amp;return_grid=1">
-        <i class="bi bi-plus-lg"></i> Ajouter à la fin de cette feuille
-      </a>
       {% endif %}
       {% if compose %}
       <div id="operation" class="my-4">
@@ -663,49 +722,104 @@
     if (watchPanel) workbook.querySelector('.register-sheet-head').after(watchPanel);
     workbook.showModal();
   }
-  const gridForm = document.querySelector('form.register-inline');
-  if (gridForm) {
-    const grid = document.querySelector('#classeur .register-grid');
-    grid.scrollTop = grid.scrollHeight;
-    const fields = gridForm.elements;
-    const debit = fields.line_0_amount;
-    const credit = fields.payment;
-    const result = document.getElementById('grid-balance');
-    const parse = field => Number(field.value.replace(/\s/g, '').replace(',', '.'));
-    function calculate() {
-      const payment = Boolean(credit.value.trim());
-      const sale = Boolean(debit.value.trim());
-      const invalid = payment && (sale || fields.line_0_name.value.trim());
-      credit.setCustomValidity(invalid ? 'Saisissez la vente et le versement sur deux lignes séparées.' : '');
-      debit.required = fields.line_0_name.required = !payment;
-      const balance = Number(result.dataset.balance) + (fields.kind.value === 'cash' ? 0 : parse(debit)) - parse(credit);
-      result.textContent = invalid || !Number.isFinite(balance) ? '—' : balance.toLocaleString('fr-FR', {minimumFractionDigits:2, maximumFractionDigits:2});
-    }
-    for (const field of gridForm.elements) field.addEventListener('input', calculate);
-    calculate();
-  }
   const registerSearch = document.getElementById('register-search');
   const clearSearchBtn = document.getElementById('register-search-clear');
   const chooseRegister = document.getElementById('register-choose');
   const registerListEl = document.getElementById('register-list');
+  function fitDirectory() {
+    const top = registerListEl.getBoundingClientRect().top + window.scrollY;
+    registerListEl.style.maxHeight = Math.max(160, window.innerHeight - top - 42) + 'px';
+  }
+  window.addEventListener('resize', fitDirectory);
+  new ResizeObserver(fitDirectory).observe(registerListEl.parentElement);
+  fitDirectory();
   const registerCountEl = document.getElementById('register-count');
   const noResultsEl = document.getElementById('no-results');
   const registerSort = document.getElementById('register-sort');
   const folderDialog = document.getElementById('register-folder-dialog');
-  const excelMode = document.getElementById('excel-mode');
+  const chooser = document.getElementById('register-open');
   const launchStatus = document.getElementById('excel-launch-status');
-  function enableExcel() {
-    if (excelMode && window.pywebview?.api?.open_register_excel) excelMode.hidden = false;
-  }
-  window.addEventListener('pywebviewready', enableExcel);
-  enableExcel();
   let launching = false;
-  registerListEl.addEventListener('click', async event => {
-    const link = event.target.closest('a[data-book]');
-    if (!link || !excelMode || excelMode.hidden || excelMode.querySelector('select').value !== 'excel' ||
-        event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
-    event.preventDefault();
-    if (launching) return;
+  const openingBody = link => new URLSearchParams({
+    csrf_token: document.querySelector('#register-folder-form [name=csrf_token]').value,
+    folder: registerListEl.dataset.folder,
+    book: link.dataset.book
+  });
+  if (chooser) {
+    const info = document.getElementById('open-info');
+    const grid = document.getElementById('open-grid');
+    const excel = document.getElementById('open-excel');
+    const sheetChoice = document.getElementById('open-sheet');
+    let active;
+    let pending;
+    document.getElementById('open-close').addEventListener('click', () => chooser.close());
+    chooser.addEventListener('close', () => pending?.abort());
+    excel.addEventListener('click', () => {
+      chooser.close();
+      openExcel(active, grid.href);
+    });
+    sheetChoice.addEventListener('change', () => prepare(sheetChoice.value));
+    async function prepare(sheet = '') {
+      const link = active;
+      pending?.abort();
+      pending = new AbortController();
+      const signal = pending.signal;
+      const body = openingBody(link);
+      body.set('automatic', '1');
+      if (sheet) body.set('sheet', sheet);
+      sheetChoice.hidden = true;
+      grid.hidden = excel.hidden = true;
+      grid.querySelector('span').textContent = 'Grille FABouanes';
+      info.hidden = false;
+      info.textContent = 'Ouverture…';
+      grid.href = link.href;
+      try {
+        const response = await fetch('/bons/registre/ouverture', {method:'POST', body, signal, headers:{Accept:'application/json'}});
+        const data = await response.json();
+        if (signal.aborted || !chooser.open) return;
+        if (!response.ok) throw new Error(data.error?.message || data.detail || 'Fiche indisponible.');
+        if (data.sheets?.length) {
+          info.hidden = true;
+          const prompt = new Option('Feuille du registre…', '');
+          prompt.disabled = true;
+          sheetChoice.replaceChildren(prompt, ...data.sheets.map(name => new Option(name, name)));
+          sheetChoice.value = '';
+          sheetChoice.hidden = false;
+          sheetChoice.focus();
+          return;
+        }
+        if (!data.linked) throw new Error('Vérifiez les données du client.');
+        const target = new URL(link.href);
+        target.searchParams.set('sheet', data.sheet);
+        grid.href = target.href;
+        if (!window.pywebview?.api?.open_register_excel) {
+          location.assign(grid.href);
+          return;
+        }
+        info.hidden = true;
+        grid.hidden = excel.hidden = false;
+        grid.focus();
+      } catch (error) {
+        if (signal.aborted) return;
+        info.textContent = error.message || 'Classeur indisponible.';
+        if (sheet) sheetChoice.hidden = false;
+        grid.querySelector('span').textContent = 'Aperçu en lecture seule';
+        grid.hidden = false;
+        excel.hidden = !window.pywebview?.api?.open_register_excel;
+      }
+    }
+    registerListEl.addEventListener('click', event => {
+      const link = event.target.closest('a[data-book]');
+      if (!link || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+      event.preventDefault();
+      if (launching) return;
+      active = link;
+      document.getElementById('open-name').textContent = link.querySelector('strong').textContent;
+      chooser.showModal();
+      prepare();
+    });
+  }
+  async function openExcel(link, gridUrl) {
     launching = true;
     const name = link.querySelector('strong').textContent;
     delete launchStatus.dataset.waiting;
@@ -713,35 +827,39 @@
     launchStatus.hidden = false;
     launchStatus.textContent = 'Ouverture dans Excel…';
     const fallback = document.createElement('a');
-    fallback.href = link.href;
+    fallback.href = gridUrl;
     fallback.textContent = 'Fiche FABouanes';
+    const actions = document.createElement('span');
+    actions.append(fallback);
     try {
-      const body = new URLSearchParams({
-        csrf_token: document.querySelector('#register-folder-form [name=csrf_token]').value,
-        folder: registerListEl.dataset.folder,
-        book: link.dataset.book
-      });
-      const response = await fetch('/bons/registre/excel', {method:'POST', body});
+      const body = openingBody(link);
+      const response = await fetch('/bons/registre/excel', {method:'POST', body, headers:{Accept:'application/json'}});
       const result = await response.json();
       if (!response.ok) {
-        launchStatus.textContent = result.detail || 'Classeur indisponible.';
+        launchStatus.textContent = result.error?.message || result.detail || 'Classeur indisponible.';
       } else if (await window.pywebview.api.open_register_excel(result.ticket)) {
         launchStatus.textContent = result.linked
-          ? name + ' · Enregistrez puis fermez Excel pour synchroniser.'
-          : name + ' · Non associé. Synchronisation inactive.';
-        if (!result.linked) fallback.textContent = 'Associer le client';
-        else launchStatus.dataset.waiting = link.dataset.book;
+          ? name + ' · En attente de l’enregistrement.'
+          : name + ' · Vérification requise avant la synchronisation.';
+        if (result.linked) {
+          const transactions = document.createElement('a');
+          transactions.href = '/operations?' + new URLSearchParams({name:result.client});
+          transactions.textContent = 'Opérations';
+          actions.append(' · ', transactions);
+          launchStatus.dataset.waiting = link.dataset.book;
+        }
       } else {
         launchStatus.textContent = 'Excel indisponible ou fichier en lecture seule.';
       }
     } catch {
       launchStatus.textContent = 'Impossible d’ouvrir le classeur dans Excel.';
     } finally {
-      launchStatus.append(' ', fallback);
+      launchStatus.append(' ', actions);
+      if (launchStatus.dataset.waiting) document.dispatchEvent(new Event('register:opened'));
       launchStatus.scrollIntoView({block:'nearest'});
       launching = false;
     }
-  });
+  }
   document.getElementById('register-folder-open').addEventListener('click', () => folderDialog.showModal());
   document.getElementById('folder-close').addEventListener('click', () => folderDialog.close());
   chooseRegister?.addEventListener('click', async () => {
@@ -799,25 +917,25 @@
   document.addEventListener('register:states', event => {
     if (!stateFilter) return;
     const {states, imported} = event.detail;
-    const labels = {linked:'Associé', unlinked:'À associer', locked:'Excel ouvert', pending:'En attente', review:'À vérifier'};
+    const labels = {locked:'Excel ouvert', pending:'En attente', review:'À vérifier'};
     for (const link of registerListEl.querySelectorAll('a[data-book]')) {
       const state = states[link.dataset.book] || 'unlinked';
       if (state === link.dataset.state) continue;
       link.dataset.state = state;
       const badge = link.querySelector('.register-state');
-      badge.hidden = false;
-      badge.textContent = labels[state];
+      badge.hidden = !labels[state];
+      badge.textContent = labels[state] || '';
     }
     stateFilter.disabled = false;
     if (stateFilter.value) applyFilter();
     const book = launchStatus.dataset.waiting;
     if (book && book === launchStatus.dataset.book) {
-      const fallback = launchStatus.querySelector('a');
+      const actions = launchStatus.querySelector('span');
       if (imported.includes(book)) {
-        launchStatus.replaceChildren('Synchronisation terminée.', fallback);
+        launchStatus.replaceChildren('Synchronisation terminée. ', actions);
         delete launchStatus.dataset.waiting;
       } else if (states[book] === 'review' || states[book] === 'pending') {
-        launchStatus.replaceChildren('Synchronisation à vérifier.', fallback);
+        launchStatus.replaceChildren('Synchronisation à vérifier. ', actions);
       }
     }
   });
@@ -866,7 +984,9 @@
       }
     }
     const closeBook = () => {
+      if (workbook.dataset.saving) return;
       if (workbook.dataset.dirty && !window.confirm('Fermer sans enregistrer la saisie ?')) return;
+      delete workbook.dataset.dirty;
       workbook.close();
       if (watchPanel) document.querySelector('.register-directory-card').before(watchPanel);
       history.replaceState(null, '', '/bons/registre');

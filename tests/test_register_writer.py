@@ -40,6 +40,8 @@ def test_retry_rechecks_original(ledger, monkeypatch, external_edit):
     attempts = []
 
     def transient_lock(source, target):
+        if target != ledger:
+            return replace(source, target)
         attempts.append(target)
         if len(attempts) == 1:
             if external_edit:
@@ -57,7 +59,8 @@ def test_retry_rechecks_original(ledger, monkeypatch, external_edit):
         assert ledger.read_bytes() == result.data and len(attempts) == 2
 
 
-def test_append_preserves_history_and_replay(ledger):
+def test_append_preserves_history_and_replay(ledger, monkeypatch, tmp_path):
+    monkeypatch.setenv("FAB_DATA_DIR", str(tmp_path / "settings"))
     original = ledger.read_bytes()
     before = sha256(original).hexdigest()
     result = prepare(ledger, "Sheet", operation(), Decimal("100"), before)
@@ -65,6 +68,8 @@ def test_append_preserves_history_and_replay(ledger):
     assert result.balance == 14100
     publish(ledger, result)
     publish(ledger, result)
+    backups = list((tmp_path / "settings" / "register-backups").glob("*.bak"))
+    assert len(backups) == 1 and backups[0].read_bytes() == original
     with ZipFile(BytesIO(original)) as old, ZipFile(ledger) as new:
         for name in old.namelist():
             if name not in {"xl/worksheets/sheet1.xml", "xl/styles.xml"}:

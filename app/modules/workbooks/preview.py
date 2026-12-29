@@ -9,6 +9,9 @@ from app.modules.workbooks.designation import (
     ALIASES, LINE, PRODUCTS, WEIGHTS, Suggestion, interpret, normalize, positive, unit_weights,
 )
 
+EXPORTED_LINE = re.compile(
+    r"(?P<count>[0-9]+(?:[.,][0-9]+)?) (?P<unit>kg|qt|sac \((?P<bag>25|40|50)kg\)) · (?P<name>.+)"
+)
 SEPARATOR = re.compile(r"\s*(?:\+|\bet\b|\n)\s*", re.IGNORECASE)
 ENTRY = re.compile(
     r"(?P<label>.+?)(?:\s*[:=]\s*|\s+)"
@@ -95,8 +98,14 @@ def form_rows(form):
 
 
 def product_aliases(name):
-    return [alias for alias, code in {**ALIASES, **{key: key for key in PRODUCTS}}.items()
-            if normalize(PRODUCTS[code]) == normalize(name) and alias != normalize(name)]
+    catalog = {**PRODUCTS, "fin": "Aliment Finition", "dem": "Aliment Démarrage", "ov": "Aliment Ovin"}
+    label = normalize(name)
+    for code, product in catalog.items():
+        full = normalize(product)
+        short = full.removeprefix("aliment ")
+        if label in {full, short}:
+            return sorted({code, short, full} - {label})
+    return []
 
 
 def preview_form(form, products) -> Preview:
@@ -122,7 +131,7 @@ def preview_form(form, products) -> Preview:
             raise ValueError(f"Ligne {index} : vérifiez la quantité.")
         quantity, total = positive(row["qty"]), positive(amount)
         allowed = WEIGHTS
-        parsed = LINE.fullmatch(normalize(label))
+        parsed = EXPORTED_LINE.fullmatch(normalize(label)) or LINE.fullmatch(normalize(label))
         if parsed and normalize(label) not in aliases:
             count = positive(parsed["count"])
             if count >= 10**9 or count != round(count, 4) or quantity not in (1, count):
